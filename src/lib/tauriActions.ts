@@ -33,7 +33,7 @@ export async function saveProject(mapDoc: MapDoc, siege: SiegeDef): Promise<stri
   return `saved to ${dir}`;
 }
 
-export async function compileCurrentMap(mapText: string, mapName: string, profile: string, onLog: (line: string) => void): Promise<string> {
+export async function compileCurrentMap(_mapText: string, mapName: string, profile: string, onLog: (line: string) => void): Promise<string> {
   if (!isTauri()) return "Compile needs the Tauri shell (q3map2 sidecar). Use Save instead in web preview.";
   const { invoke } = await import("@tauri-apps/api/core");
   const { listen } = await import("@tauri-apps/api/event");

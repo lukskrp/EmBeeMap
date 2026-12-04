@@ -15,11 +15,11 @@ import { brickRef, buildBrickBrushes, type BrickDef } from "./lib/bricks";
 import { hasPlayedOnce, hasSeenBrickToast, markDroppedBrick, markMovedOnce, markPlayedOnce, markSeenBrickToast } from "./lib/firstRun";
 import { DEFAULT_WORLD_TINT, normalizeHex } from "./lib/viewTint";
 import { buildKit, kitBase, uniqueStem, type KitId } from "./lib/kits";
-import { buildGlassEntity, glassDef, type GlassDef } from "./lib/glass";
-import { cutBrushPieces, type CutMode, type CutPlane, type CutRect } from "./lib/clip";
+import { buildGlassEntity, type GlassDef } from "./lib/glass";
+import { cutBrushPieces, type CutMode, type CutRect } from "./lib/clip";
 import { defaultLayers, type LayerId, type LayerStates } from "./lib/layers";
 import type { Brush } from "./types/entities";
-import { createPreset, kashyyykPresets, type Preset } from "./types/presets";
+import { kashyyykPresets, type Preset } from "./types/presets";
 import type { PackExtra } from "./lib/pack";
 
 export type PaintTool = "select" | "move" | "box" | "face" | "place" | "copy";

@@ -392,7 +392,7 @@ try {
   try {
     await page.keyboard.press("2");
     await page.waitForTimeout(300);
-    if (await page.getByText("to paint a", { exact: false }).count() === 0) errors.push("hotkey 2 did not switch to box tool");
+    if (await page.getByText("to build a", { exact: false }).count() === 0) errors.push("hotkey 2 did not switch to box tool");
     await page.keyboard.press("1");
     await page.waitForTimeout(300);
     if (await page.getByText("select only", { exact: false }).count() === 0) errors.push("hotkey 1 did not switch to select tool");

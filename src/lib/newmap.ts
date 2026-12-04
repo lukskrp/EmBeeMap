@@ -3,10 +3,10 @@ import type { EntityInstance, MapDoc } from "../types/entities";
 import { boxBrush } from "./sample";
 
 let n = 0;
-const id = (p: string) => `new_${(++n).toString(36)}`;
+const id = () => `new_${(++n).toString(36)}`;
 
 function point(classname: string, origin: [number, number, number], fields: Record<string, string> = {}): EntityInstance {
-  return { id: id(classname), classname, origin, fields: { classname, origin: `${origin[0]} ${origin[1]} ${origin[2]}`, ...fields } };
+  return { id: id(), classname, origin, fields: { classname, origin: `${origin[0]} ${origin[1]} ${origin[2]}`, ...fields } };
 }
 
 /** New-map presets (New dialog radios). All radio options stay playable fast. */

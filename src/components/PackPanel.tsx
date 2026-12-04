@@ -5,7 +5,6 @@ import { useProject } from "../store";
 import { usePackBuild } from "../hooks/usePackBuild";
 import { usePresetFiles } from "../hooks/usePresetFiles";
 import { packZip, type PackExtra } from "../lib/pack";
-import WorkflowChecklist from "./WorkflowChecklist";
 import { serializeMap } from "../lib/mapParser";
 import { exportSiege } from "../lib/siegeExport";
 import { copyText, devmapCommand, installToGameDir, launchGame } from "../lib/gamedir";
@@ -21,8 +20,6 @@ async function readWebFiles(files: FileList | File[]): Promise<PackExtra[]> {
 export default function PackPanel() {
   const mapDoc = useProject((s) => s.mapDoc);
   const siege = useProject((s) => s.siege);
-  const teamConfigs = useProject((s) => s.teamConfigs);
-  const icarusScripts = useProject((s) => s.icarusScripts);
   const packJob = useProject((s) => s.packJob);
   const setPackJob = useProject((s) => s.setPackJob);
   const setPackExtras = useProject((s) => s.setPackExtras);

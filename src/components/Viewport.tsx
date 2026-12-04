@@ -136,15 +136,6 @@ function brushMesh(brush: Brush, color: number, opacity: number): THREE.Object3D
   return new THREE.Mesh(geo, mat);
 }
 
-/** Most common face texture on a brush — the v1 preview texture. */
-function dominantTexture(brush: Brush): string | null {
-  const counts = new Map<string, number>();
-  for (const p of brush.planes) counts.set(p.texture, (counts.get(p.texture) ?? 0) + 1);
-  let best: string | null = null, bestN = 0;
-  for (const [t, n] of counts) if (n > bestN) { bestN = n; best = t; }
-  return best;
-}
-
 /** Box-projected UVs so a single preview texture reads at ~1:128 world scale. */
 function applyBoxUVs(geo: THREE.BufferGeometry, scale = 1 / 128) {
   geo.computeVertexNormals();
@@ -210,7 +201,6 @@ export default function Viewport() {
   const selectedId = useProject((s) => s.selectedId);
   const selectedIds = useProject((s) => s.selectedIds);
   const paintTexture = useProject((s) => s.paintTexture);
-  const applyTextureToBrush = useProject((s) => s.applyTextureToBrush);
   const setPaintTexture = useProject((s) => s.setPaintTexture);
   const tool = useProject((s) => s.tool);
   const setTool = useProject((s) => s.setTool);
@@ -2556,8 +2546,6 @@ export default function Viewport() {
   const copyHint = copyGhost && tool === "copy" && !playing
     ? `copy: ${copyCount} picked up · ${dropYaw}° — ${rotKey}+wheel rotates, click to stamp · Esc puts it down`
     : null;
-  const simStart = useProject((s) => s.simStart);
-  const simStop = useProject((s) => s.simStop);
   const hoverBrush = hoverFace ? getBrush(mapDoc, hoverFace.ref) : null;
   const hoverTex = hoverBrush?.planes[hoverFace?.plane ?? -1]?.texture;
   const fmtDelta = (d: GizmoV3) => `${d[0] >= 0 ? "+" : ""}${Math.round(d[0])} ${d[1] >= 0 ? "+" : ""}${Math.round(d[1])} ${d[2] >= 0 ? "+" : ""}${Math.round(d[2])}`;
