@@ -295,6 +295,8 @@ export default function Viewport() {
   // drops another copy. The suppress flag eats the trailing click's drop.
   const strokeLastRef = useRef<V3 | null>(null);
   const strokeSuppressClickRef = useRef(false);
+  // Throttle for the grid-fallback toast: at most one nudge per 15s.
+  const lastVoidToastRef = useRef(0);
   // Stable keys so the scene effect re-runs on membership change, not array identity.
   const selectedIdsKey = [...selectedIds].sort().join(",");
   const selectedSetRef = useRef<Set<string>>(new Set());
@@ -673,9 +675,37 @@ export default function Viewport() {
       if (toolRef.current === "copy" && st.copyGhost) return [...st.copyGhost.size] as V3;
       return null;
     };
+    // True when p sits further than VOID_DROP_FAR from every world solid
+    // (same obstacle set as the overlap rule). Empty map → false (no frame
+    // of reference yet, and everything is legitimately grid-built).
+    const VOID_DROP_FAR = 1024;
+    const voidDropFar = (p: V3): boolean => {
+      let best = Infinity, any = false;
+      for (const b of useProject.getState().mapDoc.worldBrushes) {
+        const bb = brushContactBox(b);
+        if (!bb) continue;
+        any = true;
+        const dx = p[0] < bb.min[0] ? bb.min[0] - p[0] : p[0] > bb.max[0] ? p[0] - bb.max[0] : 0;
+        const dy = p[1] < bb.min[1] ? bb.min[1] - p[1] : p[1] > bb.max[1] ? p[1] - bb.max[1] : 0;
+        const dz = p[2] < bb.min[2] ? bb.min[2] - p[2] : p[2] > bb.max[2] ? p[2] - bb.max[2] : 0;
+        const d = Math.hypot(dx, dy, dz);
+        if (d < best) best = d;
+      }
+      return any && best > VOID_DROP_FAR;
+    };
     const dropArmedAt = (hit: DropHit, quiet: boolean): boolean => {
       const p = hit.point;
       const st = useProject.getState();
+      // Grid fallback far from all world solids: the ray hit nothing, so the
+      // drop lands wherever the grid plane is — often out of view. Nudge the
+      // mapper once in a while (click path only; quiet strokes stay silent).
+      if (!hit.fromFace && !quiet) {
+        const now = performance.now();
+        if (now - lastVoidToastRef.current > 15000 && voidDropFar(p)) {
+          lastVoidToastRef.current = now;
+          st.showToast("Dropped on the grid far from map geometry — Reset view frames the whole map");
+        }
+      }
       const t = toolRef.current;
       if (t === "place" && st.placeArmed) {
         if (isKitRef(st.placeArmed)) {

@@ -24,7 +24,7 @@ import { validateProject } from "./lib/validation";
 import { saveProject, compileCurrentMap } from "./lib/tauriActions";
 import { serializeMap } from "./lib/mapParser";
 import { serializeProject, parseProjectFile } from "./lib/projectFile";
-import { readAutosave, writeAutosave } from "./lib/autosave";
+import { readAutosave, writeAutosaveText } from "./lib/autosave";
 import { isTauri, scanTauriAssetDir } from "./lib/assets";
 import { brickRef } from "./lib/bricks";
 import Toast from "./components/Toast";
@@ -82,6 +82,8 @@ export default function App() {
   const loadProject = useProject((s) => s.loadProject);
   const [showNew, setShowNew] = useState(false);
   const [newName, setNewName] = useState("mymap");
+  const [compiling, setCompiling] = useState(false);
+  const compilingRef = useRef(false); // single-flight sidecar: no interleaved logs
   const [preset, setPreset] = useState<NewMapPreset>("room");
   const openRef = useRef<HTMLInputElement>(null);
 
@@ -162,11 +164,7 @@ export default function App() {
         editor: { layers: s.layers, groups: s.groups, brushTint: s.brushTint }
       });
       if (text === lastAutosaved.current) return;
-      if (writeAutosave({
-        mapDoc: s.mapDoc, siege: s.siege, teamConfigs: s.teamConfigs,
-        icarusScripts: s.icarusScripts, presets: s.presets,
-        editor: { layers: s.layers, groups: s.groups, brushTint: s.brushTint }
-      })) lastAutosaved.current = text;
+      if (writeAutosaveText(text)) lastAutosaved.current = text;
     };
     const timer = setInterval(snap, 30000);
     window.addEventListener("beforeunload", snap);
@@ -251,15 +249,19 @@ export default function App() {
           setDrawerTab("console");
           setDrawerOpen(true);
         }}>Save .map + .siege</button>
-        <button className="secondary" onClick={async () => {
-          setDrawerTab("console");
-          setDrawerOpen(true);
-          setLog((l) => [...l, `$ q3map2 -game ja -meta -vis -light -fast ${mapDoc.mapName}.map`]);
+        <button className="secondary" disabled={compiling} onClick={async () => {
+          if (compilingRef.current) return; // double-click guard: one sidecar at a time
+          compilingRef.current = true;
+          setCompiling(true);
           try {
+            setDrawerTab("console");
+            setDrawerOpen(true);
+            setLog((l) => [...l, `$ q3map2 -game ja -meta -vis -light -fast ${mapDoc.mapName}.map`]);
             const r = await compileCurrentMap(serializeMap(mapDoc), mapDoc.mapName, "full", (line) => setLog((l) => [...l, line]));
             setStatus(r);
           } catch (e) { setStatus(String(e)); }
-        }}>Compile (q3map2)</button>
+          finally { compilingRef.current = false; setCompiling(false); }
+        }}>{compiling ? "Compiling…" : "Compile (q3map2)"}</button>
         </span>
       </header>
 

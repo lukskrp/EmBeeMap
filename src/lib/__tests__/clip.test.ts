@@ -53,6 +53,29 @@ describe("rectangle through-cut", () => {
     expect(cutBrushPieces(floor, rect, "out")).toEqual([]);
   });
 
+  it("bounds follow the solid, not stale plane points", () => {
+    const floor = box([0, 0, 0], [512, 512, 16]);
+    // Phantom duplicate +x face outside the solid. Its normal stays
+    // axis-aligned so the v1 gate still passes, but point-based bounds would
+    // claim the brush reaches x=2000 while the true solid ends at x=512.
+    // (Kept clear of the exact centroid-on-face knife-edge.)
+    const phantom = {
+      ...floor.planes[1],
+      p1: [2000, 0, 0] as [number, number, number],
+      p2: [2000, 512, 0] as [number, number, number],
+      p3: [2000, 512, 16] as [number, number, number],
+      texture: "textures/phantom"
+    };
+    const stale = { planes: [...floor.planes, phantom] };
+    expect(isAxisAlignedBrush(stale)).toBe(true);
+    // Full-cover Out must be blocked (the solid is exactly the rect).
+    const rect = cutRectFromDraft("xy", [0, 0, 0], [512, 512, 0], snap8)!;
+    expect(cutBrushPieces(stale, rect, "out")).toEqual([]);
+    // An In-cut still crops the true solid, never the phantom extent.
+    const inner = cutRectFromDraft("xy", [128, 128, 0], [384, 384, 0], snap8)!;
+    expect(cutBrushPieces(stale, inner, "in")).toHaveLength(1);
+  });
+
   it("degenerate rects are null", () => {
     expect(cutRectFromDraft("xy", [0, 0, 0], [1, 64, 0], snap8)).toBeNull();
     expect(cutRectFromDraft("xz", [0, 0, 0], [64, 0, 2], snap8)).toBeNull();

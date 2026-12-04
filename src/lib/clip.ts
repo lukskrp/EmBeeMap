@@ -63,19 +63,55 @@ export function cutRectFromDraft(
 
 interface Bounds { min: V3; max: V3 }
 
-function brushBounds(brush: Brush): Bounds | null {
-  let min: V3 | null = null;
-  let max: V3 | null = null;
-  for (const p of brush.planes) {
-    for (const c of [p.p1, p.p2, p.p3]) {
-      if (!min || !max) { min = [...c] as V3; max = [...c] as V3; continue; }
-      for (let a = 0 as 0 | 1 | 2; a < 3; a = (a + 1) as 0 | 1 | 2) {
-        if (c[a] < min[a]) min[a] = c[a];
-        if (c[a] > max[a]) max[a] = c[a];
+interface OPlane { n: V3; d: number }
+
+/** Triple-plane intersection (Cramer), null when near-parallel. */
+function intersect3(a: OPlane, b: OPlane, c: OPlane): V3 | null {
+  const [A, B, C] = [a.n, b.n, c.n];
+  const det = A[0] * (B[1] * C[2] - B[2] * C[1])
+    - A[1] * (B[0] * C[2] - B[2] * C[0])
+    + A[2] * (B[0] * C[1] - B[1] * C[0]);
+  if (Math.abs(det) < 1e-9) return null;
+  const [da, db, dc] = [a.d, b.d, c.d];
+  const x = (da * (B[1] * C[2] - B[2] * C[1]) - A[1] * (db * C[2] - B[2] * dc) + A[2] * (db * C[1] - B[1] * dc)) / det;
+  const y = (A[0] * (db * C[2] - B[2] * dc) - da * (B[0] * C[2] - B[2] * C[0]) + A[2] * (B[0] * dc - db * C[0])) / det;
+  const z = (A[0] * (B[1] * dc - db * C[1]) - A[1] * (B[0] * dc - db * C[0]) + da * (B[0] * C[1] - B[1] * C[0])) / det;
+  return [x, y, z];
+}
+
+/**
+ * True convex corners: every triple-plane intersection inside every plane.
+ * Falls back to raw points only when nothing intersects (degenerate input).
+ */
+function convexCorners(brush: Brush): V3[] {
+  const planes = orientedPlanes(brush);
+  const pts: V3[] = [];
+  for (let i = 0; i < planes.length; i++)
+    for (let j = i + 1; j < planes.length; j++)
+      for (let k = j + 1; k < planes.length; k++) {
+        const p = intersect3(planes[i], planes[j], planes[k]);
+        if (!p) continue;
+        const inside = planes.every((pl) => pl.n[0] * p[0] + pl.n[1] * p[1] + pl.n[2] * p[2] - pl.d <= 0.5);
+        if (inside) pts.push(p);
       }
+  return pts;
+}
+
+function brushBounds(brush: Brush): Bounds | null {
+  const corners = convexCorners(brush);
+  // Intersections describe the real solid; raw points can go stale (phantom
+  // or edited faces) while normals stay axis-aligned, so prefer corners.
+  const src: V3[] = corners.length ? corners : brush.planes.flatMap((p) => [p.p1, p.p2, p.p3]);
+  if (!src.length) return null;
+  let min: V3 = [...src[0]];
+  let max: V3 = [...src[0]];
+  for (const c of src) {
+    for (let a = 0 as 0 | 1 | 2; a < 3; a = (a + 1) as 0 | 1 | 2) {
+      if (c[a] < min[a]) min[a] = c[a];
+      if (c[a] > max[a]) max[a] = c[a];
     }
   }
-  return min && max ? { min, max } : null;
+  return { min, max };
 }
 
 function texForNormal(brush: Brush, n: V3): string {

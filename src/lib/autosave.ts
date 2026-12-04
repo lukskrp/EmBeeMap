@@ -34,10 +34,15 @@ export function memoryStorage(): StringStorage {
 
 /** Snapshot the project. Returns false when there is nowhere to write. */
 export function writeAutosave(s: ProjectSnapshot, storage?: StringStorage): boolean {
+  return writeAutosaveText(serializeProject(s), storage);
+}
+
+/** Snapshot pre-serialized text (lets callers reuse one serialize for compare + write). */
+export function writeAutosaveText(text: string, storage?: StringStorage): boolean {
   const st = storage ?? realStorage();
   if (!st) return false;
   try {
-    st.setItem(AUTOSAVE_KEY, serializeProject(s));
+    st.setItem(AUTOSAVE_KEY, text);
     return true;
   } catch {
     return false; // quota etc. — the sandbox just doesn't persist
