@@ -1,0 +1,81 @@
+// EmBeeMap sample export — generic Team1/Team2 (labels: Rebels / Imperials).
+// File: maps/samplemap.siege (must match samplemap.bsp). Must stay <= 16384 bytes.
+// Brackets must balance. Strings starting with @ are strip-references.
+
+Teams
+{
+    team1 Rebels
+    team2 Imperials
+}
+
+missionname "Sample Map (EmBeeMap)"
+mapgraphic "gfx/mp/mplevels/samplemap/samplemaplayout"
+radartopleft "-2000, 2000"
+radarbottomright "2000, -2000"
+roundbegin_target ""
+MBModeOverride ""
+
+Rebels
+{
+    RequiredObjectives 1
+    Timed 300
+    UseTeam "Samplemap_Rebels"
+    TeamIcon "gfx/2d/mp_rebel_symbol_3"
+    TeamColorOn "1 0 0 1"
+    TeamColorOff ".7 0 0 1"
+    attackers 1
+    briefing "Slice the generator console, then get to the extraction."
+    wonround "We have escaped!"
+    lostround "The Empire stopped us!"
+    roundover_sound_wewon ""
+    roundover_sound_welost ""
+    roundover_target "siegeend"
+
+    Objective1
+    {
+        goalname "ACCOMPLISH: Slice generator"
+        final -1
+        message_team1 "Generator sliced!"
+        message_team2 "Rebels sliced the generator!"
+        objdesc "Hold USE on the generator console for 5s."
+        objgfx "gfx/mp/mplevels/samplemap/rebelobjective1"
+        target ""
+    }
+    Objective2
+    {
+        goalname "ACCOMPLISH: Reach extraction"
+        final 0
+        message_team1 "We reached extraction!"
+        message_team2 "Rebels reached extraction!"
+        objdesc "Enter the extraction trigger."
+        objgfx "gfx/mp/mplevels/samplemap/rebelobjective2"
+        target ""
+    }
+}
+
+Imperials
+{
+    RequiredObjectives 1
+    UseTeam "Samplemap_Imperials"
+    TeamIcon "gfx/2d/mp_imp_symbol_3"
+    TeamColorOn "0 0 1 1"
+    TeamColorOff "0 0 .7 1"
+    attackers 0
+    briefing "Defend the generator and prevent extraction."
+    wonround "Rebels eliminated!"
+    lostround "They escaped..."
+    roundover_sound_wewon ""
+    roundover_sound_welost ""
+    roundover_target "siegeend"
+
+    Objective1
+    {
+        goalname "ACCOMPLISH: Defend generator"
+        final 1
+        message_team1 "We failed to defend!"
+        message_team2 "Generator defended! Rebels eliminated."
+        objdesc "Prevent Rebel Objective2 or eliminate all Rebels."
+        objgfx "gfx/mp/mplevels/deathstar/empireobjective1"
+        target ""
+    }
+}

@@ -1,0 +1,381 @@
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+const Viewport = lazy(() => import("./components/Viewport"));
+import EventGraph from "./components/EventGraph";
+import Inspector from "./components/Inspector";
+import LayersTab from "./components/LayersTab";
+import PlacePanel from "./components/PlacePanel";
+import TexturePanel from "./components/TexturePanel";
+import PackPanel from "./components/PackPanel";
+import CompileLog from "./components/CompileLog";
+import WorkflowChecklist from "./components/WorkflowChecklist";
+import ToolRail from "./components/ToolRail";
+import MapSetupDialog from "./components/MapSetupDialog";
+import ShortcutsDialog from "./components/ShortcutsDialog";
+import { useProject } from "./store";
+import layersIcon from "./assets/categories/layers.png";
+import placeTabIcon from "./assets/categories/place.png";
+import inspectorIcon from "./assets/categories/inspector.png";
+import texturesIcon from "./assets/categories/textures.png";
+import packIcon from "./assets/categories/pack.png";
+import graphIcon from "./assets/categories/graph.png";
+import consoleIcon from "./assets/categories/console.png";
+import checklistIcon from "./assets/categories/checklist.png";
+import { validateProject } from "./lib/validation";
+import { saveProject, compileCurrentMap } from "./lib/tauriActions";
+import { serializeMap } from "./lib/mapParser";
+import { serializeProject, parseProjectFile } from "./lib/projectFile";
+import { readAutosave, writeAutosave } from "./lib/autosave";
+import { isTauri, scanTauriAssetDir } from "./lib/assets";
+import { brickRef } from "./lib/bricks";
+import Toast from "./components/Toast";
+import { kashyyykPresets } from "./types/presets";
+import { createEmptyMap, NEW_MAP_PRESETS, type NewMapPreset } from "./lib/newmap";
+import { createEmptySiege } from "./types/siege";
+import { createDefaultTeamConfig } from "./lib/mbtc";
+import { tutorialScaleScript } from "./types/icarus";
+import { isSoftwareRenderer } from "./lib/glInfo";
+
+type Tab = "layers" | "place" | "inspector" | "textures" | "pack";
+type DrawerTab = "graph" | "console" | "checklist";
+
+const TAB_ICONS: Record<Tab, string> = {
+  layers: layersIcon, place: placeTabIcon, inspector: inspectorIcon, textures: texturesIcon, pack: packIcon
+};
+const DRAWER_ICONS: Record<DrawerTab, string> = {
+  graph: graphIcon, console: consoleIcon, checklist: checklistIcon
+};
+/** Decorative tab glyphs — empty alt keeps button accessible names (and tests) on the text. */
+const tabGlyph = { width: 15, height: 15, verticalAlign: -2 } as const;
+
+export default function App() {
+  const mapDoc = useProject((s) => s.mapDoc);
+  const siege = useProject((s) => s.siege);
+  const setMapName = useProject((s) => s.setMapName);
+  const [tab, setTab] = useState<Tab>("place");
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>("checklist");
+  const [log, setLog] = useState<string[]>([]);
+  const [status, setStatus] = useState("");
+  const [drawerH, setDrawerH] = useState(420);
+  // Bottom drawer: default open until first toggled (first-run onboarding), then sticky.
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("emmeemap.drawer") !== "closed";
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("emmeemap.drawer", drawerOpen ? "open" : "closed");
+    } catch {
+      /* private mode — drawer just won't stick */
+    }
+  }, [drawerOpen]);
+  const [showSetup, setShowSetup] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const assetVersion = useProject((s) => s.assetVersion);
+  const rendererInfo = useProject((s) => s.rendererInfo);
+  const glStats = useProject((s) => s.glStats);
+  const icarusScripts = useProject((s) => s.icarusScripts);
+  const teamConfigs = useProject((s) => s.teamConfigs);
+  const layers = useProject((s) => s.layers);
+  const loadProject = useProject((s) => s.loadProject);
+  const [showNew, setShowNew] = useState(false);
+  const [newName, setNewName] = useState("mymap");
+  const [preset, setPreset] = useState<NewMapPreset>("room");
+  const openRef = useRef<HTMLInputElement>(null);
+
+  const doNew = () => {
+    const name = (newName.trim() || "mymap").replace(/[^A-Za-z0-9_-]/g, "") || "mymap";
+    const siege0 = createEmptySiege(name, "Team1", "Team2");
+    const t1 = siege0.blocks[siege0.teams.team1].UseTeam, t2 = siege0.blocks[siege0.teams.team2].UseTeam;
+    loadProject({
+      app: "EmBeeMap", version: 1, savedAt: new Date().toISOString(),
+      mapDoc: createEmptyMap(name, preset),
+      siege: siege0,
+      teamConfigs: {
+        [t1]: createDefaultTeamConfig(t1, "Team 1"),
+        [t2]: createDefaultTeamConfig(t2, "Team 2")
+      },
+      icarusScripts: [tutorialScaleScript()],
+      presets: kashyyykPresets()
+    });
+    useProject.getState().setTool("select");
+    setShowNew(false);
+    setTab("place");
+  };
+
+  const doSaveProject = async () => {
+    const s = useProject.getState();
+    const text = serializeProject({ mapDoc, siege, teamConfigs, icarusScripts, presets: s.presets, editor: { layers, groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc } });
+    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const { writeTextFile } = await import("@tauri-apps/plugin-fs");
+      const dest = await save({ defaultPath: `${mapDoc.mapName}.embeemap.json`, filters: [{ name: "EmBeeMap project", extensions: ["json"] }] });
+      if (!dest) return;
+      await writeTextFile(dest, text);
+      setStatus(`project saved → ${dest}`);
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+      a.download = `${mapDoc.mapName}.embeemap.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      setStatus(`project downloaded as ${mapDoc.mapName}.embeemap.json`);
+    }
+    setDrawerTab("console");
+    setDrawerOpen(true);
+  };
+
+  const doOpenProject = async () => {
+    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const { readTextFile } = await import("@tauri-apps/plugin-fs");
+      const f = await open({ filters: [{ name: "EmBeeMap project", extensions: ["json"] }] });
+      if (!f || Array.isArray(f)) return;
+      try {
+        loadProject(parseProjectFile(await readTextFile(f as string)));
+        setStatus(`project opened ← ${f}`);
+      } catch (e) { setStatus(String(e)); }
+    } else {
+      openRef.current?.click();
+    }
+    setDrawerTab("console");
+    setDrawerOpen(true);
+  };
+
+  const presets = useProject((s) => s.presets);
+  const issues = useMemo(() => validateProject(mapDoc, siege, icarusScripts, presets), [mapDoc, siege, assetVersion, icarusScripts, presets]);
+  const errs = issues.filter((i) => i.severity === "error").length;
+  const warns = issues.filter((i) => i.severity !== "error").length;
+
+  // Crash-proof sandbox: snapshot the doc every 30s + on unload; a snapshot from
+  // a previous session restores on boot with a toast (New map starts fresh).
+  // Explicit project files stay the source of truth.
+  const lastAutosaved = useRef("");
+  useEffect(() => {
+    const snap = () => {
+      const s = useProject.getState();
+      const text = serializeProject({
+        mapDoc: s.mapDoc, siege: s.siege, teamConfigs: s.teamConfigs,
+        icarusScripts: s.icarusScripts, presets: s.presets,
+        editor: { layers: s.layers, groups: s.groups, brushTint: s.brushTint }
+      });
+      if (text === lastAutosaved.current) return;
+      if (writeAutosave({
+        mapDoc: s.mapDoc, siege: s.siege, teamConfigs: s.teamConfigs,
+        icarusScripts: s.icarusScripts, presets: s.presets,
+        editor: { layers: s.layers, groups: s.groups, brushTint: s.brushTint }
+      })) lastAutosaved.current = text;
+    };
+    const timer = setInterval(snap, 30000);
+    window.addEventListener("beforeunload", snap);
+    return () => { clearInterval(timer); window.removeEventListener("beforeunload", snap); };
+  }, []);
+  // Boot restore (once): an autosave from a previous session wins over the sample.
+  useEffect(() => {
+    const auto = readAutosave();
+    if (!auto) return;
+    try {
+      useProject.getState().loadProject(auto);
+      useProject.getState().armPlacement(brickRef("floor"));
+      const when = (() => { try { return new Date(auto.savedAt).toLocaleTimeString(); } catch { return "last session"; } })();
+      useProject.getState().showToast(`Restored autosave from ${when} — New map starts fresh`);
+    } catch {
+      /* corrupt snapshot — boot the sample instead */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // GameData auto-detect (once, Tauri only): no stored gameDir → probe the
+  // usual install homes, link + index the first hit. Explicit choices win;
+  // failures are silent (manual linking in Pack/Textures keeps working).
+  useEffect(() => {
+    if (!isTauri()) return;
+    if (useProject.getState().gameDir) return;
+    (async () => {
+      try {
+        const [{ exists, readDir }, { probeGameData }] = await Promise.all([
+          import("@tauri-apps/plugin-fs"),
+          import("./lib/gamedata")
+        ]);
+        const found = await probeGameData({
+          exists: (p) => exists(p),
+          readDir: async (p) => (await readDir(p)).map((e) => e.name)
+        });
+        if (!found) return;
+        const s = useProject.getState();
+        if (s.gameDir) return; // user picked one meanwhile
+        s.setGameDir(found);
+        await scanTauriAssetDir(found);
+        s.setAssetRoots();
+        s.showToast("Found Jedi Academy — base textures linked");
+      } catch {
+        /* offline, uninstalled, or locked down — manual linking still works */
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+      <header style={{ display: "flex", gap: 12, alignItems: "center", padding: "8px 12px", borderBottom: "1px solid #2a2f37" }}>
+        <b>EmBeeMap</b>
+        <label style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>Map
+          <input value={mapDoc.mapName} onChange={(e) => setMapName(e.target.value.replace(/[^A-Za-z0-9_-]/g, ""))} style={{ width: 160 }} />
+        </label>
+        <span style={{ fontSize: 12, color: errs ? "#f87171" : "#4ade80" }}>
+          {errs === 0 && warns === 0 ? "all checks pass" : errs === 0 ? `ready to play with · ${warns} warning${warns === 1 ? "" : "s"}` : `${errs} errors · ${warns} warnings`}
+        </span>
+        <span style={{ flex: 1 }} />
+        <span className="hgroup" title="project files">
+          <button className="secondary" onClick={() => setShowNew(true)}>New</button>
+          <button className="secondary" onClick={doOpenProject}>Open</button>
+          <button className="secondary" onClick={doSaveProject}>Save project</button>
+          <button className="secondary" onClick={() => setShowSetup(true)}>Map setup</button>
+          <button className="secondary" title="Keyboard shortcuts (rebindable in the list)" onClick={() => setShowShortcuts(true)}>Hotkey Shortcuts</button>
+        </span>
+        <span className="hdiv" />
+        <span className="hgroup" title="build outputs">
+        <input ref={openRef} type="file" accept=".json" style={{ display: "none" }} onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          try {
+            loadProject(parseProjectFile(await f.text()));
+            setStatus(`project opened ← ${f.name}`);
+          } catch (err) { setStatus(String(err)); }
+          e.target.value = "";
+        }} />
+        <button onClick={async () => {
+          try { setStatus(await saveProject(mapDoc, siege)); } catch (e) { setStatus(String(e)); }
+          setDrawerTab("console");
+          setDrawerOpen(true);
+        }}>Save .map + .siege</button>
+        <button className="secondary" onClick={async () => {
+          setDrawerTab("console");
+          setDrawerOpen(true);
+          setLog((l) => [...l, `$ q3map2 -game ja -meta -vis -light -fast ${mapDoc.mapName}.map`]);
+          try {
+            const r = await compileCurrentMap(serializeMap(mapDoc), mapDoc.mapName, "full", (line) => setLog((l) => [...l, line]));
+            setStatus(r);
+          } catch (e) { setStatus(String(e)); }
+        }}>Compile (q3map2)</button>
+        </span>
+      </header>
+
+      <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
+        <ToolRail />
+        <div style={{ flex: 2, minWidth: 0, display: "flex", flexDirection: "column" }}>
+          <div style={{ flex: 1, minHeight: 300 }}>
+            <Suspense fallback={<div style={{ padding: 16, fontSize: 12, color: "#9aa" }}>Loading 3D viewport…</div>}>
+              <Viewport />
+            </Suspense>
+          </div>
+          {drawerOpen ? (
+            <>
+              <div
+                title="drag to resize"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              const startY = e.clientY, startH = drawerH;
+              const move = (ev: MouseEvent) => setDrawerH(Math.min(Math.max(220, startH + startY - ev.clientY), window.innerHeight * 0.75));
+              const up = () => window.removeEventListener("mousemove", move);
+              window.addEventListener("mousemove", move);
+              window.addEventListener("mouseup", up, { once: true });
+            }}
+            style={{ height: 8, cursor: "ns-resize", borderTop: "1px solid #2a2f37", background: "#1a1e24" }}
+          />
+          <div style={{ padding: "4px 8px", display: "flex", gap: 6, alignItems: "center" }}>
+            <button className="secondary" style={{ fontSize: 12 }} onClick={() => setDrawerOpen(false)} title="Hide the bottom drawer entirely">
+              ▾ drawer
+            </button>
+            {(["graph", "console", "checklist"] as DrawerTab[]).map((t) => (
+              <button key={t} className={drawerTab === t ? "" : "secondary"} style={{ fontSize: 12 }} onClick={() => { setDrawerTab(t); setDrawerOpen(true); }}>
+                <img src={DRAWER_ICONS[t]} alt="" style={tabGlyph} /> {t}{t === "console" && (errs + warns > 0 ? ` (${errs + warns})` : "")}
+              </button>
+            ))}
+            <span style={{ fontSize: 12, color: "#9aa" }}>graph: double-click a node to fly the camera there</span>
+          </div>
+          {drawerOpen && (
+            <div style={{ height: drawerH, padding: "0 8px 8px", overflow: "hidden" }}>
+              {drawerTab === "graph" && <EventGraph />}
+              {drawerTab === "console" && (
+                <div style={{ height: "100%", overflowY: "auto" }}>
+                  <div style={{ fontSize: 12 }}>{status}</div>
+                  {rendererInfo !== null && rendererInfo !== "" && (
+                    <div style={{ fontSize: 12, color: isSoftwareRenderer(rendererInfo) ? "#fbbf24" : "#9aa" }}>
+                      GPU: {rendererInfo}{isSoftwareRenderer(rendererInfo) && " — software rendering; check GPU drivers for a smoother viewport"}
+                    </div>
+                  )}
+                  {glStats && (
+                    <div style={{ fontSize: 12, color: "#9aa" }}>
+                      GL objects: {glStats.programs} programs · {glStats.geometries} geometries · {glStats.textures} textures
+                    </div>
+                  )}
+                  <h4>Issues</h4>
+                  {issues.length === 0 && <div style={{ fontSize: 12 }}>None.</div>}
+                  {issues.map((i, n) => (
+                    <div key={n} style={{ fontSize: 12, color: i.severity === "error" ? "#f87171" : "#fbbf24" }}>
+                      {i.severity.toUpperCase()} {i.code}: {i.message}
+                    </div>
+                  ))}
+                  <h4>Compile log (click an entry to jump to its entity)</h4>
+                  <CompileLog log={log} />
+                </div>
+              )}
+              {drawerTab === "checklist" && <div style={{ height: "100%", overflowY: "auto" }}><WorkflowChecklist /></div>}
+            </div>
+          )}
+            </>
+          ) : (
+            <div style={{ padding: "2px 8px" }}>
+              <button className="secondary" style={{ fontSize: 12 }} onClick={() => setDrawerOpen(true)} title="Show the bottom drawer (graph / console / checklist)">
+                ▸ drawer
+              </button>
+            </div>
+          )}
+        </div>
+        <aside style={{ width: 400, borderLeft: "1px solid #2a2f37", padding: 12, overflowY: "auto" }}>
+          <div className="tabs">
+            {(["layers", "place", "inspector", "textures", "pack"] as Tab[]).map((t) => (
+              <button key={t} className={tab === t ? "" : "secondary"} onClick={() => setTab(t)}>
+                <img src={TAB_ICONS[t]} alt="" style={tabGlyph} /> {t}
+              </button>
+            ))}
+          </div>
+          {tab === "layers" && <LayersTab />}
+          {tab === "place" && <PlacePanel />}
+          {tab === "inspector" && <Inspector />}
+          {tab === "textures" && <TexturePanel />}
+          {tab === "pack" && <PackPanel />}
+        </aside>
+      </div>
+      {showSetup && <MapSetupDialog onClose={() => setShowSetup(false)} />}
+      {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
+      <Toast />
+      {showNew && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setShowNew(false)}>
+          <div style={{ background: "#1e2228", borderRadius: 10, padding: 20, minWidth: 340 }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>New map</h3>
+            <label>Map name (BSP/.siege base name)
+              <input value={newName} onChange={(e) => setNewName(e.target.value.replace(/[^A-Za-z0-9_-]/g, ""))} />
+            </label>
+            <fieldset style={{ marginTop: 8 }}>
+              <legend>Start from</legend>
+              {NEW_MAP_PRESETS.map((p) => (
+                <label key={p.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <input type="radio" name="newmap-preset" checked={preset === p.id} onChange={() => setPreset(p.id)} />
+                  <span><b>{p.label}</b> <span style={{ color: "#9aa" }}>— {p.hint}</span></span>
+                </label>
+              ))}
+            </fieldset>
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <button onClick={doNew}>Create (replaces current project)</button>
+              <button className="secondary" onClick={() => setShowNew(false)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,42 @@
+{
+  "name": "embeemap",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "EmBeeMap — all-in-one MB2 (JKA Siege) map editor. Tauri + React + TS, Windows-only v1.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "smoke": "npm run build && node scripts/smoke.mjs",
+    "validate:schemas": "node scripts/validate-schemas.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "~2.12.0",
+    "@tauri-apps/plugin-dialog": "~2.8.0",
+    "@tauri-apps/plugin-fs": "~2.7.0",
+    "@tauri-apps/plugin-shell": "~2.6.0",
+    "@xyflow/react": "^12.0.0",
+    "fflate": "^0.8.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "^0.170.0",
+    "zustand": "^5.0.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.1.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@types/three": "^0.170.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "playwright-core": "^1.65.1",
+    "typescript": "^5.6.0",
+    "vite": "^6.0.0",
+    "vitest": "^3.0.0"
+  }
+}

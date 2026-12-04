@@ -1,0 +1,48 @@
+// Layers panel: eye/lock/solo per layer, with live entity counts.
+// Membership is derived (layerOf), visibility/lock live in the store and persist in the project file.
+import { useMemo } from "react";
+import { useProject } from "../store";
+import { LAYER_DEFS, defaultLayers, layerOf, type LayerId } from "../lib/layers";
+
+export default function LayersTab() {
+  const mapDoc = useProject((s) => s.mapDoc);
+  const layers = useProject((s) => s.layers);
+  const setLayer = useProject((s) => s.setLayer);
+  const soloLayer = useProject((s) => s.soloLayer);
+
+  const counts = useMemo(() => {
+    const c = {} as Record<LayerId, number>;
+    for (const d of LAYER_DEFS) c[d.id] = 0;
+    c.world = mapDoc.worldBrushes.length;
+    for (const e of mapDoc.entities) c[layerOf(e.classname)]++;
+    c.grid = 1;
+    return c;
+  }, [mapDoc]);
+
+  const anyHidden = LAYER_DEFS.some((d) => !layers[d.id]?.visible);
+
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+        <button className="secondary" style={{ fontSize: 12 }} onClick={() => soloLayer(null)}>show all</button>
+        {anyHidden && <span style={{ fontSize: 11, color: "#9aa", alignSelf: "center" }}>hidden layers are skipped by picking — and by the sim later</span>}
+      </div>
+      {LAYER_DEFS.map((d) => {
+        const st = layers[d.id] ?? defaultLayers()[d.id];
+        return (
+          <div key={d.id} style={{ display: "flex", gap: 6, alignItems: "center", padding: "3px 0", opacity: st.visible ? 1 : 0.55 }} title={d.hint}>
+            <button className={st.visible ? "" : "secondary"} style={{ fontSize: 12, width: 30 }} title={st.visible ? "hide" : "show"} onClick={() => setLayer(d.id, { visible: !st.visible })}>
+              {st.visible ? "◉" : "○"}
+            </button>
+            <button className={st.locked ? "" : "secondary"} style={{ fontSize: 12, width: 30 }} title={st.locked ? "unlock (pickable)" : "lock (not pickable)"} onClick={() => setLayer(d.id, { locked: !st.locked })}>
+              {st.locked ? "🔒" : "🔓"}
+            </button>
+            <button className="secondary" style={{ fontSize: 11 }} title="solo this layer" onClick={() => soloLayer(d.id)}>S</button>
+            <span style={{ fontSize: 12, flex: 1 }}>{d.label}</span>
+            <span style={{ fontSize: 11, color: "#9aa" }}>{counts[d.id]}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

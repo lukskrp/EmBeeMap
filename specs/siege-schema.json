@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embee.map/specs/siege-schema.json",
+  "title": "EmBeeMap SiegeDef (intermediate model for maps/<map>.siege)",
+  "description": "Validates the EmBeeMap project model. Exporter serializes to .siege text (brace format). Parser (v2 import) reverses it. Source truth: Moviebattles-III-main source/game/bg_saga.c BG_SiegeLoadMap + g_saga.c InitSiegeMode.",
+  "type": "object",
+  "required": ["mapName", "teams", "blocks"],
+  "additionalProperties": false,
+  "properties": {
+    "mapName": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_\\-]+$",
+      "description": "BSP base name. <mapName>.bsp and <mapName>.siege must match. Export path: maps/<mapName>.siege."
+    },
+    "missionname": { "type": "string", "maxLength": 64, "description": "Shown at top of objectives menu." },
+    "mapgraphic": { "type": "string", "description": "Layout image 256x512, e.g. gfx/mp/mplevels/mymap/mymaplayout." },
+    "radartopleft": { "type": "string", "pattern": "^-?\\d+(\\.\\d+)?,\\s?-?\\d+(\\.\\d+)?$", "description": "World coords of radar top-left, e.g. 'x1, y1'." },
+    "radarbottomright": { "type": "string", "pattern": "^-?\\d+(\\.\\d+)?,\\s?-?\\d+(\\.\\d+)?$" },
+    "roundbegin_target": { "type": "string", "description": "Entity targetname fired when round begins (both teams spawned). Must exist in map or empty." },
+    "MBModeOverride": { "type": ["string", "integer"], "description": "Forces default MB mode 0-4. Empty = no override." },
+    "MBModesAllowed": { "type": "string", "description": "Passthrough for MBModesAllowed value group if present in fork." },
+    "preround_state": { "type": "string" },
+    "teams": {
+      "type": "object",
+      "required": ["team1", "team2"],
+      "additionalProperties": false,
+      "properties": {
+        "team1": { "type": "string", "description": "Block name for SIEGETEAM_TEAM1 (side 1). Default e.g. 'Rebels'." },
+        "team2": { "type": "string", "description": "Block name for SIEGETEAM_TEAM2 (side 2). Default e.g. 'Imperials'." }
+      }
+    },
+    "blocks": {
+      "type": "object",
+      "minProperties": 2,
+      "maxProperties": 2,
+      "description": "Keys MUST equal teams.team1 and teams.team2. Generic sides; labels editable.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["RequiredObjectives", "UseTeam", "Objectives"],
+        "additionalProperties": false,
+        "properties": {
+          "displayName": { "type": "string", "description": "UI-only alias. Not exported (block key IS the name)." },
+          "RequiredObjectives": { "type": "integer", "minimum": 1, "maximum": 32 },
+          "Timed": { "type": ["integer", "null"], "minimum": 1, "description": "Seconds. ONLY one block may set this (attacker). Null = defender." },
+          "UseTeam": { "type": "string", "pattern": "^[A-Za-z0-9_\\-]+$", "description": "Resolves to ext_data/mb2/teamconfig/<UseTeam>.mbtc. Must exist." },
+          "TeamIcon": { "type": "string", "description": "128x128, e.g. gfx/2d/mp_rebel_symbol_3." },
+          "TeamColorOn": { "type": "string", "pattern": "^[0-9.]+ [0-9.]+ [0-9.]+ [0-9.]+$", "description": "e.g. '1 0 0 1'." },
+          "TeamColorOff": { "type": "string", "pattern": "^[0-9.]+ [0-9.]+ [0-9.]+ [0-9.]+$" },
+          "attackers": { "type": ["integer", "null"], "description": "Legacy; keep for bot AI. 1 = attackers, 0 = defenders." },
+          "briefing": { "type": "string", "maxLength": 1024 },
+          "wonround": { "type": "string", "maxLength": 128, "description": "Keep short; long text runs off screen." },
+          "lostround": { "type": "string", "maxLength": 128 },
+          "roundover_sound_wewon": { "type": "string" },
+          "roundover_sound_welost": { "type": "string" },
+          "roundover_target": { "type": "string", "description": "Usually 'siegeend' targetname or empty. Must exist in map if set." },
+          "Objectives": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "required": ["index", "goalname", "final"],
+              "additionalProperties": false,
+              "properties": {
+                "index": { "type": "integer", "minimum": 1, "maximum": 32, "description": "Serializes as Objective<index>." },
+                "goalname": { "type": "string", "description": "Editor convenience label." },
+                "final": { "type": "integer", "enum": [-1, 0, 1], "description": "-1=non-terminal, 0=counts toward RequiredObjectives, 1=instant round end." },
+                "message_team1": { "type": "string", "maxLength": 128 },
+                "message_team2": { "type": "string", "maxLength": 128 },
+                "objdesc": { "type": "string", "maxLength": 512 },
+                "objgfx": { "type": "string", "description": "128x128 objective image." },
+                "target": { "type": "string", "description": "Optional chained target fired on completion." }
+              }
+            }
+          },
+          "HelpIcons": {
+            "type": "array",
+            "description": "HelpIconX blocks referenced by helpiconindex.",
+            "items": {
+              "type": "object",
+              "required": ["index"],
+              "properties": {
+                "index": { "type": "integer", "minimum": 0 },
+                "origin": { "type": "string" },
+                "start": { "type": "string" },
+                "end": { "type": "string" },
+                "dynamic": { "type": "string" }
+              }
+            }
+          },
+          "CaptureNodes": {
+            "type": "array",
+            "description": "Conquest AutoMap nodes Node1..N.",
+            "items": {
+              "type": "object",
+              "required": ["index", "name"],
+              "properties": {
+                "index": { "type": "integer", "minimum": 1 },
+                "name": { "type": "string" },
+                "letter": { "type": "string" },
+                "iconN": { "type": "string" },
+                "iconR": { "type": "string" },
+                "iconB": { "type": "string" },
+                "rect": { "type": "string" }
+              }
+            }
+          },
+          "AutoMap": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["index"],
+              "properties": {
+                "index": { "type": "integer", "minimum": 0 },
+                "radargraphic": { "type": "string" },
+                "radargraphicfull": { "type": "string" },
+                "height": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "LevelshotDesc": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": ["index", "text", "rect"],
+        "properties": {
+          "index": { "type": "integer" },
+          "text": { "type": "string" },
+          "rect": { "type": "string" },
+          "scale": { "type": "number" }
+        }
+      }
+    }
+  },
+  "allOf": [
+    { "description": "Block keys must match Teams.team1/team2. Enforced in code (JSON Schema cannot cross-compare keys); exporter errors otherwise." },
+    { "description": "Timed may appear on at most ONE block. Exporter + validator error if both set (determines attacker/defender + round timer)." },
+    { "description": "Sum of final==0 plus final==1 handling must allow round to end: warn if RequiredObjectives > count(final==0) and no final==1 present." }
+  ],
+  "exportRules": {
+    "file": "maps/<mapName>.siege",
+    "encoding": "ASCII, LF or CRLF, // comments allowed, braces balanced, total bytes <= 16384",
+    "messageRule": "All message/wonround/lostround/briefing strings may start with @ for strip-reference; otherwise literal. Keep team messages <= ~64 chars to avoid off-screen clipping.",
+    "example": "See siege.example.siege in this folder."
+  }
+}

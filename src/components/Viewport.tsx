@@ -1,0 +1,2676 @@
+// Fresh Three.js viewport: world + brush volumes + point entities.
+// P1: fit-to-bbox interior camera, toolbar, status bar. No floating overlays.
+// Tools: select (1), build block (2, floor or wall-face extrude), face paint (3).
+// Left button belongs to the active tool; RIGHT-drag orbits,
+// middle-drag pans, wheel zooms.
+import { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
+import type { Brush, EntityInstance } from "../types/entities";
+import { useProject, type BrushRef } from "../store";
+import { entityColor, getEntityDef } from "../lib/registry";
+import { layerOf } from "../lib/layers";
+import { createBoxBrush, facePolygon, findFacePlane, orientedPlanes } from "../lib/paint";
+import { computeFit, interiorFrame, loadCamMode, panOffset, rtsFrame, saveCamMode, type CamMode } from "../lib/cameraRig";
+import { describeRenderer } from "../lib/glInfo";
+import { cloudTransforms, ENV_COLORS, makeCloudTexture, makeGrassTexture, makeSkyDome } from "../lib/environment";
+import { getRotateKey, useHotkeys } from "../lib/hotkeys";
+import { strokeShouldDrop, strokeStepForSize } from "../lib/stroke";
+import { disposeObject } from "../lib/dispose";
+import { LruCache } from "../lib/lru";
+import { brushBBox, brushCentroid, entityAnchor, snapValue, unionBBox, type V3 as GizmoV3 } from "../lib/gizmo";
+import { isNpcClassname } from "../lib/palette";
+import { brickDef, brickIdFromRef, buildBrickBrushes, describeBrush, isBrickRef } from "../lib/bricks";
+import { brushContactBox, dockToFace, dominantAxis, snapShift, unionContact, type ContactBox } from "../lib/contact";
+import { cutRectFromDraft } from "../lib/clip";
+import { glassDef, glassIdFromRef, isGlassRef, isGlassTexture, buildGlassBrush } from "../lib/glass";
+import { DEFAULT_WORLD_TINT, hexToInt } from "../lib/viewTint";
+import { isKitRef, kitDef, kitIdFromRef, uniqueStem } from "../lib/kits";
+import { allChains, chainFrom, chainPoints, nearestSegment, traceChain } from "../lib/paths";
+import { pointInBrush, pushOut, resolvePath, SimEngine, type SimSide } from "../lib/sim";
+import { getThumbnailUrl } from "../lib/assets";
+import SimHud from "./SimHud";
+
+function makeTag(text: string, sub: string, color: string): THREE.Sprite {
+  const c = document.createElement("canvas");
+  c.width = 256; c.height = 80;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "rgba(4,7,12,0.8)";
+  g.beginPath();
+  if (typeof (g as unknown as { roundRect?: Function }).roundRect === "function") {
+    (g as unknown as { roundRect: (x: number, y: number, w: number, h: number, r: number) => void }).roundRect(2, 2, 252, 76, 12);
+  } else {
+    g.rect(2, 2, 252, 76);
+  }
+  g.fill();
+  g.strokeStyle = color; g.lineWidth = 4; g.stroke();
+  g.fillStyle = "#fff"; g.font = "bold 30px system-ui, sans-serif"; g.textAlign = "center";
+  g.fillText(text.slice(0, 18), 128, 40);
+  g.fillStyle = color; g.font = "24px system-ui, sans-serif";
+  g.fillText(sub.slice(0, 26), 128, 68);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  (tex.userData as Record<string, unknown>).own = true;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  sp.scale.set(120, 37.5, 1);
+  return sp;
+}
+
+function isNpcEntity(e: { classname: string }): boolean {
+  return e.classname === "NPC_spawner" || e.classname.startsWith("NPC_");
+}
+
+function npcLabel(e: { classname: string; fields: Record<string, string> }): { name: string; sub: string } {
+  const t = e.fields["npc_type"];
+  const name = t && t.length ? t.replace(/^NPC_/, "") : e.classname.replace(/^NPC_/, "");
+  const raw = (e.fields["sim_behavior"] || "guard").toLowerCase();
+  return { name, sub: ["guard", "patrol", "wander"].includes(raw) ? raw : "guard" };
+}
+
+function npcColor(e: { fields: Record<string, string> }): string {
+  const s = e.fields["sim_side"];
+  if (s === "1") return "#ff6666";
+  if (s === "2") return "#6699ff";
+  return "#22d3ee";
+}
+
+interface NpcSim {
+  id: string;
+  home: [number, number, number];
+  pos: [number, number, number];
+  mode: "guard" | "patrol" | "wander";
+  speed: number;
+  radius: number;
+  path: [number, number, number][];
+  wp: number;
+  waitUntil: number;
+  tx: number; ty: number; tz: number;
+  dead: boolean;
+}
+
+const PLAYER_RADIUS = 20;
+const AVATAR_SPEED = 260;
+const AVATAR_SPRINT = 560;
+
+type V3 = [number, number, number];
+const SNAP = 8;
+const DEFAULT_PAINT_TEXTURE = "common/caulk";
+
+function brushPoints(brush: Brush): V3[] {
+  const planes = brush.planes.map((pl) => {
+    const va = new THREE.Vector3(...pl.p1), vb = new THREE.Vector3(...pl.p2), vc = new THREE.Vector3(...pl.p3);
+    const n = new THREE.Vector3().subVectors(vb, va).cross(new THREE.Vector3().subVectors(vc, va));
+    if (n.lengthSq() < 1e-8) return null;
+    n.normalize();
+    return { n, d: n.dot(va) };
+  }).filter(Boolean) as { n: THREE.Vector3; d: number }[];
+  const pts: V3[] = [];
+  for (let i = 0; i < planes.length; i++)
+    for (let j = i + 1; j < planes.length; j++)
+      for (let k = j + 1; k < planes.length; k++) {
+        const m = new THREE.Matrix3().set(
+          planes[i].n.x, planes[i].n.y, planes[i].n.z,
+          planes[j].n.x, planes[j].n.y, planes[j].n.z,
+          planes[k].n.x, planes[k].n.y, planes[k].n.z
+        );
+        if (Math.abs(m.determinant()) < 1e-6) continue;
+        const p = new THREE.Vector3(planes[i].d, planes[j].d, planes[k].d).applyMatrix3(m.invert());
+        pts.push([p.x, p.y, p.z]);
+      }
+  if (!pts.length) return [];
+  const c = pts.reduce((acc, p) => [acc[0] + p[0] / pts.length, acc[1] + p[1] / pts.length, acc[2] + p[2] / pts.length], [0, 0, 0] as V3);
+  for (const pl of planes) {
+    if (pl.n.x * c[0] + pl.n.y * c[1] + pl.n.z * c[2] - pl.d > 0) { pl.n.negate(); pl.d = -pl.d; }
+  }
+  const EPS = 0.5;
+  return pts.filter((p) => planes.every((pl) => pl.n.x * p[0] + pl.n.y * p[1] + pl.n.z * p[2] - pl.d <= EPS));
+}
+
+function brushMesh(brush: Brush, color: number, opacity: number): THREE.Object3D | null {
+  const pts = brushPoints(brush);
+  if (pts.length < 4) return null;
+  const geo = new ConvexGeometry(pts.map((p) => new THREE.Vector3(...p)) as any);
+  const mat = new THREE.MeshLambertMaterial({ color, transparent: opacity < 1, opacity });
+  return new THREE.Mesh(geo, mat);
+}
+
+/** Most common face texture on a brush — the v1 preview texture. */
+function dominantTexture(brush: Brush): string | null {
+  const counts = new Map<string, number>();
+  for (const p of brush.planes) counts.set(p.texture, (counts.get(p.texture) ?? 0) + 1);
+  let best: string | null = null, bestN = 0;
+  for (const [t, n] of counts) if (n > bestN) { bestN = n; best = t; }
+  return best;
+}
+
+/** Box-projected UVs so a single preview texture reads at ~1:128 world scale. */
+function applyBoxUVs(geo: THREE.BufferGeometry, scale = 1 / 128) {
+  geo.computeVertexNormals();
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  const nor = geo.getAttribute("normal") as THREE.BufferAttribute;
+  const uv = new Float32Array(pos.count * 2);
+  const v = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    n.fromBufferAttribute(nor, i);
+    const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+    let u = 0, w = 0;
+    if (ax >= ay && ax >= az) { u = v.y; w = v.z; }
+    else if (ay >= ax && ay >= az) { u = v.x; w = v.z; }
+    else { u = v.x; w = v.y; }
+    uv[i * 2] = u * scale;
+    uv[i * 2 + 1] = w * scale;
+  }
+  geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+}
+
+const texLoader = new THREE.TextureLoader();
+// Scene-view texture cache: bounded — every entry holds a GPU upload, so an
+// unbounded cache leaks VRAM on strict drivers until they reset.
+const texCache = new LruCache<THREE.Texture>(48, (tex) => { try { tex.dispose(); } catch { /* ignore */ } });
+
+interface Draft {
+  start: V3;
+  current: V3;
+  /** Build plane: xy = floor/ceiling slab, xz = wall facing ±y, yz = wall facing ±x. */
+  plane: "xy" | "xz" | "yz";
+  /** Fixed coordinate of the build plane (snapped hit or gridZ). */
+  fixed: number;
+  /** Cut mode: when set, this drag carves cutTarget instead of building. */
+  cutTarget?: BrushRef;
+}
+interface HoverFace { ref: BrushRef; plane: number }
+interface DropHit { point: V3; normal: V3 | null; fromFace: boolean }
+
+/** Right-click context menu (mouse-first discovery). Built at open time from the hit. */
+export interface CtxItem {
+  label: string;
+  disabled?: boolean;
+  danger?: boolean;
+  action?: () => void;
+}
+export interface CtxMenu {
+  x: number;
+  y: number;
+  title: string;
+  items: CtxItem[];
+}
+
+function getBrush(mapDoc: { worldBrushes: Brush[]; entities: { id: string; brushes?: Brush[] }[] }, ref: BrushRef): Brush | null {
+  if (ref.kind === "world") return mapDoc.worldBrushes[ref.index] ?? null;
+  const e = mapDoc.entities.find((x) => x.id === ref.entityId);
+  return e?.brushes?.[ref.index] ?? null;
+}
+
+export default function Viewport() {
+  const mount = useRef<HTMLDivElement>(null);
+  const mapDoc = useProject((s) => s.mapDoc);
+  const selectedId = useProject((s) => s.selectedId);
+  const selectedIds = useProject((s) => s.selectedIds);
+  const paintTexture = useProject((s) => s.paintTexture);
+  const applyTextureToBrush = useProject((s) => s.applyTextureToBrush);
+  const setPaintTexture = useProject((s) => s.setPaintTexture);
+  const tool = useProject((s) => s.tool);
+  const setTool = useProject((s) => s.setTool);
+  const boxMode = useProject((s) => s.boxMode);
+  const setBoxMode = useProject((s) => s.setBoxMode);
+  const cutMode = useProject((s) => s.cutMode);
+  const setCutMode = useProject((s) => s.setCutMode);
+  const assetRoots = useProject((s) => s.assetRoots);
+  const layers = useProject((s) => s.layers);
+  const setLayer = useProject((s) => s.setLayer);
+  const cameraJump = useProject((s) => s.cameraJump);
+  const playing = useProject((s) => s.sim.playing);
+  const simRunId = useProject((s) => s.sim.runId);
+  const playingRef = useRef(playing); playingRef.current = playing;
+  const paused = useProject((s) => s.sim.paused);
+  const pausedRef = useRef(paused); pausedRef.current = paused;
+  const [showTextures, setShowTextures] = useState(true);
+  const [viewSeq, setViewSeq] = useState(0); // bump to re-fit camera
+  // Camera stability: the scene rebuilds on EVERY doc edit (drops, moves,
+  // undos), but the camera must NOT refit then — same pixel must retrace the
+  // same ray so click-select works after a drop. Refit only on mount, Reset
+  // view (viewSeq), camera-mode toggle, or a new/opened map (mapName).
+  // lastViewRef carries the live camera across rebuilds: the effect cleanup
+  // nulls camRef BEFORE the next setup runs, so setup cannot read it back.
+  const fitSigRef = useRef<string | null>(null);
+  const lastViewRef = useRef<{ pos: [number, number, number]; tgt: [number, number, number] } | null>(null);
+  // RTS top-down is the default framing; interior three-quarter stays one click away.
+  // View preference (localStorage), not project state — same framing every map you open.
+  const [camMode, setCamModeState] = useState<CamMode>(() => loadCamMode());
+  const setCamMode = (m: CamMode) => { saveCamMode(m); setCamModeState(m); };
+  const [snap, setSnap] = useState(true);
+  const [gridZ, setGridZ] = useState(0);
+  const [boxH, setBoxH] = useState(16); // slab default: floors are the most-placed thing
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [hoverFace, setHoverFace] = useState<HoverFace | null>(null);
+  // Live gizmo drag offset (snapped) — status-bar readout only, committed on release.
+  const [dragDelta, setDragDelta] = useState<GizmoV3 | null>(null);
+  // Toolbox placement: ghost marker follows the cursor while armed.
+  const placeArmed = useProject((s) => s.placeArmed);
+  const copyGhost = useProject((s) => s.copyGhost);
+  const allowOverlap = useProject((s) => s.allowOverlap);
+  const faceSnap = useProject((s) => s.faceSnap);
+  const brushSrc = useProject((s) => s.brushSrc);
+  // Drop yaw (12 stops of 30°): hold R + wheel while placing/copying.
+  const [dropYaw, setDropYaw] = useState(0);
+  const dropYawRef = useRef(dropYaw); dropYawRef.current = dropYaw;
+  const rotateHeldRef = useRef(false);
+  // Fresh arm = fresh yaw.
+  useEffect(() => { setDropYaw(0); }, [placeArmed, copyGhost]);
+  const npcDraft = useProject((s) => s.npcDraft);
+  const [dropPoint, setDropPoint] = useState<V3 | null>(null);
+  const [dropHit, setDropHit] = useState<DropHit | null>(null);
+  // Right-click context menu + sim_radius ring resize state.
+  const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null);
+  const ctxMenuRef = useRef<CtxMenu | null>(null);
+  const [ringDrag, setRingDrag] = useState<{ id: string; radius: number } | null>(null);
+  const ringDragRef = useRef<{ id: string; radius: number } | null>(null);
+
+  // Refs mirrored for use inside the scene effect (never in its dep list).
+  const toolRef = useRef(tool); toolRef.current = tool;
+  const paintRef = useRef<string | null>(null); paintRef.current = paintTexture;
+  const snapRef = useRef(snap); snapRef.current = snap;
+  const gridZRef = useRef(gridZ); gridZRef.current = gridZ;
+  const boxHRef = useRef(boxH); boxHRef.current = boxH;
+  const boxModeRef = useRef(boxMode); boxModeRef.current = boxMode;
+  const cutModeRef = useRef(cutMode); cutModeRef.current = cutMode;
+  const draftRef = useRef<Draft | null>(null);
+  const hoverRef = useRef<HoverFace | null>(null);
+  const downPosRef = useRef<{ x: number; y: number } | null>(null);
+  const camRef = useRef<{ camera: THREE.PerspectiveCamera; controls: OrbitControls } | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const ghostRef = useRef<THREE.Mesh | null>(null);
+  const hiRef = useRef<THREE.Mesh | null>(null);
+  const npcMeshes = useRef(new Map<string, THREE.Object3D>());
+  // True while the move gizmo is being dragged — click-to-select is suppressed.
+  const gizmoDragRef = useRef(false);
+  // Sim-radius ring meshes by NPC id (overlay effect owns them; pointerdown hit-tests).
+  const ringMeshes = useRef(new Map<string, THREE.Mesh>());
+  // Corner resize handles (Move tool): 8 bbox-corner spheres; drag resizes the selection.
+  const cornerMeshes = useRef(new Map<number, THREE.Mesh>());
+  const [cornerDrag, setCornerDrag] = useState<{ corner: number; totals: V3 } | null>(null);
+  const cornerDragRef = useRef<{ corner: number; start: V3; totals: V3 } | null>(null);
+  const pathGroupRef = useRef<THREE.Group | null>(null);
+  const ringGroupRef = useRef<THREE.Group | null>(null);
+  const cornerGroupRef = useRef<THREE.Group | null>(null);
+  // Placement ghost marker (separate overlay effect owns its lifecycle).
+  const dropGhostRef = useRef<THREE.Group | null>(null);
+  const dropPointRef = useRef<V3 | null>(null);
+  const dropHitRef = useRef<DropHit | null>(null);
+  // Drag-to-drop stroke: while the button is held in Place/Copy, every step
+  // drops another copy. The suppress flag eats the trailing click's drop.
+  const strokeLastRef = useRef<V3 | null>(null);
+  const strokeSuppressClickRef = useRef(false);
+  // Stable keys so the scene effect re-runs on membership change, not array identity.
+  const selectedIdsKey = [...selectedIds].sort().join(",");
+  const selectedSetRef = useRef<Set<string>>(new Set());
+  selectedSetRef.current = new Set(selectedIds);
+  const selectedWorld = useProject((s) => s.selectedWorld);
+  const selectedWorldKey = [...selectedWorld].sort((a, b) => a - b).join(",");
+  const selectedWorldRef = useRef<number[]>([]);
+  selectedWorldRef.current = [...selectedWorld];
+  // Editor-only view tint (parallel to worldBrushes; null = default green).
+  const brushTint = useProject((s) => s.brushTint);
+  const brushTintKey = brushTint.map((t) => t ?? "").join("|");
+  const brushTintRef = useRef<(string | null)[]>([]);
+  brushTintRef.current = brushTint;
+  // live sim state (owned by the play-mode effect below)
+  const simRef = useRef<{
+    engine: SimEngine;
+    avatar: [number, number, number];
+    keys: Set<string>;
+    npcs: Map<string, NpcSim>;
+    inside: Set<string>;
+    holdT: Map<string, number>;
+    holdFired: Set<string>;
+    timerNext: Map<string, number>;
+    added: number;
+    lastSec: number;
+    over: boolean;
+    avatarMesh: THREE.Object3D | null;
+    downAt: { x: number; y: number } | null;
+  } | null>(null);
+  const assetVersion = useProject((s) => s.assetVersion);
+  // Living-environment backdrop (grass + sky + clouds). Editor-only, default ON.
+  const showEnv = useProject((s) => s.showEnv);
+
+  // Renderer + GL context live across content rebuilds: selection/paint/tint
+  // must never recreate the context (recreation storms crash strict drivers).
+  // Disposed only on unmount (separate effect below).
+  useEffect(() => {
+    return () => {
+      try { rendererRef.current?.dispose(); } catch { /* ignore */ }
+      rendererRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const el = mount.current!;
+    let renderer = rendererRef.current;
+    if (!renderer) {
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      try {
+        const glCtx = renderer.getContext();
+        if (glCtx) useProject.getState().setRendererInfo(describeRenderer(glCtx));
+      } catch {
+        /* diagnostic must never break the viewport */
+      }
+      el.appendChild(renderer.domElement);
+      rendererRef.current = renderer;
+    }
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(showEnv ? ENV_COLORS.horizon : 0x0b0e13);
+    sceneRef.current = scene;
+    const camera = new THREE.PerspectiveCamera(55, 1, 1, 40000);
+    camera.up.set(0, 0, 1); // Z-up world: correct orbiting + meaningful polar limits
+    // Framing preset per camera mode (RTS top-down default, interior on toggle).
+    const fit = computeFit(mapDoc);
+    const frame = camMode === "rts" ? rtsFrame(fit) : interiorFrame(fit);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    // Left button belongs to the active tool; orbit with right-drag, pan with middle.
+    (controls.mouseButtons as unknown as { LEFT: number }).LEFT = -1;
+    controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
+    controls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
+    // Free orbit in every mode — the mapper can swing underneath to inspect floors.
+    controls.maxPolarAngle = Math.PI;
+    // The scene rebuilds on every doc edit, but the camera only refits on
+    // mount / Reset view / mode toggle / new-or-opened map. Otherwise the same
+    // pixel must retrace the same ray (click-select after a drop depends on it).
+    const fitSig = `${viewSeq}|${camMode}|${mapDoc.mapName}`;
+    if (fitSigRef.current !== fitSig) {
+      fitSigRef.current = fitSig;
+      camera.position.set(...frame.pos);
+      controls.target.set(...frame.target);
+    } else if (lastViewRef.current) {
+      camera.position.set(...lastViewRef.current.pos);
+      controls.target.set(...lastViewRef.current.tgt);
+    }
+    camRef.current = { camera, controls };
+    scene.add(new THREE.AmbientLight(0xffffff, showEnv ? 1.0 : 0.9));
+    const sun = new THREE.DirectionalLight(0xffffff, showEnv ? 1.5 : 1.2);
+    sun.position.set(fit.center[0] + 400, fit.center[1] - 600, fit.center[2] + 900);
+    scene.add(sun);
+    if (showEnv) {
+      // Hemisphere fill: blue sky bounce above, green ground bounce below.
+      scene.add(new THREE.HemisphereLight(0xbfd9ff, 0x3d5a2e, 0.5));
+      scene.fog = new THREE.Fog(ENV_COLORS.horizon, fit.dist * 1.5, fit.dist * 4);
+      // Grass ground plane (z=-0.5: under floor slabs, above nothing).
+      const gspan = Math.max(fit.dist * 1.6, 1024);
+      const grassTex = makeGrassTexture();
+      grassTex.repeat.set(gspan / 128, gspan / 128);
+      const grass = new THREE.Mesh(
+        new THREE.PlaneGeometry(gspan, gspan),
+        new THREE.MeshLambertMaterial({ map: grassTex })
+      );
+      // PlaneGeometry spans X×Y facing +Z — already the ground plane in our Z-up world.
+      grass.position.set(fit.center[0], fit.center[1], -0.5);
+      scene.add(grass);
+      // Sky dome + billboard clouds.
+      scene.add(makeSkyDome(fit.dist * 2.5, fit.center));
+      const cloudTex = makeCloudTexture();
+      for (const c of cloudTransforms(fit.dist, fit.center)) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: 0.85, fog: false, depthWrite: false }));
+        sp.position.set(...c.pos);
+        sp.scale.set(c.scale, c.scale * 0.45, 1);
+        scene.add(sp);
+      }
+    }
+    if (layers.grid.visible) {
+      const span = Math.max(fit.dist * 1.6, 1024);
+      const grid = new THREE.GridHelper(span, Math.max(16, Math.round(span / 64)), 0x334155, 0x1e293b);
+      grid.rotation.x = Math.PI / 2;
+      grid.position.set(fit.center[0], fit.center[1], 0);
+      scene.add(grid);
+    }
+
+    const pickables: THREE.Object3D[] = [];
+    const textured: THREE.Mesh[] = [];
+    const group = new THREE.Group();
+    scene.add(group);
+
+    const addBrush = (b: Brush, color: number, opacity: number, brushRef?: BrushRef, entityId?: string, edge?: number) => {
+      const m = brushMesh(b, color, opacity);
+      if (!m) return;
+      if (brushRef) {
+        m.userData.brushRef = brushRef;
+        if (entityId) m.userData.entityId = entityId;
+        pickables.push(m);
+      }
+      // Per-face textured overlays: one polygon mesh per plane, each carrying
+      // that plane's own texture. The base convex mesh stays pickable (single
+      // raycast target); overlays are visual only and never enter pickables.
+      // This is what makes single-face paint visible: painting the top of a
+      // floor slab changes only that polygon's thumbnail, not the whole brush.
+      if (showTextures) {
+        try {
+          const oriented = orientedPlanes(b);
+          b.planes.forEach((pl, pi) => {
+            if (!pl.texture || pl.texture === "system/trigger") return;
+            const poly = facePolygon(b, pi);
+            if (!poly || poly.length < 3) return;
+            const n = oriented[pi]?.n;
+            const eps = 0.3;
+            const off = n ? [poly[0][0] + 0, poly[0][1] + 0, poly[0][2] + 0] : null;
+            void off;
+            const tris: number[] = [];
+            const ox = n ? n[0] * eps : 0, oy = n ? n[1] * eps : 0, oz = n ? n[2] * eps : 0;
+            for (let k = 1; k < poly.length - 1; k++) {
+              tris.push(
+                poly[0][0] + ox, poly[0][1] + oy, poly[0][2] + oz,
+                poly[k][0] + ox, poly[k][1] + oy, poly[k][2] + oz,
+                poly[k + 1][0] + ox, poly[k + 1][1] + oy, poly[k + 1][2] + oz
+              );
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute("position", new THREE.Float32BufferAttribute(tris, 3));
+            geo.computeVertexNormals();
+            applyBoxUVs(geo);
+            const glassy = isGlassTexture(pl.texture);
+            const face = new THREE.Mesh(
+              geo,
+              new THREE.MeshLambertMaterial({
+                color: 0xffffff,
+                transparent: glassy || opacity < 1,
+                opacity: glassy ? Math.min(opacity, 0.45) : opacity,
+                polygonOffset: true,
+                polygonOffsetFactor: -1,
+                polygonOffsetUnits: -2,
+                ...(glassy ? { depthWrite: false } : {})
+              })
+            );
+            face.userData.texKey = pl.texture;
+            // Keep selection readable through texture: selected brushes get a
+            // blue wire edge (drawn below), faces stay true-texture.
+            textured.push(face);
+            group.add(face);
+          });
+        } catch {
+          /* degenerate brush — base mesh still shows */
+        }
+      }
+      group.add(m);
+      // Flat mode: black definition edges. Textured mode: the tint survives on the
+      // edge so color coding still reads through the real texture.
+      const edgeColor = showTextures && edge !== undefined ? edge : 0x000000;
+      const wire = brushMesh(b, edgeColor, 1);
+      if (wire) {
+        (wire as THREE.Mesh).material = new THREE.MeshBasicMaterial({ color: edgeColor, wireframe: true, transparent: true, opacity: 0.25 });
+        group.add(wire);
+      }
+    };
+
+    const tintOf = (i: number): number => {
+      const t = brushTintRef.current[i];
+      if (t) { try { return hexToInt(t); } catch { /* fall through to default */ } }
+      return hexToInt(DEFAULT_WORLD_TINT);
+    };
+
+    if (layers.world.visible) {
+      const locked = layers.world.locked;
+      mapDoc.worldBrushes.forEach((b, i) => addBrush(b, selectedWorldRef.current.includes(i) ? 0x60a5fa : tintOf(i), 1,
+        locked ? undefined : { kind: "world", index: i },
+        undefined, selectedWorldRef.current.includes(i) ? 0x60a5fa : tintOf(i)));
+    }
+    npcMeshes.current.clear();
+    for (const e of mapDoc.entities) {
+      const layer = layerOf(e.classname);
+      if (!layers[layer].visible) continue;
+      const locked = layers[layer].locked;
+      const def = getEntityDef(e.classname);
+      const [r, g, bl] = entityColor(e.classname, e.fields["side"]);
+      const color = new THREE.Color(r, g, bl).getHex();
+      if (e.brushes?.length) {
+        const isTrig = e.brushes.some((x) => x.planes.some((p) => p.texture === "system/trigger"));
+        const isGlass = e.classname === "func_glass" || e.brushes.some((x) => x.planes.some((p) => isGlassTexture(p.texture)));
+        const sel = selectedSetRef.current.has(e.id);
+        e.brushes.forEach((b, bi) => addBrush(b, sel ? 0x60a5fa : isTrig ? 0x22c55e : color, isTrig ? 0.35 : isGlass ? 0.55 : 0.85,
+          locked ? undefined : { kind: "entity", index: bi, entityId: e.id },
+          locked ? undefined : e.id));
+      } else if (e.origin) {
+        const size: V3 = def?.bbox
+          ? [def.bbox[1][0] - def.bbox[0][0], def.bbox[1][1] - def.bbox[0][1], def.bbox[1][2] - def.bbox[0][2]]
+          : [16, 16, 16];
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.max(size[0], 8), Math.max(size[1], 8), Math.max(size[2], 8)),
+          new THREE.MeshLambertMaterial({ color, emissive: selectedSetRef.current.has(e.id) ? 0x1e40af : 0x000000 })
+        );
+        mesh.position.set(e.origin[0], e.origin[1], e.origin[2] + 8);
+        if (!locked) {
+          mesh.userData.entityId = e.id;
+          pickables.push(mesh);
+        }
+        if (isNpcEntity(e)) {
+          const { name, sub } = npcLabel(e);
+          const tag = makeTag(name, sub, npcColor(e));
+          tag.position.set(0, 0, 44);
+          tag.userData.entityId = e.id;
+          mesh.add(tag);
+          npcMeshes.current.set(e.id, mesh);
+        }
+        group.add(mesh);
+      }
+    }
+
+    // Phase-4 pause survival: scene rebuilds on every doc edit, but live sim state
+    // (avatar, NPC positions, deaths) lives in simRef. Re-parent + re-sync here so a
+    // mapper can drag things mid-pause and resume with the sim intact.
+    const live = simRef.current;
+    if (live?.avatarMesh) {
+      scene.add(live.avatarMesh);
+      live.avatarMesh.position.set(live.avatar[0], live.avatar[1], live.avatar[2]);
+    }
+    if (live) {
+      for (const [id, n] of live.npcs) {
+        const mesh = npcMeshes.current.get(id);
+        if (mesh) { mesh.visible = !n.dead; mesh.position.set(n.pos[0], n.pos[1], n.pos[2] + 8); }
+      }
+    }
+
+    const ray = new THREE.Raycaster();
+    const ndc = (ev: PointerEvent | MouseEvent) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      return new THREE.Vector2(
+        ((ev.clientX - rect.left) / rect.width) * 2 - 1,
+        -((ev.clientY - rect.top) / rect.height) * 2 + 1
+      );
+    };
+    const snapV = (v: number) => (snapRef.current ? Math.round(v / SNAP) * SNAP : v);
+    const gridPlaneHit = (ev: PointerEvent | MouseEvent): V3 | null => {
+      ray.setFromCamera(ndc(ev), camera);
+      const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -gridZRef.current);
+      const pt = new THREE.Vector3();
+      if (!ray.ray.intersectPlane(plane, pt)) return null;
+      return [snapV(pt.x), snapV(pt.y), gridZRef.current];
+    };
+
+    const faceNormalOf = (hit: { face?: { normal: THREE.Vector3 } | null; object: THREE.Object3D }): V3 | null => {
+      const n = hit.face?.normal;
+      if (!n) return null;
+      // ConvexGeometry faces carry object-space normals; meshes here are never
+      // rotated (yaw lives in brush planes), so object == world.
+      // Guard the degenerate case anyway.
+      if (!Number.isFinite(n.x + n.y + n.z)) return null;
+      const l = Math.hypot(n.x, n.y, n.z) || 1;
+      return [n.x / l, n.y / l, n.z / l];
+    };
+
+    // Toolbox drop hit: snapped face hit when hovering geometry (with its
+    // normal for flush docking), else the grid plane.
+    const dropHitFor = (ev: PointerEvent | MouseEvent): DropHit | null => {
+      ray.setFromCamera(ndc(ev), camera);
+      const hit = ray.intersectObjects(pickables, false)[0];
+      if (hit) {
+        const p = hit.point;
+        return {
+          point: [snapV(p.x), snapV(p.y), snapV(p.z)],
+          normal: faceNormalOf(hit),
+          fromFace: true
+        };
+      }
+      const g = gridPlaneHit(ev);
+      return g ? { point: g, normal: null, fromFace: false } : null;
+    };
+
+    // Legacy point-only accessor (path inserts, Play Here, context menu).
+    const dropPointFor = (ev: PointerEvent | MouseEvent): V3 | null => dropHitFor(ev)?.point ?? null;
+
+    // Flush-dock a raw drop point against the hovered face when Face snap is
+    // on: side faces dock the side, floor seats the base, ceiling hangs the
+    // top — instead of centering the volume inside the wall. Returns the
+    // adjusted origin; the caller still runs contact snap + overlap blocking.
+    const dockedPointForBrick = (raw: V3, hit: DropHit): V3 => {
+      const st = useProject.getState();
+      if (!st.faceSnap || !hit.fromFace || !hit.normal) return raw;
+      const bref = st.placeArmed ? brickIdFromRef(st.placeArmed) : null;
+      const gref = st.placeArmed ? glassIdFromRef(st.placeArmed) : null;
+      const yaw = dropYawRef.current;
+      let boxes: ContactBox[] = [];
+      if (bref) {
+        try {
+          const built = buildBrickBrushes(raw, brickDef(bref), "dock/probe", yaw);
+          boxes = built.map((b) => brushContactBox(b)).filter((b): b is ContactBox => !!b);
+        } catch { return raw; }
+      } else if (gref) {
+        try {
+          const built = buildGlassBrush(raw, glassDef(gref), "dock/probe", yaw);
+          const bb = brushContactBox(built);
+          if (bb) boxes = [bb];
+          else return raw;
+        } catch { return raw; }
+      } else if (st.copyGhost && toolRef.current === "copy") {
+        const size = st.copyGhost.size;
+        boxes = [{ min: [raw[0] - size[0] / 2, raw[1] - size[1] / 2, raw[2]] as V3, max: [raw[0] + size[0] / 2, raw[1] + size[1] / 2, raw[2] + size[2]] as V3 }];
+      } else {
+        return raw;
+      }
+      const union = unionContact(boxes);
+      if (!union) return raw;
+      const s = dockToFace(union, raw, hit.normal);
+      // Snap the docked result so flush faces stay exactly coplanar.
+      const out: V3 = [snapV(raw[0] + s[0]), snapV(raw[1] + s[1]), snapV(raw[2] + s[2])];
+      // Z base convention: docking a floor face (+Z) is already exact; keep the
+      // snapped hit so slabs never hover 8u above the floor.
+      return out;
+    };
+
+    // Shared drop path for clicks and drag-strokes: returns true when something
+    // actually landed (blocked drops are silent here when quiet).
+    const armedFootprint = (): V3 | null => {
+      const st = useProject.getState();
+      if (toolRef.current === "place" && st.placeArmed) {
+        if (isKitRef(st.placeArmed)) {
+          const kid = kitIdFromRef(st.placeArmed);
+          return kid ? [...kitDef(kid).footprint] as V3 : null;
+        }
+        if (isBrickRef(st.placeArmed)) {
+          const bid = brickIdFromRef(st.placeArmed);
+          return bid ? [...brickDef(bid).size] as V3 : null;
+        }
+        if (isGlassRef(st.placeArmed)) {
+          const gid = glassIdFromRef(st.placeArmed);
+          return gid ? [...glassDef(gid).size] as V3 : null;
+        }
+        const def = getEntityDef(st.placeArmed);
+        if (def?.bbox) return [def.bbox[1][0] - def.bbox[0][0], def.bbox[1][1] - def.bbox[0][1], def.bbox[1][2] - def.bbox[0][2]];
+        return [16, 16, 16];
+      }
+      if (toolRef.current === "copy" && st.copyGhost) return [...st.copyGhost.size] as V3;
+      return null;
+    };
+    const dropArmedAt = (hit: DropHit, quiet: boolean): boolean => {
+      const p = hit.point;
+      const st = useProject.getState();
+      const t = toolRef.current;
+      if (t === "place" && st.placeArmed) {
+        if (isKitRef(st.placeArmed)) {
+          const kid = kitIdFromRef(st.placeArmed);
+          if (kid) { st.placeKit(kid, p); return true; }
+          return false;
+        } else if (isBrickRef(st.placeArmed)) {
+          const bid = brickIdFromRef(st.placeArmed);
+          if (!bid) return false;
+          const def = brickDef(bid);
+          const at = dockedPointForBrick(p, hit);
+          return st.placeBrick(def, at, st.paintTexture ?? def.texture, dropYawRef.current, quiet).length > 0;
+        } else if (isGlassRef(st.placeArmed)) {
+          const gid = glassIdFromRef(st.placeArmed);
+          if (!gid) return false;
+          const def = glassDef(gid);
+          const at = dockedPointForBrick(p, hit);
+          return st.placeGlass(def, at, st.paintTexture ?? def.texture, dropYawRef.current, quiet) !== null;
+        } else {
+          st.placeEntity(st.placeArmed, p);
+          return true;
+        }
+      }
+      if (t === "copy" && st.copyGhost) {
+        const at = st.faceSnap && hit.fromFace && hit.normal
+          ? (() => {
+              const size = st.copyGhost!.size;
+              const probe: ContactBox = { min: [p[0] - size[0] / 2, p[1] - size[1] / 2, p[2]] as V3, max: [p[0] + size[0] / 2, p[1] + size[1] / 2, p[2] + size[2]] as V3 };
+              const s = dockToFace(probe, p, hit.normal);
+              return [snapV(p[0] + s[0]), snapV(p[1] + s[1]), snapV(p[2] + s[2])] as V3;
+            })()
+          : p;
+        return st.stampCopy(at, dropYawRef.current, quiet);
+      }
+      return false;
+    };
+
+    const killNpc = (id: string) => {
+      const s = simRef.current;
+      if (!s) return;
+      const doc = useProject.getState().mapDoc;
+      const e = doc.entities.find((x) => x.id === id);
+      const n = s.npcs.get(id);
+      if (!e || !n || n.dead) return;
+      n.dead = true;
+      const mesh = npcMeshes.current.get(id);
+      if (mesh) mesh.visible = false;
+      const st = useProject.getState();
+      st.simMessage(`${e.fields["npc_type"] || e.classname} eliminated`);
+      if (e.fields["target"]) s.engine.fireTargetname(doc, e.fields["target"], st.sim.side as SimSide);
+    };
+
+    const onPointerDown = (ev: PointerEvent) => {
+      downPosRef.current = { x: ev.clientX, y: ev.clientY };
+      if (ev.button !== 2) closeMenu();
+      // Corner-handle resize (Move tool): drag a bbox corner to expand the room.
+      if (ev.button === 0 && toolRef.current === "move" && cornerMeshes.current.size) {
+        ray.setFromCamera(ndc(ev), camera);
+        const chit = ray.intersectObjects([...cornerMeshes.current.values()], false)[0];
+        const corner = chit?.object.userData.cornerIndex as number | undefined;
+        if (corner !== undefined) {
+          const st = useProject.getState();
+          const brushes: Brush[] = [
+            ...st.selectedWorld.map((i) => st.mapDoc.worldBrushes[i]).filter(Boolean),
+            ...st.mapDoc.entities.filter((e) => st.selectedIds.includes(e.id)).flatMap((e) => e.brushes ?? [])
+          ];
+          const bb = unionBBox(brushes);
+          if (bb) {
+            const start: V3 = [
+              corner & 1 ? bb.max[0] : bb.min[0],
+              corner & 2 ? bb.max[1] : bb.min[1],
+              corner & 4 ? bb.max[2] : bb.min[2]
+            ];
+            cornerDragRef.current = { corner, start, totals: [0, 0, 0] };
+            setCornerDrag({ corner, totals: [0, 0, 0] });
+            controls.enabled = false;
+            return;
+          }
+        }
+      }
+      // sim_radius ring resize (select tool; rings only exist when editable)
+      if (ev.button === 0 && (toolRef.current === "select" || toolRef.current === "move") && ringMeshes.current.size) {
+        ray.setFromCamera(ndc(ev), camera);
+        const rhit = ray.intersectObjects([...ringMeshes.current.values()], false)[0];
+        const rid = rhit?.object.userData.npcId as string | undefined;
+        if (rid) {
+          const ent = useProject.getState().mapDoc.entities.find((x) => x.id === rid);
+          if (ent?.origin) {
+            const r0 = Math.max(32, Math.round((parseFloat(ent.fields["sim_radius"] ?? "") || 256) / 8) * 8);
+            ringDragRef.current = { id: rid, radius: r0 };
+            setRingDrag({ id: rid, radius: r0 });
+            controls.enabled = false;
+            return;
+          }
+        }
+      }
+      // Paused sim behaves like edit mode (grab + drag things, then resume).
+      if (playingRef.current && !pausedRef.current) return;
+      // Fresh stroke state per press (all tools): a stale suppress flag from a
+      // drag-paint stroke released off-canvas must never eat the next click in
+      // Select/Move/Box/Face — the onClick consult below is place/copy-only.
+      if (ev.button === 0) {
+        strokeLastRef.current = null;
+        strokeSuppressClickRef.current = false;
+      }
+      if (ev.button !== 0 || toolRef.current !== "box") return;
+      // Build block: start on a hovered face when possible (walls paint
+      // vertically), else on the grid plane. The draft plane follows the
+      // hovered face normal: xy for floors/ceilings, xz/yz for walls.
+      // Cut mode: the first face hit picks the single target brush; the rect
+      // is drawn on that face plane and carves only that brush on release.
+      ray.setFromCamera(ndc(ev), camera);
+      const bhit = ray.intersectObjects(pickables, false)[0];
+      let plane: Draft["plane"] = "xy";
+      let fixed = gridZRef.current;
+      let p: V3 | null = null;
+      let cutTarget: BrushRef | undefined;
+      if (bhit) {
+        const n = faceNormalOf(bhit);
+        const ax = n ? dominantAxis(n) : null;
+        const hp: V3 = [snapV(bhit.point.x), snapV(bhit.point.y), snapV(bhit.point.z)];
+        if (ax === 0) { plane = "yz"; fixed = hp[0]; p = hp; }
+        else if (ax === 1) { plane = "xz"; fixed = hp[1]; p = hp; }
+        else if (ax === 2) { plane = "xy"; fixed = hp[2]; p = hp; }
+        else { p = gridPlaneHit(ev); }
+        if (boxModeRef.current === "cut") {
+          const ref = bhit.object.userData.brushRef as BrushRef | undefined;
+          if (!ref) {
+            useProject.getState().showToast("Cut: start the drag on a solid brush face");
+            return;
+          }
+          cutTarget = ref;
+        }
+      } else {
+        if (boxModeRef.current === "cut") {
+          useProject.getState().showToast("Cut: start the drag on a solid brush face");
+          return;
+        }
+        p = gridPlaneHit(ev);
+      }
+      if (!p) return;
+      const d: Draft = { start: p, current: p, plane, fixed, ...(cutTarget ? { cutTarget } : {}) };
+      draftRef.current = d;
+      setDraft(d);
+    };
+    const onPointerMove = (ev: PointerEvent) => {
+      // Corner-handle resize in progress (commits once on pointerup).
+      // Closest approach of the pointer ray to each axis line through the
+      // grabbed corner; dominant screen motion wins naturally per axis.
+      if (cornerDragRef.current) {
+        const d = cornerDragRef.current;
+        ray.setFromCamera(ndc(ev), camera);
+        const ro = ray.ray.origin, rd = ray.ray.direction;
+        const totals: V3 = [...d.totals];
+        for (let a = 0 as 0 | 1 | 2; a < 3; a = (a + 1) as 0 | 1 | 2) {
+          const ax = new THREE.Vector3();
+          ax.setComponent(a, 1);
+          const start = new THREE.Vector3(d.start[0], d.start[1], d.start[2]);
+          const w0 = new THREE.Vector3().subVectors(start, ro);
+          const b = ax.dot(rd);
+          const dd = ax.dot(w0);
+          const ee = rd.dot(w0);
+          const denom = 1 - b * b;
+          if (Math.abs(denom) < 1e-6) continue;
+          const t = (b * ee - dd) / denom;
+          if (!Number.isFinite(t)) continue;
+          totals[a] = Math.round(Math.max(-4096, Math.min(4096, t)) / 8) * 8;
+        }
+        cornerDragRef.current = { corner: d.corner, start: d.start, totals };
+        setCornerDrag({ corner: d.corner, totals });
+        return;
+      }
+      // sim_radius ring resize in progress (commits once on pointerup)
+      if (ringDragRef.current) {
+        const d = ringDragRef.current;
+        const ent = useProject.getState().mapDoc.entities.find((x) => x.id === d.id);
+        if (ent?.origin) {
+          ray.setFromCamera(ndc(ev), camera);
+          const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -ent.origin[2]);
+          const pt = new THREE.Vector3();
+          if (ray.ray.intersectPlane(plane, pt)) {
+            const r = Math.min(2048, Math.max(32, Math.round(Math.hypot(pt.x - ent.origin[0], pt.y - ent.origin[1]) / 8) * 8));
+            ringDragRef.current = { id: d.id, radius: r };
+            setRingDrag({ id: d.id, radius: r });
+          }
+        }
+        return;
+      }
+      const t = toolRef.current;
+      if (playingRef.current && !pausedRef.current) return;
+      const paintHover = (ev2: PointerEvent | MouseEvent): HoverFace | null => {
+        ray.setFromCamera(ndc(ev2), camera);
+        const hit = ray.intersectObjects(pickables, false)[0];
+        const ref = hit?.object.userData.brushRef as BrushRef | undefined;
+        if (hit && ref && hit.face) {
+          const brush = getBrush(mapDoc, ref);
+          if (brush) {
+            const n = hit.face.normal;
+            const plane = findFacePlane(brush, [n.x, n.y, n.z]);
+            if (plane >= 0) return { ref, plane };
+          }
+        }
+        return null;
+      };
+      const paintAt = (h: HoverFace, whole: boolean): void => {
+        const tex = paintRef.current;
+        if (!tex) return;
+        const st = useProject.getState();
+        if (whole) {
+          if (h.ref.kind === "world") st.applyTextureToBrush(h.ref, tex);
+          else if (h.ref.entityId) st.applyTextureToBrush(h.ref, tex);
+        } else {
+          if (h.ref.kind === "world") st.updateWorldPlaneTexture(h.ref.index, h.plane, tex);
+          else if (h.ref.kind === "entity" && h.ref.entityId) st.updatePlaneTexture(h.ref.entityId, h.ref.index, h.plane, tex);
+        }
+      };
+      // Placement ghost follows the cursor in Place (armed entry) and Copy (picked-up clone).
+      const armed = useProject.getState().placeArmed;
+      const copied = useProject.getState().copyGhost;
+      if ((armed && t === "place") || (copied && t === "copy")) {
+        if (ev.buttons !== 0 && !(ev.buttons & 1)) {
+          if (dropPointRef.current) { dropPointRef.current = null; dropHitRef.current = null; setDropPoint(null); setDropHit(null); }
+        } else {
+          const hit = dropHitFor(ev);
+          const p = hit?.point ?? null;
+          const prev = dropPointRef.current;
+          const same = prev && p && prev[0] === p[0] && prev[1] === p[1] && prev[2] === p[2];
+          if (!same) { dropPointRef.current = p; dropHitRef.current = hit; setDropPoint(p); setDropHit(hit); }
+          // Drag-to-drop stroke: holding the button paints repeats every footprint
+          // (gated by the Drag paint toggle — point mode skips this entirely).
+          if ((ev.buttons & 1) && hit && useProject.getState().dragPaint) {
+            const size = armedFootprint();
+            if (size && strokeShouldDrop(strokeLastRef.current, hit.point, strokeStepForSize(size))) {
+              if (dropArmedAt(hit, true)) {
+                strokeLastRef.current = hit.point;
+                strokeSuppressClickRef.current = true;
+              }
+            }
+          }
+        }
+        return; // face hover + box draft stay dormant while placing
+      }
+      if (dropPointRef.current) { dropPointRef.current = null; dropHitRef.current = null; setDropPoint(null); setDropHit(null); }
+      if (t === "face") {
+        const h = paintHover(ev);
+        // Click-drag paints: every new face under the button gets the texture.
+        // Shift held = whole brush; plain = single face. Hover highlight still
+        // tracks when no button is held.
+        if (ev.buttons & 1) {
+          if (h) {
+            const prev = hoverRef.current;
+            const changed = !prev || prev.plane !== h.plane || prev.ref.index !== h.ref.index || prev.ref.kind !== h.ref.kind || prev.ref.entityId !== h.ref.entityId;
+            if (changed) { hoverRef.current = h; setHoverFace(h); }
+            if (paintRef.current) paintAt(h, ev.shiftKey);
+          }
+          return;
+        }
+        if (h) {
+          const prev = hoverRef.current;
+          if (!prev || prev.plane !== h.plane || prev.ref.index !== h.ref.index || prev.ref.kind !== h.ref.kind || prev.ref.entityId !== h.ref.entityId) {
+            hoverRef.current = h;
+            setHoverFace(h);
+          }
+          return;
+        }
+        if (hoverRef.current) { hoverRef.current = null; setHoverFace(null); }
+        return;
+      }
+      if (t === "box" && draftRef.current) {
+        const base = draftRef.current;
+        ray.setFromCamera(ndc(ev), camera);
+        const n = base.plane === "xy"
+          ? new THREE.Vector3(0, 0, 1)
+          : base.plane === "xz" ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+        const plane = new THREE.Plane(n, -base.fixed);
+        const pt = new THREE.Vector3();
+        if (!ray.ray.intersectPlane(plane, pt)) return;
+        const p: V3 = base.plane === "xy"
+          ? [snapV(pt.x), snapV(pt.y), base.fixed]
+          : base.plane === "xz" ? [snapV(pt.x), base.fixed, snapV(pt.z)] : [base.fixed, snapV(pt.y), snapV(pt.z)];
+        const d = { ...base, current: p };
+        draftRef.current = d;
+        setDraft(d);
+      }
+    };
+    const onPointerUp = (ev: PointerEvent) => {
+      // commit a corner-handle resize (one store write per drag; rejected ops are no-ops)
+      if (cornerDragRef.current) {
+        const d = cornerDragRef.current;
+        cornerDragRef.current = null;
+        setCornerDrag(null);
+        controls.enabled = true;
+        gizmoDragRef.current = true; // suppress the click that follows a corner drag
+        const st = useProject.getState();
+        const brushes: Brush[] = [
+          ...st.selectedWorld.map((i) => st.mapDoc.worldBrushes[i]).filter(Boolean),
+          ...st.mapDoc.entities.filter((e) => st.selectedIds.includes(e.id)).flatMap((e) => e.brushes ?? [])
+        ];
+        const bb = unionBBox(brushes);
+        if (bb && d.totals.some((v) => v !== 0)) {
+          const moves: Array<{ axis: 0 | 1 | 2; face: number; delta: number }> = [];
+          for (let a = 0 as 0 | 1 | 2; a < 3; a = (a + 1) as 0 | 1 | 2) {
+            if (d.totals[a] === 0) continue;
+            const onMax = (d.corner & (1 << a)) !== 0;
+            moves.push({ axis: a, face: onMax ? bb.max[a] : bb.min[a], delta: d.totals[a] });
+          }
+          if (moves.length) st.resizeSelected(moves);
+        }
+        return;
+      }
+      // commit a sim_radius ring resize (one store write per drag)
+      if (ringDragRef.current) {
+        const d = ringDragRef.current;
+        ringDragRef.current = null;
+        setRingDrag(null);
+        controls.enabled = true;
+        gizmoDragRef.current = true; // suppress the click that follows a ring drag
+        useProject.getState().updateEntityField(d.id, "sim_radius", String(d.radius));
+        return;
+      }
+      if (playingRef.current && !pausedRef.current) return;
+      if (ev.button !== 0 || toolRef.current !== "box") return;
+      const d = draftRef.current;
+      draftRef.current = null;
+      setDraft(null);
+      if (!d) return;
+      const stCut = useProject.getState();
+      if (boxModeRef.current === "cut") {
+        if (!d.cutTarget) return;
+        const rect = cutRectFromDraft(d.plane, d.start, d.current, snapRef.current ? (v: number) => Math.round(v / SNAP) * SNAP : (v: number) => v);
+        if (!rect) {
+          stCut.showToast("Cut: drag a larger rectangle (min 8x8)");
+          return;
+        }
+        const n = stCut.cutBrush(d.cutTarget, rect, cutModeRef.current);
+        if (n > 0) stCut.showToast(cutModeRef.current === "in" ? `Cut In: kept 1 piece` : `Cut Out: ${n} pieces — hole punched through`);
+        return;
+      }
+      const thick = Math.max(boxHRef.current, 8);
+      let min: V3, max: V3;
+      if (d.plane === "xy") {
+        min = [Math.min(d.start[0], d.current[0]), Math.min(d.start[1], d.current[1]), d.fixed];
+        max = [Math.max(d.start[0], d.current[0]), Math.max(d.start[1], d.current[1]), d.fixed + thick];
+      } else if (d.plane === "xz") {
+        min = [Math.min(d.start[0], d.current[0]), d.fixed, Math.min(d.start[2], d.current[2])];
+        max = [Math.max(d.start[0], d.current[0]), d.fixed + thick, Math.max(d.start[2], d.current[2])];
+      } else {
+        min = [d.fixed, Math.min(d.start[1], d.current[1]), Math.min(d.start[2], d.current[2])];
+        max = [d.fixed + thick, Math.max(d.start[1], d.current[1]), Math.max(d.start[2], d.current[2])];
+      }
+      try {
+        const brush = createBoxBrush(min, max, paintRef.current ?? DEFAULT_PAINT_TEXTURE);
+        const st = useProject.getState();
+        if (!st.allowOverlap && st.wouldOverlap(brush)) {
+          st.showToast("Blocked: overlaps existing geometry — tick Allow overlaps to paint it");
+          return;
+        }
+        st.addWorldBrush(brush);
+      } catch {
+        /* degenerate drag — ignored, hint stays in the status bar */
+      }
+    };
+    const onClick = (ev: MouseEvent) => {
+      if (gizmoDragRef.current) { gizmoDragRef.current = false; return; }
+      // Active (unpaused) sim: click (not drag) kills the NPC under the cursor.
+      // Paused sim falls through to the edit tools below.
+      if (playingRef.current && !pausedRef.current) {
+        // click (not drag) kills the NPC under the cursor
+        const dp = downPosRef.current;
+        if (dp && Math.hypot(ev.clientX - dp.x, ev.clientY - dp.y) > 6) return;
+        ray.setFromCamera(ndc(ev), camera);
+        const hit = ray.intersectObjects([...npcMeshes.current.values()], true)[0];
+        if (hit) {
+          let o: THREE.Object3D | null = hit.object;
+          while (o && !o.userData.entityId) o = o.parent;
+          const id = o?.userData.entityId as string | undefined;
+          if (id) killNpc(id);
+        }
+        return;
+      }
+      const t = toolRef.current;
+      if (t === "box") return; // drag commits handle this tool
+      // Place tool: click drops the armed entry, stays armed.
+      // Copy tool: click stamps the picked-up clone, stays armed.
+      // Select never places — it only ever selects.
+      const st0 = useProject.getState();
+      if ((t === "place" && st0.placeArmed) || (t === "copy" && st0.copyGhost)) {
+        // A drag-stroke already dropped here — swallow the trailing click so a
+        // sweep doesn't end with a duplicate drop. Select/Move/Box/Face never
+        // consult this flag (their pointerdown above already cleared it).
+        if (strokeSuppressClickRef.current && ev.button === 0) { strokeSuppressClickRef.current = false; return; }
+        const dp = downPosRef.current;
+        if (dp && Math.hypot(ev.clientX - dp.x, ev.clientY - dp.y) > 6) return;
+        const hit0 = dropHitFor(ev);
+        if (hit0) dropArmedAt(hit0, false);
+        return;
+      }
+      ray.setFromCamera(ndc(ev), camera);
+      const hit = ray.intersectObjects(pickables, false)[0];
+      if (t === "face") {
+        const tex = paintRef.current;
+        if (!tex) {
+          if (hit) useProject.getState().showToast("Arm a texture in Textures first — then click faces to paint");
+          return;
+        }
+        // Resolve the face fresh at click time (never rely on stale hover):
+        // the topmost pickable under the cursor decides the brush + plane.
+        const ref = hit?.object.userData.brushRef as BrushRef | undefined;
+        if (hit?.face && ref) {
+          const brush = getBrush(useProject.getState().mapDoc, ref);
+          const n = hit.face.normal;
+          const plane = brush ? findFacePlane(brush, [n.x, n.y, n.z]) : -1;
+          if (plane >= 0) {
+            const h = { ref, plane };
+            hoverRef.current = h;
+            setHoverFace(h);
+            const st = useProject.getState();
+            const whole = (ev as MouseEvent).shiftKey;
+            if (whole) {
+              st.applyTextureToBrush(ref, tex);
+            } else if (ref.kind === "world") st.updateWorldPlaneTexture(ref.index, plane, tex);
+            else if (ref.kind === "entity" && ref.entityId) st.updatePlaneTexture(ref.entityId, ref.index, plane, tex);
+            return;
+          }
+        }
+        // Clicked empty space or degenerate normal: keep hover as-is.
+        return;
+      }
+      // select tool (Ctrl/Cmd-click adds to the selection, click clears it)
+      // Alt+click a spawn = Play Here: start the sim at that spawn (side kept).
+      const additive = ev.ctrlKey || ev.metaKey;
+      if (!hit) { if (!additive) useProject.getState().clearSelection(); return; }
+      const brushRef = hit.object.userData.brushRef as BrushRef | undefined;
+      if (paintRef.current && brushRef && t === "select") {
+        // legacy whole-brush paint only in select mode if a paint texture is armed — no: paint lives in face tool now
+      }
+      const id = hit.object.userData.entityId as string | undefined;
+      if (id && ev.altKey) {
+        const target = useProject.getState().mapDoc.entities.find((e) => e.id === id);
+        if (target?.origin && target.classname.startsWith("info_player_")) {
+          useProject.getState().simStartAt(target.origin);
+          return;
+        }
+      }
+      if (id) useProject.getState().toggleSelected(id, additive);
+      else if (brushRef?.kind === "world") useProject.getState().toggleWorldBrush(brushRef.index, additive);
+      else if (!additive) useProject.getState().clearSelection();
+    };
+    // ---- Phase 5: context menu, double-click path insert, radius rings ----
+    const insertAfterCorner = (cornerId: string) => {
+      const st = useProject.getState();
+      const c = st.mapDoc.entities.find((x) => x.id === cornerId);
+      if (!c?.origin) return;
+      const next = c.fields["target"]
+        ? st.mapDoc.entities.find((x) => x.fields["targetname"] === c.fields["target"])
+        : undefined;
+      const mid: V3 = next?.origin
+        ? [Math.round((c.origin[0] + next.origin[0]) / 2 / 8) * 8, Math.round((c.origin[1] + next.origin[1]) / 2 / 8) * 8, Math.round((c.origin[2] + next.origin[2]) / 2 / 8) * 8]
+        : [c.origin[0] + 128, c.origin[1], c.origin[2]];
+      const tn = uniqueStem(st.mapDoc.entities, "path");
+      st.placeEntityWithFields("path_corner", mid, { targetname: tn, ...(c.fields["target"] ? { target: c.fields["target"] } : {}) });
+      st.updateEntityField(cornerId, "target", tn);
+    };
+
+    const deleteCornerRewire = (cornerId: string) => {
+      const st = useProject.getState();
+      const c = st.mapDoc.entities.find((x) => x.id === cornerId);
+      if (!c) return;
+      const myTn = c.fields["targetname"];
+      const myTarget = c.fields["target"];
+      if (myTn) {
+        const pred = st.mapDoc.entities.find((x) => x.fields["target"] === myTn);
+        if (pred) st.updateEntityField(pred.id, "target", myTarget ?? "");
+      }
+      st.deleteEntity(cornerId);
+    };
+
+    const ensureTargetname = (ent: EntityInstance): string => {
+      const st = useProject.getState();
+      if (ent.fields["targetname"]) return ent.fields["targetname"];
+      const tn = uniqueStem(st.mapDoc.entities, "link");
+      st.updateEntityField(ent.id, "targetname", tn);
+      return tn;
+    };
+
+    const patrolNearestRoute = (npcId: string) => {
+      const st = useProject.getState();
+      const npc = st.mapDoc.entities.find((x) => x.id === npcId);
+      const o = npc?.origin;
+      if (!o) return;
+      let best: EntityInstance | null = null;
+      let bd = 1500;
+      for (const c of st.mapDoc.entities) {
+        if (c.classname !== "path_corner" || !c.origin) continue;
+        const d = Math.hypot(c.origin[0] - o[0], c.origin[1] - o[1], c.origin[2] - o[2]);
+        if (d < bd) { bd = d; best = c; }
+      }
+      if (!best) return;
+      const chain = traceChain(useProject.getState().mapDoc.entities, best.id);
+      const head = chain.length ? chain[0] : best;
+      let htn = head.fields["targetname"];
+      if (!htn) {
+        htn = uniqueStem(useProject.getState().mapDoc.entities, "path");
+        useProject.getState().updateEntityField(head.id, "targetname", htn);
+      }
+      const s3 = useProject.getState();
+      s3.updateEntityField(npcId, "sim_behavior", "patrol");
+      s3.updateEntityField(npcId, "sim_path", htn);
+    };
+
+    const buildMenu = (ev: MouseEvent): CtxMenu | null => {
+      const st = useProject.getState();
+      const doc = st.mapDoc;
+      ray.setFromCamera(ndc(ev), camera);
+      const hit = ray.intersectObjects(pickables, false)[0];
+      const id = hit?.object.userData.entityId as string | undefined;
+      const brushRef = hit?.object.userData.brushRef as BrushRef | undefined;
+      const items: CtxItem[] = [];
+      if (id) {
+        const e = doc.entities.find((x) => x.id === id);
+        if (!e) return null;
+        const def = getEntityDef(e.classname);
+        const title = `${e.classname}${e.fields["targetname"] ? ` \u00b7 ${e.fields["targetname"]}` : ""}`;
+        const isNpc = isNpcEntity(e);
+        if (isNpc) {
+          const sideKey = def?.keys.some((k) => k.name === "sim_side") ? "sim_side" : def?.keys.some((k) => k.name === "side") ? "side" : null;
+          if (sideKey) {
+            const cur = e.fields[sideKey] ?? "0";
+            items.push({ label: `Side: Team 1${cur === "1" ? " \u2713" : ""}`, action: () => useProject.getState().updateEntityField(id, sideKey, "1") });
+            items.push({ label: `Side: Team 2${cur === "2" ? " \u2713" : ""}`, action: () => useProject.getState().updateEntityField(id, sideKey, "2") });
+            items.push({ label: `Side: unset${cur !== "1" && cur !== "2" ? " \u2713" : ""}`, action: () => useProject.getState().updateEntityField(id, sideKey, "0") });
+          }
+          items.push({ label: "Guard here", action: () => useProject.getState().updateEntityField(id, "sim_behavior", "guard") });
+          const near = doc.entities.some((x) => x.classname === "path_corner" && x.origin && e.origin &&
+            Math.hypot(x.origin[0] - e.origin[0], x.origin[1] - e.origin[1], x.origin[2] - e.origin[2]) < 1500);
+          items.push({ label: "Patrol nearest route", disabled: !near, action: () => patrolNearestRoute(id) });
+        }
+        if (e.classname === "path_corner") {
+          items.push({ label: "Select chain", action: () => { const s2 = useProject.getState(); s2.selectMultiple(traceChain(s2.mapDoc.entities, id).map((x) => x.id)); } });
+          items.push({ label: "Insert corner after", action: () => insertAfterCorner(id) });
+          items.push({ label: "Delete corner (rewire)", danger: true, action: () => deleteCornerRewire(id) });
+        }
+        if (e.classname.startsWith("trigger_") && def?.keys.some((k) => k.name === "teamuser")) {
+          const cur = e.fields["teamuser"] ?? "0";
+          items.push({ label: `Team user: Any${cur === "0" ? " \u2713" : ""}`, action: () => useProject.getState().updateEntityField(id, "teamuser", "0") });
+          items.push({ label: `Team user: Team 1${cur === "1" ? " \u2713" : ""}`, action: () => useProject.getState().updateEntityField(id, "teamuser", "1") });
+          items.push({ label: `Team user: Team 2${cur === "2" ? " \u2713" : ""}`, action: () => useProject.getState().updateEntityField(id, "teamuser", "2") });
+        }
+        // Cross-link: a lone selection gains this entity as its target (or patrol start).
+        const selIds = st.selectedIds.filter((x) => x !== id);
+        if (selIds.length === 1) {
+          const sel = doc.entities.find((x) => x.id === selIds[0]);
+          if (sel) {
+            if (isNpcEntity(sel) && e.classname === "path_corner") {
+              items.push({ label: `Set as patrol start for selected`, action: () => { const tn = ensureTargetname(e); const s2 = useProject.getState(); s2.updateEntityField(sel.id, "sim_behavior", "patrol"); s2.updateEntityField(sel.id, "sim_path", tn); } });
+            } else if (!isNpcEntity(sel)) {
+              items.push({ label: `Link selected here (target)`, action: () => { const tn = ensureTargetname(e); useProject.getState().updateEntityField(sel.id, "target", tn); } });
+            }
+          }
+        }
+        if (brushRef && hit?.face) {
+          const brush = getBrush(doc, brushRef);
+          const n = hit.face.normal;
+          const plane = brush ? findFacePlane(brush, [n.x, n.y, n.z]) : -1;
+          const tex = paintRef.current;
+          if (tex && plane >= 0) {
+            items.push({
+              label: `Paint face (${tex.length > 40 ? tex.slice(0, 40) + "\u2026" : tex})`,
+              action: () => { const s2 = useProject.getState(); if (brushRef.kind === "world") s2.updateWorldPlaneTexture(brushRef.index, plane, tex); else if (brushRef.entityId) s2.updatePlaneTexture(brushRef.entityId, brushRef.index, plane, tex); }
+            });
+            items.push({
+              label: `Paint whole brush (${tex.length > 40 ? tex.slice(0, 40) + "\u2026" : tex})`,
+              action: () => { const s2 = useProject.getState(); s2.applyTextureToBrush(brushRef, tex); }
+            });
+          } else if (plane >= 0) {
+            items.push({ label: "Paint face \u2014 arm a texture in Textures first", disabled: true });
+          }
+        }
+        return { x: ev.clientX, y: ev.clientY, title, items };
+      }
+      // Empty space: drop points from the face under the cursor, else the grid.
+      const hit0 = dropHitFor(ev);
+      const p = hit0?.point ?? null;
+      const title = p ? `Empty (${p.map((v) => Math.round(v)).join(", ")})` : "Empty";
+      if (p && hit0) {
+        items.push({ label: "Place path_corner here", action: () => { const s2 = useProject.getState(); const tn = uniqueStem(s2.mapDoc.entities, "path"); s2.placeEntityWithFields("path_corner", p, { targetname: tn }); } });
+        items.push({ label: "Place light here", action: () => useProject.getState().placeEntity("light", p) });
+        if (st.placeArmed) {
+          const kid = kitIdFromRef(st.placeArmed);
+          const bid = brickIdFromRef(st.placeArmed);
+          const gid = glassIdFromRef(st.placeArmed);
+          items.push({
+            label: kid ? `Drop ${kitDef(kid).label} here` : bid ? `Drop ${brickDef(bid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : gid ? `Drop ${glassDef(gid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : `Drop ${st.placeArmed} here`,
+            action: () => {
+              const s2 = useProject.getState();
+              if (kid) s2.placeKit(kid, p);
+              else if (bid) {
+                const def = brickDef(bid);
+                // Same flush-dock as click/drag drops when Face snap is on.
+                let at = p;
+                if (s2.faceSnap && hit0.fromFace && hit0.normal) {
+                  try {
+                    const built = buildBrickBrushes(p, def, s2.paintTexture ?? def.texture, dropYawRef.current)
+                      .map((b) => brushContactBox(b)).filter((b): b is ContactBox => !!b);
+                    const u = unionContact(built);
+                    if (u) {
+                      const s = dockToFace(u, p, hit0.normal);
+                      at = [Math.round((p[0] + s[0]) / 8) * 8, Math.round((p[1] + s[1]) / 8) * 8, Math.round((p[2] + s[2]) / 8) * 8] as V3;
+                    }
+                  } catch { /* fall back to centered */ }
+                }
+                s2.placeBrick(def, at, s2.paintTexture ?? def.texture, dropYawRef.current);
+              }
+              else if (gid) {
+                const def = glassDef(gid);
+                let at = p;
+                if (s2.faceSnap && hit0.fromFace && hit0.normal) {
+                  try {
+                    const bb = brushContactBox(buildGlassBrush(p, def, s2.paintTexture ?? def.texture, dropYawRef.current));
+                    if (bb) {
+                      const s = dockToFace(bb, p, hit0.normal);
+                      at = [Math.round((p[0] + s[0]) / 8) * 8, Math.round((p[1] + s[1]) / 8) * 8, Math.round((p[2] + s[2]) / 8) * 8] as V3;
+                    }
+                  } catch { /* fall back to centered */ }
+                }
+                s2.placeGlass(def, at, s2.paintTexture ?? def.texture, dropYawRef.current);
+              }
+              else if (s2.placeArmed) s2.placeEntity(s2.placeArmed, p);
+            }
+          });
+        }
+        if (st.copyGhost) {
+          const n = st.copyGhost.entities.length + st.copyGhost.worldBrushes.length;
+          items.push({ label: `Stamp copy here (${n})`, action: () => useProject.getState().stampCopy(p, dropYawRef.current) });
+        }
+      }
+      return { x: ev.clientX, y: ev.clientY, title, items };
+    };
+
+    const onContextMenu = (ev: MouseEvent) => {
+      ev.preventDefault();
+      const dp = downPosRef.current;
+      if (dp && Math.hypot(ev.clientX - dp.x, ev.clientY - dp.y) > 6) return; // was an orbit drag
+      const st = useProject.getState();
+      if (st.sim.playing && !st.sim.paused) return; // no editing menu mid-play
+      const m = buildMenu(ev);
+      if (m && m.items.length) openMenu(m); else closeMenu();
+    };
+
+    const onDoubleClick = (ev: MouseEvent) => {
+      const st = useProject.getState();
+      if (st.sim.playing && !st.sim.paused) return;
+      if (toolRef.current !== "select" || st.placeArmed) return;
+      const p = dropPointFor(ev);
+      if (!p) return;
+      let best: { ch: EntityInstance[]; index: number; point: V3 } | null = null;
+      let bestDist = Infinity;
+      for (const ch of allChains(st.mapDoc.entities)) {
+        const h = nearestSegment(chainPoints(ch), p);
+        if (h && h.dist < bestDist) { bestDist = h.dist; best = { ch, index: h.index, point: h.point }; }
+      }
+      if (!best || bestDist > 128) return;
+      const prev = best.ch[best.index];
+      const prevTarget = prev.fields["target"];
+      const tn = uniqueStem(st.mapDoc.entities, "path");
+      const sp: V3 = [Math.round(best.point[0] / 8) * 8, Math.round(best.point[1] / 8) * 8, Math.round(best.point[2] / 8) * 8];
+      st.placeEntityWithFields("path_corner", sp, { targetname: tn, ...(prevTarget ? { target: prevTarget } : {}) });
+      st.updateEntityField(prev.id, "target", tn);
+    };
+
+    const dom = renderer.domElement;
+    dom.addEventListener("pointerdown", onPointerDown);
+    dom.addEventListener("pointermove", onPointerMove);
+    dom.addEventListener("pointerup", onPointerUp);
+    dom.addEventListener("click", onClick);
+    dom.addEventListener("contextmenu", onContextMenu);
+    dom.addEventListener("dblclick", onDoubleClick);
+
+    // Async texture preview: dominant texture per brush, box-projected UVs.
+    if (textured.length) {
+      (async () => {
+        for (const mesh of textured) {
+          if (!alive) return;
+          const key = mesh.userData.texKey as string;
+          try {
+            const cacheKey = key.toLowerCase();
+            let tex = texCache.get(cacheKey);
+            if (!tex) {
+              const url = await getThumbnailUrl(key);
+              if (!url || !alive) continue;
+              tex = await texLoader.loadAsync(url);
+              tex.colorSpace = THREE.SRGBColorSpace;
+              tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+              texCache.set(cacheKey, tex);
+            }
+            if (!alive) continue;
+            const geo = mesh.geometry as THREE.BufferGeometry;
+            if (!geo.getAttribute("uv")) applyBoxUVs(geo);
+            const mat = mesh.material as THREE.MeshLambertMaterial;
+            mat.map = tex;
+            mat.color.set(0xffffff);
+            mat.needsUpdate = true;
+          } catch {
+            /* keep flat color when the texture can't load */
+          }
+        }
+      })();
+    }
+
+    // Phase-1 move gizmo (select tool, idle): TransformControls on a proxy at the
+    // selection center. Drags preview a snapped delta in the status bar; the store
+    // commits once on release so the scene rebuilds exactly once per move.
+    let gizmo: TransformControls | null = null;
+    let gizmoProxy: THREE.Object3D | null = null;
+    let gizmoHelper: THREE.Object3D | null = null;
+    let gizmoStart: THREE.Vector3 | null = null;
+    const selIds = [...selectedSetRef.current];
+    const wsel = [...selectedWorldRef.current];
+    // Move tool owns the gizmo (Select never moves anything). Entities and world
+    // brushes share one anchor so mixed selections move together.
+    // Phase-4 pause: the sim is frozen but the map is editable — gizmo stays up.
+    const anchorPts: V3[] = [];
+    for (const sid of selIds) {
+      const ent = mapDoc.entities.find((x) => x.id === sid);
+      const a = ent ? entityAnchor(ent) : null;
+      if (a) anchorPts.push(a);
+    }
+    for (const wi of wsel) {
+      const b = mapDoc.worldBrushes[wi];
+      const c = b ? brushCentroid(b) : null;
+      if (c) anchorPts.push(c);
+    }
+    const anchor = toolRef.current === "move" && anchorPts.length > 0 && (!playingRef.current || pausedRef.current)
+      ? [anchorPts.reduce((s, p) => s + p[0], 0) / anchorPts.length, anchorPts.reduce((s, p) => s + p[1], 0) / anchorPts.length, anchorPts.reduce((s, p) => s + p[2], 0) / anchorPts.length] as V3
+      : null;
+    if (anchor) {
+      try {
+        gizmoProxy = new THREE.Object3D();
+        gizmoProxy.position.set(anchor[0], anchor[1], anchor[2]);
+        scene.add(gizmoProxy);
+        const proxy = gizmoProxy as THREE.Object3D;
+        gizmo = new TransformControls(camera, renderer.domElement);
+        gizmo.setMode("translate");
+        gizmo.setSize(0.9);
+        try { gizmo.setTranslationSnap(snapRef.current ? SNAP : null); } catch { /* older three — ignore */ }
+        try { gizmo.setSpace("world"); } catch { /* ignore */ }
+        const helper = (gizmo as unknown as { getHelper?: () => THREE.Object3D }).getHelper?.();
+        if (helper) { gizmoHelper = helper; scene.add(helper); }
+        else scene.add(gizmo as unknown as THREE.Object3D);
+        gizmo.attach(proxy);
+        gizmo.addEventListener("dragging-changed", (ev) => {
+          const v = (ev as unknown as { value: boolean }).value;
+          controls.enabled = !v;
+          if (v) { gizmoDragRef.current = true; gizmoStart = proxy.position.clone(); }
+          else setDragDelta(null);
+        });
+        gizmo.addEventListener("objectChange", () => {
+          if (!gizmoStart) return;
+          const s = snapRef.current;
+          const raw: GizmoV3 = [
+            proxy.position.x - gizmoStart.x,
+            proxy.position.y - gizmoStart.y,
+            proxy.position.z - gizmoStart.z
+          ];
+          setDragDelta([snapValue(raw[0], SNAP, s), snapValue(raw[1], SNAP, s), snapValue(raw[2], SNAP, s)]);
+        });
+        gizmo.addEventListener("mouseUp", () => {
+          if (!gizmoStart) return;
+          const s = snapRef.current;
+          const delta: GizmoV3 = [
+            snapValue(proxy.position.x - gizmoStart.x, SNAP, s),
+            snapValue(proxy.position.y - gizmoStart.y, SNAP, s),
+            snapValue(proxy.position.z - gizmoStart.z, SNAP, s)
+          ];
+          // Re-seat the proxy on the snapped point so chained drags stay gridded.
+          proxy.position.set(gizmoStart.x + delta[0], gizmoStart.y + delta[1], gizmoStart.z + delta[2]);
+          gizmoStart = proxy.position.clone();
+          setDragDelta(null);
+          if (delta[0] || delta[1] || delta[2]) useProject.getState().moveSelected(delta);
+        });
+      } catch {
+        gizmo = null; gizmoProxy = null; gizmoHelper = null;
+      }
+    }
+
+    const resize = () => {
+      const w = el.clientWidth || 640, h = el.clientHeight || 480;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    // The drawer opens/closes above this canvas without any window resize —
+    // without this, the buffer keeps its mount-time size and overlaps the UI.
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => resize()) : null;
+    if (ro) ro.observe(el);
+    // Arrow-key pan (edit mode only): held keys slide camera + orbit target
+    // together, camera-relative on the ground plane. Never types, never plays.
+    const panKeys = new Set<string>();
+    let panFast = false;
+    const isTypingTarget = (t: EventTarget | null) => {
+      const tag = (t as HTMLElement | null)?.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    };
+    const onPanDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Shift") { panFast = true; return; }
+      if (!ev.key.startsWith("Arrow")) return;
+      if (isTypingTarget(ev.target) || (playingRef.current && !pausedRef.current)) return;
+      ev.preventDefault();
+      panKeys.add(ev.key);
+      panFast = ev.shiftKey;
+    };
+    const onPanUp = (ev: KeyboardEvent) => {
+      if (ev.key.startsWith("Arrow")) panKeys.delete(ev.key);
+      if (ev.key === "Shift") panFast = false;
+    };
+    const onPanBlur = () => { panKeys.clear(); panFast = false; };
+    window.addEventListener("keydown", onPanDown);
+    window.addEventListener("keyup", onPanUp);
+    window.addEventListener("blur", onPanBlur);
+    // Yaw handle: hold R (+ wheel) while placing/copying to rotate the drop
+    // in 30° stops. Captures on the mount so OrbitControls never sees the zoom.
+    const onRotDown = (ev: KeyboardEvent) => {
+      if (ev.key.length !== 1 || ev.key.toLowerCase() !== getRotateKey()) return;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (isTypingTarget(ev.target) || (playingRef.current && !pausedRef.current)) return;
+      rotateHeldRef.current = true;
+    };
+    const onRotUp = (ev: KeyboardEvent) => {
+      if (ev.key.length === 1 && ev.key.toLowerCase() === getRotateKey()) rotateHeldRef.current = false;
+    };
+    const onRotBlur = () => { rotateHeldRef.current = false; };
+    window.addEventListener("keydown", onRotDown);
+    window.addEventListener("keyup", onRotUp);
+    window.addEventListener("blur", onRotBlur);
+    const onWheelRotate = (ev: WheelEvent) => {
+      if (!rotateHeldRef.current) return;
+      const st = useProject.getState();
+      const placing = toolRef.current === "place" && st.placeArmed;
+      const copying = toolRef.current === "copy" && st.copyGhost;
+      if (!placing && !copying) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const step = ev.deltaY > 0 ? 30 : -30;
+      setDropYaw((y) => (((y + step) % 360) + 360) % 360);
+    };
+    el.addEventListener("wheel", onWheelRotate, { capture: true, passive: false });
+    let raf = 0;
+    let lastT = performance.now();
+    let statTick = 0;
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      const now = performance.now();
+      const dt = Math.min(0.1, (now - lastT) / 1000);
+      lastT = now;
+      if (panKeys.size && !(playingRef.current && !pausedRef.current)) {
+        const fwd: GizmoV3 = [controls.target.x - camera.position.x, controls.target.y - camera.position.y, controls.target.z - camera.position.z];
+        const mv = panOffset(fwd, panKeys, camera.position.distanceTo(controls.target), dt, panFast);
+        if (mv[0] || mv[1]) {
+          controls.target.x += mv[0];
+          controls.target.y += mv[1];
+          camera.position.x += mv[0];
+          camera.position.y += mv[1];
+        }
+      }
+      controls.update();
+      renderer.render(scene, camera);
+      // GL object census (~1 Hz, only on change): turns "feels slow" / driver resets into a number.
+      if (++statTick % 60 === 0) {
+        try {
+          const info = renderer.info;
+          const cur = useProject.getState().glStats;
+          const next = { programs: info.programs?.length ?? 0, geometries: info.memory.geometries, textures: info.memory.textures };
+          if (!cur || cur.programs !== next.programs || cur.geometries !== next.geometries || cur.textures !== next.textures) {
+            useProject.getState().setGlStats(next);
+          }
+        } catch { /* diagnostic only */ }
+      }
+    };
+    loop();
+    return () => {
+      alive = false;
+      // Stash the live view for the next setup: it cannot read camRef back
+      // (nulled below) yet must resume exactly where the mapper left it.
+      lastViewRef.current = {
+        pos: camera.position.toArray() as [number, number, number],
+        tgt: controls.target.toArray() as [number, number, number]
+      };
+      camRef.current = null;
+      sceneRef.current = null;
+      cancelAnimationFrame(raf);
+      if (gizmo) {
+        try { gizmo.detach(); } catch { /* ignore */ }
+        try { (gizmo as unknown as { dispose?: () => void }).dispose?.(); } catch { /* ignore */ }
+      }
+      if (gizmoHelper) scene.remove(gizmoHelper);
+      else if (gizmo) scene.remove(gizmo as unknown as THREE.Object3D);
+      if (gizmoProxy) scene.remove(gizmoProxy);
+      window.removeEventListener("resize", resize);
+      window.removeEventListener("keydown", onPanDown);
+      window.removeEventListener("keyup", onPanUp);
+      window.removeEventListener("blur", onPanBlur);
+      window.removeEventListener("keydown", onRotDown);
+      window.removeEventListener("keyup", onRotUp);
+      window.removeEventListener("blur", onRotBlur);
+      el.removeEventListener("wheel", onWheelRotate, { capture: true });
+      if (ro) ro.disconnect();
+      dom.removeEventListener("pointerdown", onPointerDown);
+      dom.removeEventListener("pointermove", onPointerMove);
+      dom.removeEventListener("pointerup", onPointerUp);
+      dom.removeEventListener("click", onClick);
+      dom.removeEventListener("contextmenu", onContextMenu);
+      dom.removeEventListener("dblclick", onDoubleClick);
+      try { controls.dispose(); } catch { /* OrbitControls listeners must not pile up */ }
+      // Deep-dispose the discarded scene (geometries, materials, own-flagged
+      // maps). Shared/index-cached textures survive — their caches own them.
+      disposeObject(scene);
+    };
+    // Rebuild on doc/selection/paint/texture/layer/snap/mode changes, or explicit re-fit.
+    // Draft + hover are deliberately excluded (ghost/highlight overlays update alone).
+    // selectedIdsKey (sorted join) keeps the dep stable across array identity changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapDoc, selectedIdsKey, selectedWorldKey, brushTintKey, showTextures, layers, assetVersion, viewSeq, snap, camMode, showEnv]);
+
+  // Build ghost: translucent draft box, follows the drag on any plane.
+  // Cut mode: flat rect outline on the picked face plane (green = In keep,
+  // orange = Out remove).
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (ghostRef.current) {
+      scene?.remove(ghostRef.current);
+      ghostRef.current.geometry.dispose();
+      (ghostRef.current.material as THREE.Material).dispose();
+      ghostRef.current = null;
+    }
+    if (draft && scene) {
+      if (boxMode === "cut") {
+        let w = 0, h = 0;
+        let center: V3 | null = null;
+        let rot: [number, number, number] = [0, 0, 0];
+        if (draft.plane === "xy") {
+          w = Math.abs(draft.current[0] - draft.start[0]);
+          h = Math.abs(draft.current[1] - draft.start[1]);
+          if (w > 0 && h > 0) center = [(draft.start[0] + draft.current[0]) / 2, (draft.start[1] + draft.current[1]) / 2, draft.fixed + 0.5];
+        } else if (draft.plane === "xz") {
+          w = Math.abs(draft.current[0] - draft.start[0]);
+          h = Math.abs(draft.current[2] - draft.start[2]);
+          if (w > 0 && h > 0) {
+            center = [(draft.start[0] + draft.current[0]) / 2, draft.fixed + 0.5, (draft.start[2] + draft.current[2]) / 2];
+            rot = [Math.PI / 2, 0, 0];
+          }
+        } else {
+          w = Math.abs(draft.current[1] - draft.start[1]);
+          h = Math.abs(draft.current[2] - draft.start[2]);
+          if (w > 0 && h > 0) {
+            center = [draft.fixed + 0.5, (draft.start[1] + draft.current[1]) / 2, (draft.start[2] + draft.current[2]) / 2];
+            rot = [0, Math.PI / 2, 0];
+          }
+        }
+        if (center && w > 0 && h > 0) {
+          const valid = w >= 8 && h >= 8;
+          const mesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(w, h),
+            new THREE.MeshBasicMaterial({
+              color: !valid ? 0xef4444 : cutMode === "in" ? 0x4ade80 : 0xfb923c,
+              wireframe: true, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthTest: false
+            })
+          );
+          mesh.position.set(center[0], center[1], center[2]);
+          mesh.rotation.set(rot[0], rot[1], rot[2]);
+          mesh.renderOrder = 999;
+          scene.add(mesh);
+          ghostRef.current = mesh;
+        }
+      } else {
+        const thick = boxH;
+        let size: V3 | null = null;
+        let center: V3 | null = null;
+      if (draft.plane === "xy") {
+        const w = Math.abs(draft.current[0] - draft.start[0]);
+        const d = Math.abs(draft.current[1] - draft.start[1]);
+        if (w > 0 && d > 0) {
+          size = [w, d, thick];
+          center = [(draft.start[0] + draft.current[0]) / 2, (draft.start[1] + draft.current[1]) / 2, draft.fixed + thick / 2];
+        }
+      } else if (draft.plane === "xz") {
+        const w = Math.abs(draft.current[0] - draft.start[0]);
+        const h = Math.abs(draft.current[2] - draft.start[2]);
+        if (w > 0 && h > 0) {
+          size = [w, thick, h];
+          center = [(draft.start[0] + draft.current[0]) / 2, draft.fixed + thick / 2, (draft.start[2] + draft.current[2]) / 2];
+        }
+      } else {
+        const d = Math.abs(draft.current[1] - draft.start[1]);
+        const h = Math.abs(draft.current[2] - draft.start[2]);
+        if (d > 0 && h > 0) {
+          size = [thick, d, h];
+          center = [draft.fixed + thick / 2, (draft.start[1] + draft.current[1]) / 2, (draft.start[2] + draft.current[2]) / 2];
+        }
+      }
+      if (size && center) {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(size[0], size[1], size[2]),
+          new THREE.MeshBasicMaterial({ color: 0x4ade80, wireframe: true, transparent: true, opacity: 0.9 })
+        );
+        mesh.position.set(center[0], center[1], center[2]);
+        scene.add(mesh);
+        ghostRef.current = mesh;
+      }
+      }
+    }
+    return () => {
+      if (ghostRef.current && sceneRef.current) {
+        sceneRef.current.remove(ghostRef.current);
+        ghostRef.current.geometry.dispose();
+        (ghostRef.current.material as THREE.Material).dispose();
+        ghostRef.current = null;
+      }
+    };
+  }, [draft, boxH, boxMode, cutMode]);
+
+  // Face highlight: exact hovered polygon in accent blue.
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (hiRef.current) {
+      scene?.remove(hiRef.current);
+      hiRef.current.geometry.dispose();
+      (hiRef.current.material as THREE.Material).dispose();
+      hiRef.current = null;
+    }
+    if (hoverFace && scene) {
+      const brush = getBrush(mapDoc, hoverFace.ref);
+      const poly = brush ? facePolygon(brush, hoverFace.plane) : null;
+      if (poly && poly.length >= 3) {
+        const tris: number[] = [];
+        for (let i = 1; i < poly.length - 1; i++) tris.push(...poly[0], ...poly[i], ...poly[i + 1]);
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.Float32BufferAttribute(tris, 3));
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+        scene.add(mesh);
+        hiRef.current = mesh;
+      }
+    }
+    return () => {
+      if (hiRef.current && sceneRef.current) {
+        sceneRef.current.remove(hiRef.current);
+        hiRef.current.geometry.dispose();
+        (hiRef.current.material as THREE.Material).dispose();
+        hiRef.current = null;
+      }
+    };
+  }, [hoverFace, mapDoc]);
+
+  // Patrol-chain overlay: dashed route + node handles for the selection.
+  // Read-only preview — edits go through corner selection (gizmo), dbl-click
+  // insert, and the context menu, so no format change is needed anywhere.
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (pathGroupRef.current) {
+      const old = pathGroupRef.current;
+      scene?.remove(old);
+      old.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+        const mt = m.material as THREE.Material | undefined;
+        if (mt) mt.dispose();
+      });
+      pathGroupRef.current = null;
+    }
+    const show = (tool === "select" || tool === "move") && (!playing || paused) && scene;
+    if (!show || !scene) return;
+    const st = useProject.getState();
+    const seen = new Set<string>();
+    const chains: EntityInstance[][] = [];
+    for (const sid of selectedIds) {
+      const e = st.mapDoc.entities.find((x) => x.id === sid);
+      if (!e) continue;
+      let ch: EntityInstance[] = [];
+      if (e.classname === "path_corner") ch = traceChain(st.mapDoc.entities, e.id);
+      else if (isNpcEntity(e) && (e.fields["sim_behavior"] || "guard") === "patrol" && e.fields["sim_path"]) {
+        ch = chainFrom(st.mapDoc.entities, e.fields["sim_path"]);
+      }
+      const key = ch.map((x) => x.id).join(",");
+      if (ch.length && !seen.has(key)) { seen.add(key); chains.push(ch); }
+    }
+    if (!chains.length) return;
+    const grp = new THREE.Group();
+    for (const ch of chains) {
+      const pts = chainPoints(ch).filter((q): q is V3 => !!q);
+      if (pts.length >= 2) {
+        const geo = new THREE.BufferGeometry().setFromPoints(pts.map((q) => new THREE.Vector3(q[0], q[1], q[2])));
+        const line = new THREE.Line(geo, new THREE.LineDashedMaterial({ color: 0x22d3ee, dashSize: 12, gapSize: 8, transparent: true, opacity: 0.9 }));
+        line.computeLineDistances();
+        grp.add(line);
+      }
+      pts.forEach((q, i) => {
+        const dot = new THREE.Mesh(
+          new THREE.SphereGeometry(10, 12, 12),
+          new THREE.MeshBasicMaterial({ color: i === 0 ? 0x4ade80 : 0x22d3ee, depthTest: false, transparent: true, opacity: 0.9 }));
+        dot.position.set(q[0], q[1], q[2]);
+        dot.renderOrder = 998;
+        grp.add(dot);
+      });
+    }
+    scene.add(grp);
+    pathGroupRef.current = grp;
+    return () => {
+      if (pathGroupRef.current && sceneRef.current) {
+        sceneRef.current.remove(pathGroupRef.current);
+        pathGroupRef.current = null;
+      }
+    };
+  }, [selectedIds, mapDoc, tool, playing, paused]);
+
+  // sim_radius ring overlay: one flat ring per selected NPC (draggable to resize).
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (ringGroupRef.current) {
+      const old = ringGroupRef.current;
+      scene?.remove(old);
+      old.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+        const mt = m.material as THREE.Material | undefined;
+        if (mt) mt.dispose();
+      });
+      ringGroupRef.current = null;
+    }
+    ringMeshes.current.clear();
+    const show = (tool === "select" || tool === "move") && (!playing || paused) && scene;
+    if (!show || !scene) return;
+    const st = useProject.getState();
+    const grp = new THREE.Group();
+    for (const sid of selectedIds) {
+      const e = st.mapDoc.entities.find((x) => x.id === sid);
+      if (!e || !isNpcEntity(e) || !e.origin) continue;
+      const r = ringDrag && ringDrag.id === sid ? ringDrag.radius
+        : Math.max(32, Math.round((parseFloat(e.fields["sim_radius"] ?? "") || 256) / 8) * 8);
+      const mesh = new THREE.Mesh(
+        new THREE.RingGeometry(Math.max(4, r - 3), r + 3, 64),
+        new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }));
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(e.origin[0], e.origin[1], e.origin[2] + 2);
+      mesh.renderOrder = 997;
+      mesh.userData.npcId = sid;
+      ringMeshes.current.set(sid, mesh);
+      grp.add(mesh);
+    }
+    if (grp.children.length) {
+      scene.add(grp);
+      ringGroupRef.current = grp;
+    }
+    return () => {
+      if (ringGroupRef.current && sceneRef.current) {
+        sceneRef.current.remove(ringGroupRef.current);
+        ringGroupRef.current = null;
+      }
+      ringMeshes.current.clear();
+    };
+  }, [selectedIds, mapDoc, tool, playing, paused, ringDrag]);
+
+  // Corner resize handles (Move tool): orange spheres on the selection bbox corners.
+  // Dragging one resizes the selection against that corner's faces (walls translate
+  // rigidly, slabs stretch — see lib/gizmo). Ghost outline previews the result.
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (cornerGroupRef.current) {
+      const old = cornerGroupRef.current;
+      scene?.remove(old);
+      old.traverse((o) => {
+        const m = o as THREE.Mesh | THREE.LineSegments;
+        if ((m as THREE.Mesh).geometry) (m as THREE.Mesh).geometry.dispose();
+        const mt = (m as THREE.Mesh).material as THREE.Material | undefined;
+        if (mt) mt.dispose();
+      });
+      cornerGroupRef.current = null;
+    }
+    cornerMeshes.current.clear();
+    const show = tool === "move" && (!playing || paused) && scene;
+    if (!show || !scene) return;
+    const st = useProject.getState();
+    const brushes: Brush[] = [
+      ...st.selectedWorld.map((i) => st.mapDoc.worldBrushes[i]).filter(Boolean),
+      ...st.mapDoc.entities.filter((e) => st.selectedIds.includes(e.id)).flatMap((e) => e.brushes ?? [])
+    ];
+    const bb = unionBBox(brushes);
+    if (!bb) return;
+    const grp = new THREE.Group();
+    for (let i = 0; i < 8; i++) {
+      const dot = new THREE.Mesh(
+        new THREE.SphereGeometry(10, 12, 12),
+        new THREE.MeshBasicMaterial({ color: 0xf59e0b, depthTest: false, transparent: true, opacity: 0.9 }));
+      dot.position.set(
+        i & 1 ? bb.max[0] : bb.min[0],
+        i & 2 ? bb.max[1] : bb.min[1],
+        i & 4 ? bb.max[2] : bb.min[2]);
+      dot.renderOrder = 998;
+      dot.userData.cornerIndex = i;
+      cornerMeshes.current.set(i, dot);
+      grp.add(dot);
+    }
+    // Ghost: bbox with the dragged corner's faces shifted by the live totals.
+    if (cornerDrag) {
+      const mn: V3 = [...bb.min] as V3, mx: V3 = [...bb.max] as V3;
+      for (let a = 0 as 0 | 1 | 2; a < 3; a = (a + 1) as 0 | 1 | 2) {
+        if (cornerDrag.totals[a] === 0) continue;
+        if ((cornerDrag.corner & (1 << a)) !== 0) mx[a] += cornerDrag.totals[a];
+        else mn[a] += cornerDrag.totals[a];
+      }
+      const size = [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
+      if (size.every((v) => v > 0)) {
+        const eg = new THREE.LineSegments(
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(size[0], size[1], size[2])),
+          new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.9, depthTest: false }));
+        eg.position.set((mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2);
+        eg.renderOrder = 997;
+        grp.add(eg);
+      }
+    }
+    scene.add(grp);
+    cornerGroupRef.current = grp;
+    return () => {
+      if (cornerGroupRef.current && sceneRef.current) {
+        sceneRef.current.remove(cornerGroupRef.current);
+        cornerGroupRef.current = null;
+      }
+      cornerMeshes.current.clear();
+    };
+  }, [selectedIds, selectedWorldKey, mapDoc, tool, playing, paused, cornerDrag]);
+
+  // Toolbox placement ghost: marker box + name tag at the drop point while armed.
+  // Rebuilt on mapDoc too — the main scene effect discards the scene on doc change.
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (dropGhostRef.current) {
+      const old = dropGhostRef.current;
+      scene?.remove(old);
+      old.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+        const mat = m.material as (THREE.Material & { map?: THREE.Texture & { userData: { own?: boolean } } }) | undefined;
+        if (mat) {
+          if (mat.map && mat.map.userData.own) mat.map.dispose();
+          mat.dispose();
+        }
+      });
+      dropGhostRef.current = null;
+    }
+    // Shared with the drop path (store.placeBrick/stampCopy): obstacles are every
+    // existing world solid; the same snapShift decides the preview offset.
+    const ghostObstacles: ContactBox[] = [];
+    if (!allowOverlap) {
+      for (const b of mapDoc.worldBrushes) {
+        const bb = brushContactBox(b);
+        if (bb) ghostObstacles.push(bb);
+      }
+    }
+    const snapVLocal = (v: number) => (snap ? Math.round(v / SNAP) * SNAP : v);
+    const dockedPreview = (raw: V3): V3 => {
+      if (!faceSnap || !dropHit?.fromFace || !dropHit?.normal) return raw;
+      // Mirror of dropArmedAt docking, but probe-only (never commits).
+      const bref = placeArmed ? brickIdFromRef(placeArmed) : null;
+      const gref = placeArmed ? glassIdFromRef(placeArmed) : null;
+      if (bref || gref || (copyGhost && tool === "copy")) {
+        let probe: ContactBox | null = null;
+        if (bref) {
+          try {
+            const built = buildBrickBrushes(raw, brickDef(bref), "ghost/probe", dropYaw)
+              .map((b) => brushContactBox(b)).filter((b): b is ContactBox => !!b);
+            probe = unionContact(built);
+          } catch { probe = null; }
+        } else if (gref) {
+          try {
+            const built = buildGlassBrush(raw, glassDef(gref), "ghost/probe", dropYaw);
+            probe = brushContactBox(built);
+          } catch { probe = null; }
+        } else if (copyGhost) {
+          const sz = copyGhost.size;
+          probe = { min: [raw[0] - sz[0] / 2, raw[1] - sz[1] / 2, raw[2]] as V3, max: [raw[0] + sz[0] / 2, raw[1] + sz[1] / 2, raw[2] + sz[2]] as V3 };
+        }
+        if (probe && dropHit.normal) {
+          const s = dockToFace(probe, raw, dropHit.normal);
+          return [snapVLocal(raw[0] + s[0]), snapVLocal(raw[1] + s[1]), snapVLocal(raw[2] + s[2])] as V3;
+        }
+      }
+      return raw;
+    };
+    const previewShift = (boxes: ContactBox[]): V3 => {
+      const union = unionContact(boxes);
+      if (!union || allowOverlap) return [0, 0, 0];
+      const s = snapShift(union, ghostObstacles);
+      return [s[0], s[1], s[2]];
+    };
+    // Hard-block preview: same overlap rule as the commit path. Red ghost =
+    // click/drag does nothing (no new overlapping brush), green = it lands.
+    const previewBlocked = (boxes: ContactBox[]): boolean => {
+      if (allowOverlap) return false;
+      const st = useProject.getState();
+      return boxes.some((bb) => {
+        // Rebuild a probe brush from the bbox for the exact SAT test.
+        try {
+          const probe = createBoxBrush(bb.min, bb.max, "ghost/probe");
+          return st.wouldOverlap(probe);
+        } catch { return true; }
+      });
+    };
+    if (dropPoint && placeArmed && tool === "place" && !playing && scene) {
+      const kitId = kitIdFromRef(placeArmed);
+      const brickId = brickIdFromRef(placeArmed);
+      const brick = brickId ? brickDef(brickId) : null;
+      const glassId = glassIdFromRef(placeArmed);
+      const glass = glassId ? glassDef(glassId) : null;
+      const def = kitId || brick || glass ? undefined : getEntityDef(placeArmed);
+      const size: V3 = kitId ? kitDef(kitId).footprint
+        : brick ? brick.size
+        : glass ? glass.size
+        : def?.bbox
+          ? [def.bbox[1][0] - def.bbox[0][0], def.bbox[1][1] - def.bbox[0][1], def.bbox[1][2] - def.bbox[0][2]]
+          : [16, 16, 16];
+      const docked = dockedPreview(dropPoint);
+      const [r, g, b] = kitId ? [0.65, 0.55, 1] as const : brick ? [0.42, 0.66, 0.42] as const : glass ? (glass.breakable ? [0.97, 0.44, 0.44] as const : [0.49, 0.83, 0.98] as const) : entityColor(placeArmed);
+      const css = `#${new THREE.Color(r, g, b).getHexString()}`;
+      const grp = new THREE.Group();
+      // Yawed drops preview rotated (hold R + wheel, 12 stops of 30°).
+      const yawRad = (dropYaw * Math.PI) / 180;
+      const yawC = Math.cos(yawRad), yawS = Math.sin(yawRad);
+      const rotAt = (x: number, y: number, z: number): V3 => {
+        const dx = x - docked[0], dy = y - docked[1];
+        return [docked[0] + dx * yawC - dy * yawS, docked[1] + dx * yawS + dy * yawC, z];
+      };
+      // Union of the *built* brushes, so yawed previews snap exactly like the drop.
+      let probeBoxes: ContactBox[] = [];
+      try {
+        probeBoxes = brick
+          ? buildBrickBrushes(docked, brick, "ghost/preview", dropYaw)
+              .map((b) => brushBBox(b))
+              .filter((bb): bb is NonNullable<typeof bb> => !!bb)
+              .map((bb) => ({ min: bb.min, max: bb.max }))
+          : glass
+            ? (() => {
+                const bb = brushBBox(buildGlassBrush(docked, glass, "ghost/preview", dropYaw));
+                return bb ? [{ min: bb.min, max: bb.max }] : [];
+              })()
+          : [{
+              min: [docked[0] - size[0] / 2, docked[1] - size[1] / 2, docked[2]] as V3,
+              max: [docked[0] + size[0] / 2, docked[1] + size[1] / 2, docked[2] + size[2]] as V3
+            }];
+      } catch { probeBoxes = []; }
+      const contactShift = previewShift(probeBoxes);
+      const shifted: ContactBox[] = probeBoxes.map((bb) => ({
+        min: [bb.min[0] + contactShift[0], bb.min[1] + contactShift[1], bb.min[2] + contactShift[2]] as V3,
+        max: [bb.max[0] + contactShift[0], bb.max[1] + contactShift[1], bb.max[2] + contactShift[2]] as V3
+      }));
+      const blocked = (brick || glass) && probeBoxes.length ? previewBlocked(shifted) : false;
+      const ghostColor = blocked ? new THREE.Color(0xef4444) : new THREE.Color(r, g, b);
+      const ghostCss = blocked ? "#ef4444" : css;
+      const solid = brick ?? glass;
+      const ghostBoxes: { size: V3; at: V3 }[] = brick
+        ? (brick.parts ?? [{ size: brick.size, offset: [0, 0, 0] as V3 }]).map((p) => ({
+            size: p.size,
+            at: rotAt(docked[0] + p.offset[0], docked[1] + p.offset[1], docked[2] + p.offset[2] + p.size[2] / 2)
+          }))
+        : solid
+          ? [{ size: solid.size, at: rotAt(docked[0], docked[1], docked[2] + solid.size[2] / 2) }]
+          : [{ size, at: rotAt(docked[0], docked[1], docked[2] + 8) }];
+      for (const gb of ghostBoxes) {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.max(gb.size[0], 8), Math.max(gb.size[1], 8), Math.max(gb.size[2], 8)),
+          new THREE.MeshBasicMaterial({ color: ghostColor, transparent: true, opacity: brick ? 0.35 : glass ? 0.45 : 0.55, depthTest: false, ...(brick ? { wireframe: true } : {}) })
+        );
+        mesh.renderOrder = 999;
+        mesh.position.set(gb.at[0] + contactShift[0], gb.at[1] + contactShift[1], gb.at[2] + contactShift[2]);
+        if (yawRad) mesh.rotation.z = yawRad;
+        grp.add(mesh);
+      }
+      const tagSub = brick
+        ? blocked ? `${brick.size.join("×")} · blocked — overlaps solid (O allows)` : `${brick.size.join("×")}${brick.parts ? ` · ${brick.parts.length} brushes` : " solid"}${faceSnap && dropHit?.fromFace ? " · face-docked" : ""} · ${dropYaw}° — ${rotKey}+wheel rotates, click or drag to drop`
+        : glass
+          ? blocked ? `${glass.size.join("×")} · blocked — overlaps solid (O allows)` : `${glass.size.join("×")} · ${glass.classname}${glass.breakable ? ` health ${glass.health}` : ""} · ${dropYaw}° — click or drag to drop`
+          : `${dropYaw}° — ${rotKey}+wheel rotates, click or drag to drop`;
+      const tag = makeTag(brick ? brick.label : glass ? glass.label : kitId ? kitDef(kitId).label : placeArmed.replace(/^NPC_/, ""), tagSub, ghostCss);
+      tag.position.set(0, 0, 44);
+      grp.add(tag);
+      scene.add(grp);
+      dropGhostRef.current = grp;
+    }
+    // Copy ghost: the picked-up footprint, centered on the drop, click to stamp.
+    if (dropPoint && copyGhost && tool === "copy" && !playing && scene) {
+      const docked = dockedPreview(dropPoint);
+      const grp = new THREE.Group();
+      const n = copyGhost.entities.length + copyGhost.worldBrushes.length;
+      const yawRad = (dropYaw * Math.PI) / 180;
+      const half: V3 = [copyGhost.size[0] / 2, copyGhost.size[1] / 2, copyGhost.size[2] / 2];
+      const probe: ContactBox = {
+        min: [docked[0] - half[0], docked[1] - half[1], docked[2]] as V3,
+        max: [docked[0] + half[0], docked[1] + half[1], docked[2] + copyGhost.size[2]] as V3
+      };
+      const copyShift = previewShift([probe]);
+      const shifted: ContactBox = {
+        min: [probe.min[0] + copyShift[0], probe.min[1] + copyShift[1], probe.min[2] + copyShift[2]] as V3,
+        max: [probe.max[0] + copyShift[0], probe.max[1] + copyShift[1], probe.max[2] + copyShift[2]] as V3
+      };
+      const blocked = previewBlocked([shifted]);
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.max(copyGhost.size[0], 8), Math.max(copyGhost.size[1], 8), Math.max(copyGhost.size[2], 8)),
+        new THREE.MeshBasicMaterial({ color: blocked ? 0xef4444 : 0xa78bfa, wireframe: true, transparent: true, opacity: 0.6, depthTest: false })
+      );
+      mesh.renderOrder = 999;
+      mesh.position.set(docked[0] + copyShift[0], docked[1] + copyShift[1], docked[2] + copyGhost.size[2] / 2 + copyShift[2]);
+      if (yawRad) mesh.rotation.z = yawRad;
+      grp.add(mesh);
+      const tag = makeTag("Copy", blocked ? `${n} picked up · blocked — overlaps solid` : `${n} picked up · ${dropYaw}° — ${rotKey}+wheel rotates, click or drag to stamp`, blocked ? "#ef4444" : "#a78bfa");
+      tag.position.set(0, 0, 44);
+      grp.add(tag);
+      scene.add(grp);
+      dropGhostRef.current = grp;
+    }
+    return () => {
+      const old = dropGhostRef.current;
+      if (old && sceneRef.current) {
+        sceneRef.current.remove(old);
+        dropGhostRef.current = null;
+      }
+    };
+  }, [dropPoint, dropHit, faceSnap, allowOverlap, snap, placeArmed, copyGhost, tool, playing, mapDoc, dropYaw]);
+
+  // Fly-to from the event graph (double-click a node).
+  useEffect(() => {
+    if (!cameraJump || !camRef.current) return;
+    camRef.current.camera.position.set(...cameraJump.pos);
+    camRef.current.controls.target.set(...cameraJump.target);
+    camRef.current.controls.update();
+  }, [cameraJump]);
+
+  // ===== EmBeeSim play loop: avatar + NPCs + triggers + timers =====
+  useEffect(() => {
+    if (!playing) { simRef.current = null; return; }
+    const scene = sceneRef.current;
+    const cam = camRef.current;
+    if (!scene || !cam) return;
+    const st0 = useProject.getState();
+    const doc = st0.mapDoc;
+    const side = st0.sim.side as SimSide;
+    const layerVisible = (classname: string) => {
+      try { return st0.layers[layerOf(classname)].visible; } catch { return true; }
+    };
+
+    const resolveObjective = (s: SimSide, index: number) => {
+      const sg = useProject.getState().siege;
+      const bn = s === 1 ? sg.teams.team1 : sg.teams.team2;
+      const o = sg.blocks[bn]?.Objectives.find((x) => x.index === index);
+      return o ? { goalname: o.goalname, message_team1: o.message_team1, message_team2: o.message_team2 } : undefined;
+    };
+    const resolveRoundOver = (winner: SimSide) => {
+      const sg = useProject.getState().siege;
+      const bn = winner === 1 ? sg.teams.team1 : sg.teams.team2;
+      return sg.blocks[bn]?.wonround || `Team ${winner} takes the round`;
+    };
+    const engine = new SimEngine(
+      (e) => {
+        const s = useProject.getState();
+        switch (e.kind) {
+          case "objective": s.simObjective(e.side, e.index, e.done); break;
+          case "message": s.simMessage(e.text); break;
+          case "roundOver": s.simRoundOver(e.text); break;
+          case "timeAdd":
+            if (simRef.current) simRef.current.added += e.seconds;
+            s.simMessage(`+${e.seconds}s added`);
+            break;
+          case "log": s.simMessage(`· ${e.text}`); break;
+        }
+      },
+      resolveObjective,
+      resolveRoundOver
+    );
+    engine.prime(doc);
+
+    // NPC stand-ins from visible NPC entities.
+    const npcs = new Map<string, NpcSim>();
+    for (const e of doc.entities) {
+      if (!isNpcEntity(e) || !e.origin || !layerVisible(e.classname)) continue;
+      const raw = (e.fields["sim_behavior"] || "guard").toLowerCase();
+      const mode = (raw === "patrol" || raw === "wander" ? raw : "guard") as NpcSim["mode"];
+      let path: [number, number, number][] = [];
+      if (mode === "patrol" && e.fields["sim_path"]) path = resolvePath(doc, e.fields["sim_path"]) as [number, number, number][];
+      npcs.set(e.id, {
+        id: e.id, home: [e.origin[0], e.origin[1], e.origin[2]], pos: [e.origin[0], e.origin[1], e.origin[2]],
+        mode: path.length || mode !== "patrol" ? mode : "guard",
+        speed: parseFloat(e.fields["sim_speed"] ?? "") || 120,
+        radius: Math.max(32, parseFloat(e.fields["sim_radius"] ?? "") || 256),
+        path, wp: 0, waitUntil: 0, tx: e.origin[0], ty: e.origin[1], tz: e.origin[2], dead: false
+      });
+    }
+
+    // Avatar mesh.
+    const avColor = side === 1 ? "#ff6666" : "#6699ff";
+    const avMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(20, 20, 36),
+      new THREE.MeshBasicMaterial({ color: 0x22d3ee })
+    );
+    const avTag = makeTag("YOU", `Team ${side}`, avColor);
+    avTag.position.set(0, 0, 34);
+    avMesh.add(avTag);
+    scene.add(avMesh);
+
+    // Camera chase start.
+    const startPos: [number, number, number] = [...(st0.sim.avatar ?? [0, 0, 120])] as [number, number, number];
+    const avatar: [number, number, number] = [...startPos];
+    cam.camera.position.set(avatar[0] + 260, avatar[1] - 300, avatar[2] + 220);
+    cam.controls.target.set(avatar[0], avatar[1], avatar[2]);
+    cam.controls.update();
+
+    // Timed round.
+    const timedEntry = ([1, 2] as SimSide[])
+      .map((sd) => ({ sd, t: useProject.getState().siege.blocks[useProject.getState().siege.teams[sd === 1 ? "team1" : "team2"]]?.Timed }))
+      .find((x) => typeof x.t === "number");
+    const total = typeof timedEntry?.t === "number" ? timedEntry.t : null;
+    const timedSide = timedEntry?.sd as SimSide | undefined;
+
+    const firedOnce = new Set<string>();
+    const timerNext = new Map<string, number>();
+    for (const e of doc.entities) {
+      if (e.classname === "func_timer" && e.fields["target"]) {
+        const wait = parseFloat(e.fields["wait"] ?? "1") || 1;
+        if (wait > 0) timerNext.set(e.id, wait * 1000);
+      }
+    }
+
+    simRef.current = {
+      engine, avatar, keys: new Set(), npcs,
+      inside: new Set(), holdT: new Map(), holdFired: new Set(), timerNext,
+      added: 0, lastSec: -1, over: false, avatarMesh: avMesh, downAt: null
+    };
+    // Ensure world-space NPC meshes match sim start positions.
+    for (const [id, n] of npcs) {
+      const mesh = npcMeshes.current.get(id);
+      if (mesh) { mesh.visible = true; mesh.position.set(n.pos[0], n.pos[1], n.pos[2] + 8); }
+    }
+    avMesh.position.set(avatar[0], avatar[1], avatar[2]);
+
+    const isTyping = () => {
+      const t = document.activeElement as HTMLElement | null;
+      return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT");
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (isTyping()) return;
+      simRef.current?.keys.add(ev.code);
+      if (["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "Space"].includes(ev.code)) ev.preventDefault();
+    };
+    const onKeyUp = (ev: KeyboardEvent) => { simRef.current?.keys.delete(ev.code); };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+
+    const moveToward = (pos: [number, number, number], t: [number, number, number], speed: number, dtMs: number): boolean => {
+      const dx = t[0] - pos[0], dy = t[1] - pos[1], dz = t[2] - pos[2];
+      const d = Math.hypot(dx, dy, dz);
+      if (d < 24) return true;
+      const k = Math.min(1, (speed * dtMs) / 1000 / d);
+      pos[0] += dx * k; pos[1] += dy * k; pos[2] += dz * k;
+      return false;
+    };
+
+    let raf = 0;
+    let last = performance.now();
+    const startDoc = doc; // identity at play start - any new mapDoc marks the sim dirty
+    let dirtySent = false;
+    const step = (now: number) => {
+      raf = requestAnimationFrame(step);
+      const s = simRef.current;
+      const c = camRef.current;
+      if (!s || !c) return;
+      const dt = Math.min(100, now - last);
+      last = now;
+      const st = useProject.getState();
+      s.engine.paused = st.sim.paused;
+      // Phase-4 pause: freeze avatar, NPCs, triggers, timers - RAF stays alive.
+      if (st.sim.paused) return;
+      if (st.mapDoc !== startDoc && !dirtySent) { dirtySent = true; st.simMarkDirty(); }
+      // Fresh doc every tick: trigger/volume edits apply without a reset.
+      // (NPC home/path chains stay captured at play start - Reset re-syncs those.)
+      const liveDoc = st.mapDoc;
+      const solids: Brush[] = [
+        ...liveDoc.worldBrushes,
+        ...liveDoc.entities.filter((e) => layerVisible(e.classname) && e.brushes && (e.classname.startsWith("func_") || e.classname === "misc_bsp")).flatMap((e) => e.brushes!)
+      ];
+      s.engine.update(dt);
+      const over = !!st.sim.roundOver;
+
+      if (!over) {
+        // --- avatar ---
+        const k = s.keys;
+        let ix = 0, iy = 0, iz = 0;
+        if (k.has("KeyW")) iy += 1;
+        if (k.has("KeyS")) iy -= 1;
+        if (k.has("KeyA")) ix -= 1;
+        if (k.has("KeyD")) ix += 1;
+        if (k.has("KeyE") || k.has("Space")) iz += 1;
+        if (k.has("KeyQ") || k.has("KeyC")) iz -= 1;
+        const sp = k.has("ShiftLeft") || k.has("ShiftRight") ? AVATAR_SPRINT : AVATAR_SPEED;
+        if (ix || iy || iz) {
+          const fwd = new THREE.Vector3();
+          c.camera.getWorldDirection(fwd);
+          fwd.z = 0;
+          if (fwd.lengthSq() < 1e-8) fwd.set(0, 1, 0); else fwd.normalize();
+          const rx = fwd.y, ry = -fwd.x;
+          const l = Math.hypot(ix, iy) || 1;
+          s.avatar[0] += ((fwd.x * iy + rx * ix) / l) * sp * dt / 1000;
+          s.avatar[1] += ((fwd.y * iy + ry * ix) / l) * sp * dt / 1000;
+          s.avatar[2] += iz * sp * dt / 1000;
+          const pushed = pushOut(s.avatar, solids, PLAYER_RADIUS);
+          s.avatar[0] = pushed[0]; s.avatar[1] = pushed[1]; s.avatar[2] = pushed[2];
+        }
+        if (s.avatarMesh) s.avatarMesh.position.set(s.avatar[0], s.avatar[1], s.avatar[2]);
+        c.controls.target.set(s.avatar[0], s.avatar[1], s.avatar[2]);
+
+        // --- NPCs ---
+        for (const [, n] of s.npcs) {
+          if (n.dead) continue;
+          const mesh = npcMeshes.current.get(n.id);
+          if (!mesh) continue;
+          if (n.mode === "patrol" && n.path.length) {
+            const t = n.path[n.wp % n.path.length];
+            mesh.lookAt(t[0], t[1], mesh.position.z);
+            if (moveToward(n.pos, t, n.speed, dt)) n.wp++;
+            mesh.position.set(n.pos[0], n.pos[1], n.pos[2] + 8);
+          } else if (n.mode === "wander") {
+            const dx = n.tx - n.pos[0], dy = n.ty - n.pos[1], dz = n.tz - n.pos[2];
+            if (Math.hypot(dx, dy, dz) < 24) {
+              if (now >= n.waitUntil) {
+                const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * n.radius;
+                n.tx = n.home[0] + Math.cos(a) * r;
+                n.ty = n.home[1] + Math.sin(a) * r;
+                n.tz = n.home[2] + (Math.random() - 0.5) * 64;
+                n.waitUntil = now + 1500 + Math.random() * 2500;
+              }
+            } else {
+              mesh.lookAt(n.tx, n.ty, mesh.position.z);
+              moveToward(n.pos, [n.tx, n.ty, n.tz], n.speed, dt);
+              mesh.position.set(n.pos[0], n.pos[1], n.pos[2] + 8);
+            }
+          } else {
+            mesh.lookAt(s.avatar[0], s.avatar[1], mesh.position.z);
+          }
+        }
+
+        // --- triggers ---
+        for (const e of liveDoc.entities) {
+          if (!e.classname.startsWith("trigger_") || !layerVisible(e.classname) || !e.fields["target"]) continue;
+          if (e.classname === "trigger_always") continue; // fired at prime
+          const teamuser = parseInt(e.fields["teamuser"] ?? "0", 10) || 0;
+          if (teamuser !== 0 && teamuser !== side) {
+            s.inside.delete(e.id); s.holdT.delete(e.id); s.holdFired.delete(e.id);
+            continue; // wrong team — trigger ignores us
+          }
+          const inside = (e.brushes ?? []).some((b) => pointInBrush(s.avatar, b, 8));
+          const was = s.inside.has(e.id);
+          const usetime = parseFloat(e.fields["usetime"] ?? "0") || 0;
+          if (inside && !was) {
+            s.inside.add(e.id);
+            s.holdT.set(e.id, 0);
+            s.holdFired.delete(e.id);
+            if (usetime <= 0) {
+              if (e.classname === "trigger_once") {
+                if (!firedOnce.has(e.id)) { firedOnce.add(e.id); s.engine.fireTargetname(liveDoc, e.fields["target"], side); }
+              } else {
+                s.engine.fireTargetname(liveDoc, e.fields["target"], side);
+              }
+            }
+          } else if (!inside && was) {
+            s.inside.delete(e.id);
+            s.holdT.delete(e.id);
+            s.holdFired.delete(e.id);
+          }
+        }
+        // NOTE: hold-to-hack timing handled below (kept separate for clarity)
+        for (const e of liveDoc.entities) {
+          if (!e.classname.startsWith("trigger_") || !layerVisible(e.classname) || !e.fields["target"]) continue;
+          const usetime = parseFloat(e.fields["usetime"] ?? "0") || 0;
+          if (usetime <= 0 || !s.inside.has(e.id)) continue;
+          if (!s.keys.has("KeyE") || s.holdFired.has(e.id)) continue;
+          const teamuser = parseInt(e.fields["teamuser"] ?? "0", 10) || 0;
+          if (teamuser !== 0 && teamuser !== side) continue;
+          const t = (s.holdT.get(e.id) ?? 0) + dt;
+          s.holdT.set(e.id, t);
+          if (t >= usetime) {
+            s.holdFired.add(e.id);
+            if (e.classname === "trigger_once") {
+              if (!firedOnce.has(e.id)) { firedOnce.add(e.id); s.engine.fireTargetname(liveDoc, e.fields["target"], side); }
+            } else {
+              s.engine.fireTargetname(liveDoc, e.fields["target"], side);
+            }
+          }
+        }
+
+        // --- func_timers ---
+        for (const [id, next] of s.timerNext) {
+          if (s.engine.time >= next) {
+            const e = liveDoc.entities.find((x) => x.id === id);
+            const wait = e ? parseFloat(e.fields["wait"] ?? "1") || 1 : 1;
+            s.timerNext.set(id, next + wait * 1000);
+            if (e?.fields["target"] && s.engine.isActive(e.fields["targetname"])) s.engine.fireTargetname(liveDoc, e.fields["target"], side);
+          }
+        }
+
+        // --- round timer ---
+        if (total != null) {
+          const remain = Math.max(0, total + s.added - s.engine.time / 1000);
+          const sec = Math.ceil(remain);
+          if (sec !== s.lastSec) { s.lastSec = sec; st.simTick(sec); }
+          if (remain <= 0 && !st.sim.roundOver) {
+            const winner = (timedSide === 1 ? 2 : 1) as SimSide;
+            const sg = useProject.getState().siege;
+            const bn = winner === 1 ? sg.teams.team1 : sg.teams.team2;
+            st.simRoundOver(sg.blocks[bn]?.wonround || `Time! Team ${winner} holds the objective`);
+          }
+        }
+      }
+    };
+    raf = requestAnimationFrame(step);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      if (sceneRef.current && simRef.current?.avatarMesh) {
+        sceneRef.current.remove(simRef.current.avatarMesh);
+      }
+      simRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, simRunId]);
+
+  // Editor shortcuts via the single useHotkeys registry (Phase 6): same behavior as
+  // the old scattered handler — in-window focus scope + typing guard live in the hook.
+  // Held movement keys (WASD…) stay in the play loop below (polled, not dispatched).
+  useHotkeys({
+    "tool:select": () => { if (!useProject.getState().sim.playing) setTool("select"); },
+    "tool:move": () => { if (!useProject.getState().sim.playing) setTool("move"); },
+    "tool:box": () => { if (!useProject.getState().sim.playing) setTool("box"); },
+    "tool:face": () => { if (!useProject.getState().sim.playing) setTool("face"); },
+    "tool:copy": () => {
+      const st = useProject.getState();
+      if (st.sim.playing) return;
+      if (!st.armCopy()) st.showToast("Select something first — click, Ctrl+click");
+    },
+    "place:allowOverlap": () => {
+      const st = useProject.getState();
+      if (st.sim.playing) return;
+      const next = !st.allowOverlap;
+      st.setAllowOverlap(next);
+      st.showToast(next ? "Allow overlaps: on — drops may interpenetrate" : "Allow overlaps: off — drops snap flush, overlaps block");
+    },
+    "place:faceSnap": () => {
+      const st = useProject.getState();
+      if (st.sim.playing) return;
+      const next = !st.faceSnap;
+      st.setFaceSnap(next);
+      st.showToast(next ? "Face snap: on — drops dock flush to faces" : "Face snap: off — drops center on hit");
+    },
+    "box:toggleMode": () => {
+      const st = useProject.getState();
+      if (st.sim.playing) return;
+      const next = st.boxMode === "build" ? "cut" : "build";
+      st.setBoxMode(next);
+      if (next === "cut") st.setTool("box");
+      st.showToast(next === "cut" ? "Cut mode: drag a rect on ONE face (T flips In/Out)" : "Build mode: drag to extrude blocks");
+    },
+    "cut:toggleSide": () => {
+      const st = useProject.getState();
+      if (st.sim.playing) return;
+      const next = st.cutMode === "in" ? "out" : "in";
+      st.setCutMode(next);
+      st.showToast(next === "in" ? "Cut In: keep only the rect" : "Cut Out: remove the rect (punch hole)");
+    },
+    "selection:delete": (ev) => {
+      ev.preventDefault(); // Backspace must not navigate back when the canvas has focus
+      const st = useProject.getState();
+      if (st.sim.playing) return;
+      if (st.selectedIds.length) {
+        for (const id of [...st.selectedIds]) st.deleteEntity(id);
+      }
+      if (st.selectedWorld.length) {
+        for (const i of [...st.selectedWorld].sort((a, b) => b - a)) st.deleteWorldBrush(i);
+      }
+    },
+    "selection:group": (ev) => {
+      ev.preventDefault();
+      const st = useProject.getState();
+      if (!st.sim.playing && st.selectedIds.length >= 2) {
+        const id = st.createGroup();
+        if (id) st.selectGroup(id); // keep the new group selected as one unit
+      }
+    },
+    "sim:pauseToggle": () => {
+      const st = useProject.getState();
+      if (!st.sim.playing) return;
+      st.sim.paused ? st.simResume() : st.simPause();
+    },
+    "edit:undo": () => useProject.getState().undo(),
+    "edit:redo": () => useProject.getState().redo(),
+    escape: () => {
+      const st = useProject.getState();
+      if (st.sim.playing) {
+        if (ctxMenuRef.current) { closeMenu(); return; }
+        if (ringDragRef.current) {
+          ringDragRef.current = null;
+          setRingDrag(null);
+          if (camRef.current) camRef.current.controls.enabled = true;
+          return;
+        }
+        if (cornerDragRef.current) {
+          cornerDragRef.current = null;
+          setCornerDrag(null);
+          if (camRef.current) camRef.current.controls.enabled = true;
+          return;
+        }
+        st.simStop();
+        return;
+      }
+      if (ctxMenuRef.current) { closeMenu(); return; }
+      if (ringDragRef.current) {
+        ringDragRef.current = null;
+        setRingDrag(null);
+        if (camRef.current) camRef.current.controls.enabled = true;
+        return;
+      }
+      if (st.placeArmed || st.copyGhost) {
+        st.cancelPlacement();
+        st.cancelCopy();
+        dropPointRef.current = null;
+        dropHitRef.current = null;
+        setDropPoint(null);
+        setDropHit(null);
+        st.setTool("select");
+        return;
+      }
+      draftRef.current = null;
+      setDraft(null);
+      hoverRef.current = null;
+      setHoverFace(null);
+      setDragDelta(null);
+      dropPointRef.current = null;
+      dropHitRef.current = null;
+      setDropPoint(null);
+      setDropHit(null);
+      st.clearSelection();
+    }
+  });
+
+  const closeMenu = () => { ctxMenuRef.current = null; setCtxMenu(null); };
+  const openMenu = (m: CtxMenu) => { ctxMenuRef.current = m; setCtxMenu(m); };
+
+  const sel = mapDoc.entities.find((e) => e.id === selectedId);
+  const armedKitId = placeArmed ? kitIdFromRef(placeArmed) : null;
+  const armedBrickId = placeArmed ? brickIdFromRef(placeArmed) : null;
+  const armedGlassId = placeArmed ? glassIdFromRef(placeArmed) : null;
+  const rotKey = getRotateKey().toUpperCase();
+  const placingHint = placeArmed && tool === "place" && !playing
+    ? (armedBrickId
+      ? `placing ${brickDef(armedBrickId).label} · ${dropYaw}° — ${rotKey}+wheel rotates, click/drag to drop${faceSnap ? " · face-docked" : ""}${allowOverlap ? "" : " · red = blocked"} · stays armed · Esc done`
+      : armedGlassId
+        ? `placing ${glassDef(armedGlassId).label} (${glassDef(armedGlassId).breakable ? `breakable h${glassDef(armedGlassId).health}` : "unbreakable"}) · ${dropYaw}° — click/drag to drop glass · stays armed · Esc done`
+        : `placing ${armedKitId ? kitDef(armedKitId).label + " kit" : placeArmed}${!armedKitId && isNpcClassname(placeArmed) ? ` (${npcDraft.side === 0 ? "no side" : `Team ${npcDraft.side}`} · ${npcDraft.behavior})` : ""} — click to drop · stays armed · Esc done`)
+    : null;
+  const copyCount = copyGhost ? copyGhost.entities.length + copyGhost.worldBrushes.length : 0;
+  const copyHint = copyGhost && tool === "copy" && !playing
+    ? `copy: ${copyCount} picked up · ${dropYaw}° — ${rotKey}+wheel rotates, click to stamp · Esc puts it down`
+    : null;
+  const simStart = useProject((s) => s.simStart);
+  const simStop = useProject((s) => s.simStop);
+  const hoverBrush = hoverFace ? getBrush(mapDoc, hoverFace.ref) : null;
+  const hoverTex = hoverBrush?.planes[hoverFace?.plane ?? -1]?.texture;
+  const fmtDelta = (d: GizmoV3) => `${d[0] >= 0 ? "+" : ""}${Math.round(d[0])} ${d[1] >= 0 ? "+" : ""}${Math.round(d[1])} ${d[2] >= 0 ? "+" : ""}${Math.round(d[2])}`;
+  const fmtExpand = (t: GizmoV3) => (["X", "Y", "Z"] as const).map((a, i) => t[i] ? `${a} ${t[i] > 0 ? "+" : ""}${Math.round(t[i])}` : "").filter(Boolean).join(", ") || "—";
+  const selBrush = selectedWorld.length === 1 ? mapDoc.worldBrushes[selectedWorld[0]] : undefined;
+  const selSrc = selectedWorld.length === 1 ? brushSrc[selectedWorld[0]] ?? null : null;
+  const selLabel = selectedIds.length > 1
+    ? `${selectedIds.length} selected`
+    : sel ? `${sel.classname} · ${sel.fields["targetname"] || sel.id}`
+    : selectedWorld.length > 1 ? `${selectedWorld.length} solid brushes`
+    : selBrush ? `${describeBrush(selBrush, selSrc?.brick)}${selSrc && selSrc.yaw ? ` · ${selSrc.yaw}°` : ""} · solid #${selectedWorld[0]}`
+      : "nothing selected";
+  const firstPlayCoach = !playing && !ringDrag && selectedWorld.length > 0 && simRunId === 0;
+  // A tool with nothing loaded behaves as select (fresh boot before arming,
+  // project opened mid-copy, ...). Clicks already degrade the same way.
+  const effectiveTool = tool === "copy" && !copyGhost ? "select" : tool === "place" && !placeArmed ? "select" : tool;
+  const statusHint = playing
+    ? (paused ? "PAUSED — drag the gizmo to tweak · P resumes · Esc exits" : "SIM: WASD + QE fly · Shift fast · hold E to hack · P pauses · click NPC to kill · Esc exits")
+    : firstPlayCoach ? "nice — press the green ▶ to walk on it · Esc deselects"
+    : ringDrag ? `radius ${ringDrag.radius} - release to set` : placingHint ?? copyHint ?? (effectiveTool === "box"
+    ? (boxMode === "cut"
+      ? (draft
+        ? (() => {
+            const a = draft.plane === "xy" ? [0, 1] as const : draft.plane === "xz" ? [0, 2] as const : [1, 2] as const;
+            const w = Math.round(Math.abs(draft.current[a[0]] - draft.start[a[0]]));
+            const d = Math.round(Math.abs(draft.current[a[1]] - draft.start[a[1]]));
+            return `cut ${cutMode === "in" ? "In (keep)" : "Out (remove)"} ${w}×${d} on 1 brush — release to carve, X toggles mode, T flips In/Out, Esc cancels`;
+          })()
+        : `cut ${cutMode === "in" ? "In" : "Out"}: drag a rect on ONE brush face (X toggles Build/Cut, T flips In/Out) · right-drag orbits`)
+      : (draft
+        ? (() => {
+            const a = draft.plane === "xy" ? [0, 1] as const : draft.plane === "xz" ? [0, 2] as const : [1, 2] as const;
+            const w = Math.round(Math.abs(draft.current[a[0]] - draft.start[a[0]]));
+            const d = Math.round(Math.abs(draft.current[a[1]] - draft.start[a[1]]));
+            const label = draft.plane === "xy" ? "floor" : draft.plane === "xz" ? "wall-y" : "wall-x";
+            return `build ${label} ${w}×${d}×${boxH} — release to commit, X for Cut, Esc cancels`;
+          })()
+        : `drag on grid (z=${gridZ}) or a wall face to build a ${boxH}-thick block · X for Cut · right-drag orbits`))
+    : effectiveTool === "face"
+      ? (hoverFace
+        ? `face: ${hoverTex ?? "?"} — ${paintTexture ? `click paints ${paintTexture} · drag sweeps · Shift+click whole brush` : "pick a texture in Textures first"}`
+        : "hover a face to preview it · click paints one face · drag paints many · Shift+click paints whole brush")
+      : effectiveTool === "move"
+        ? (cornerDrag
+          ? `expand ${fmtExpand(cornerDrag.totals)} — release to apply · Esc cancels`
+          : dragDelta
+          ? `moving ${selectedIds.length} · ${fmtDelta(dragDelta)}${snap ? " (snap 8)" : ""} — release to drop`
+          : "move: drag the gizmo · orange corners resize rooms · snap 8 · Ctrl+click adds · right-drag orbit · wheel zoom")
+        : "select only — clicks never place · Ctrl+click adds · Alt+click spawn = Play Here · Ctrl+G groups · right-click menu · dbl-click path inserts · right-drag orbit · wheel zoom");
+
+  return (
+    <div data-testid="viewport" style={{ position: "relative", width: "100%", height: "100%", minHeight: 300 }}>
+      <div ref={mount} style={{ position: "absolute", inset: 0 }} />
+      {playing && <SimHud />}
+      {ctxMenu && (
+        <div data-testid="ctx-menu" style={{ position: "fixed", left: Math.min(ctxMenu.x, window.innerWidth - 280), top: Math.max(4, Math.min(ctxMenu.y, window.innerHeight - ctxMenu.items.length * 30 - 60)), width: 264, background: "#14181f", border: "1px solid #3b82f6", borderRadius: 8, padding: 6, zIndex: 60, boxShadow: "0 8px 24px rgba(0,0,0,.5)" }} onClick={(e) => e.stopPropagation()}>
+          <div style={{ fontSize: 11, color: "#9aa", padding: "2px 6px 6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ctxMenu.title}</div>
+          {ctxMenu.items.map((it, i) => (
+            <button key={i} className="secondary" disabled={it.disabled} style={{ display: "block", width: "100%", textAlign: "left", fontSize: 12, marginBottom: 2, ...(it.danger ? { color: "#f87171" } : {}) }} onClick={() => { const a = it.action; closeMenu(); a?.(); }}>{it.label}</button>
+          ))}
+        </div>
+      )}
+      <div style={{ position: "absolute", left: 8, top: 8, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+        <button className="secondary" style={{ fontSize: 12 }} onClick={() => setViewSeq((n) => n + 1)} title="Fit camera to map">Reset view</button>
+        <button className="secondary" style={{ fontSize: 12 }} onClick={() => { setCamMode(camMode === "rts" ? "interior" : "rts"); setViewSeq((n) => n + 1); }} title={camMode === "rts" ? "RTS top-down view — click for the interior three-quarter view" : "Interior three-quarter view — click for the RTS top-down view"}>view: {camMode === "rts" ? "RTS" : "interior"}</button>
+        <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, fontSize: 12, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>
+          <input type="checkbox" checked={layers.grid.visible} onChange={(e) => setLayer("grid", { visible: e.target.checked })} /> grid
+        </label>
+        <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, fontSize: 12, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>
+          <input type="checkbox" checked={showTextures} onChange={(e) => setShowTextures(e.target.checked)} /> textures
+        </label>
+        {paintTexture && (
+          <span style={{ fontSize: 12, background: "rgba(59,130,246,.25)", border: "1px solid #3b82f6", padding: "4px 8px", borderRadius: 6 }}>
+            paint: <code>{paintTexture}</code> <button onClick={() => setPaintTexture(null)}>stop</button>
+          </span>
+        )}
+      </div>
+      {tool === "box" && !playing && (
+        <div style={{ position: "absolute", left: 8, top: 44, display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
+          <span style={{ display: "flex", background: "rgba(0,0,0,.55)", padding: 4, borderRadius: 6, gap: 4 }}>
+            <button className={boxMode === "build" ? "" : "secondary"} style={{ fontSize: 12 }} title="Build blocks (X toggles)" onClick={() => setBoxMode("build")}>Build</button>
+            <button className={boxMode === "cut" ? "" : "secondary"} style={{ fontSize: 12 }} title="Rectangle cut one brush — through-cut (X toggles)" onClick={() => setBoxMode("cut")}>Cut</button>
+          </span>
+          {boxMode === "cut" ? (
+            <span style={{ display: "flex", background: "rgba(0,0,0,.55)", padding: 4, borderRadius: 6, gap: 4 }}>
+              <button className={cutMode === "in" ? "" : "secondary"} style={{ fontSize: 12 }} title="Keep only the rect (T flips)" onClick={() => setCutMode("in")}>In</button>
+              <button className={cutMode === "out" ? "" : "secondary"} style={{ fontSize: 12 }} title="Remove the rect — punch hole (T flips)" onClick={() => setCutMode("out")}>Out</button>
+            </span>
+          ) : (
+            <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>thick
+              <input type="number" min={8} step={8} value={boxH} onChange={(e) => setBoxH(Math.max(8, Number(e.target.value) || 8))} style={{ width: 64 }} />
+            </label>
+          )}
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>grid z
+            <input type="number" step={8} value={gridZ} onChange={(e) => setGridZ(Number(e.target.value) || 0)} style={{ width: 64 }} />
+          </label>
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>
+            <input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> snap 8
+          </label>
+          <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>{boxMode === "cut" ? "drag on ONE face: rect carves that brush only" : "floor or wall face: drag to extrude"}</span>
+        </div>
+      )}
+      {tool === "face" && !playing && paintTexture && (
+        <div style={{ position: "absolute", left: 8, top: 44, display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
+          <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>drag paints many · Shift+click = whole brush</span>
+        </div>
+      )}
+      <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", gap: 12, alignItems: "center", fontSize: 12, background: "rgba(0,0,0,.65)", padding: "4px 10px", color: "#b9c0c9", pointerEvents: "none" }}>
+        <span style={{ color: "#fff" }}>{selLabel}</span>
+        <span>{assetRoots.length > 0 ? `${assetRoots.length} asset root${assetRoots.length === 1 ? "" : "s"}` : "no asset root"}</span>
+        <span style={{ flex: 1 }} />
+        <span>{statusHint}</span>
+      </div>
+    </div>
+  );
+}

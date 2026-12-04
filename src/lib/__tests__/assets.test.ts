@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import { zipSync } from "fflate";
+import CREDITS from "../../../CREDITS.md?raw";
+import { addWebPk3s, assetIndex, findTextureRefs, removeAssetRoot, searchTextures } from "../assets";
+import { kashyyykPresets } from "../../types/presets";
+
+function testPk3(): File {
+  const bytes = zipSync({
+    "textures/a/wall.jpg": new Uint8Array([1]),
+    "gfx/mplevels/m/map.jpg": new Uint8Array([2]),
+    "models/p/x.tga": new Uint8Array([3]),
+    "levelshots/m.jpg": new Uint8Array([4]),
+    "scripts/x.shader": new TextEncoder().encode("textures/a/wall\n{\nqer_editorimage gfx/mplevels/m/map\n}\n")
+  });
+  return new File([bytes as unknown as BlobPart], "t.pk3");
+}
+
+describe("assets index", () => {
+  it("indexes textures/, gfx/ and models/ images (not levelshots), plus shaders", async () => {
+    const msg = await addWebPk3s([testPk3()]);
+    expect(msg).toMatch(/1 pk3s/);
+    expect(findTextureRefs("textures/a/wall")).toHaveLength(1);
+    expect(findTextureRefs("gfx/mplevels/m/map")).toHaveLength(1);
+    expect(findTextureRefs("models/p/x")).toHaveLength(1);
+    expect(findTextureRefs("levelshots/m")).toHaveLength(0);
+    expect(searchTextures("map").some((h) => h.key === "gfx/mplevels/m/map")).toBe(true);
+    // shader editorImage resolves through the same index
+    expect(assetIndex.shaders["textures/a/wall"]?.editorImage).toBe("gfx/mplevels/m/map");
+    const id = assetIndex.roots[assetIndex.roots.length - 1].id;
+    removeAssetRoot(id);
+    expect(findTextureRefs("gfx/mplevels/m/map")).toHaveLength(0);
+  });
+
+  it("always indexes the CC0 starter pack — no scan needed to paint", () => {
+    expect(findTextureRefs("textures/embeemap_starter/grass")).toHaveLength(1);
+    expect(findTextureRefs("textures/embeemap_starter/grass")[0].rootId).toBe("builtin:starter");
+    expect(searchTextures("starter").length).toBeGreaterThanOrEqual(10);
+    // every Kashyyyk preset texture resolves, so E16 stays quiet out of the box
+    for (const p of kashyyykPresets()) {
+      for (const t of p.textures) {
+        expect(findTextureRefs(t), `${p.name} → ${t}`).not.toHaveLength(0);
+      }
+    }
+  });
+
+  it("always indexes the Kenney blockout set too — 3 colors × 5 roles", () => {
+    const roles = ["wall", "floor", "ceil", "door", "window"];
+    for (const color of ["green", "orange", "light"]) {
+      for (const role of roles) {
+        const key = `textures/kenney/${color}_${role}`;
+        const refs = findTextureRefs(key);
+        expect(refs, key).toHaveLength(1);
+        expect(refs[0].rootId).toBe("builtin:starter");
+      }
+    }
+    expect(searchTextures("textures/kenney").length).toBe(15);
+  });
+
+  it("CREDITS.md credits Kenney as CC0 with provenance", () => {
+    expect(CREDITS).toMatch(/kenney/i);
+    expect(CREDITS).toMatch(/CC0/);
+    expect(CREDITS).toMatch(/prototype-textures/i);
+  });
+
+  it("scanned-root removal never drops builtins", async () => {
+    const msg = await addWebPk3s([testPk3()]);
+    expect(msg).toMatch(/1 pk3s/);
+    const id = assetIndex.roots[assetIndex.roots.length - 1].id;
+    expect(id.startsWith("web:")).toBe(true);
+    removeAssetRoot(id);
+    expect(findTextureRefs("textures/embeemap_starter/rock")).toHaveLength(1);
+  });
+});

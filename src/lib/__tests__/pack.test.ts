@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { buildPack, listZip, packZip } from "../pack";
+import { buildSampleMap, buildSampleSiege } from "../sample";
+import { createDefaultTeamConfig } from "../mbtc";
+
+function teamConfigs() {
+  const s = buildSampleSiege("samplemap");
+  const t1 = s.blocks[s.teams.team1].UseTeam, t2 = s.blocks[s.teams.team2].UseTeam;
+  return { [t1]: createDefaultTeamConfig(t1, "R"), [t2]: createDefaultTeamConfig(t2, "I") };
+}
+
+describe("pack", () => {
+  it("assembles siege + arena + mbtcs and round-trips through zip", () => {
+    const build = buildPack(buildSampleMap("samplemap"), buildSampleSiege("samplemap"), teamConfigs(), {
+      includeMapSource: false,
+      bsp: { fileName: "samplemap.bsp", data: new Uint8Array([9, 9]) },
+      extras: [{ path: "scripts/fx.ibi", data: new Uint8Array([1]) }],
+      arenaLongName: "Sample",
+      arenaType: "MB",
+      icarus: [{ name: "UniSSUnus", description: "d", actions: [] }]
+    });
+    expect(build.errors).toEqual([]);
+    expect(build.manifest.map((m) => m.path).sort()).toEqual([
+      "ext_data/mb2/teamconfig/Samplemap_Imperials.mbtc",
+      "ext_data/mb2/teamconfig/Samplemap_Rebels.mbtc",
+      "maps/samplemap.bsp",
+      "maps/samplemap.siege",
+      "scripts/UniSSUnus.eib",
+      "scripts/UniSSUnus.txt",
+      "scripts/fx.ibi",
+      "scripts/samplemap.arena"
+    ]);
+    const names = listZip(packZip(build.entries)).map((e) => e.path).sort();
+    expect(names).toEqual(build.manifest.map((m) => m.path).sort());
+    const arena = new TextDecoder().decode(build.entries["scripts/samplemap.arena"]);
+    expect(arena).toContain('type "MB"');
+    const fragBuild = buildPack(buildSampleMap("m"), buildSampleSiege("m"), teamConfigs(), {
+      includeMapSource: false, bsp: null, arenaLongName: "M", arenaType: "MB", arenaFraglimit: 10, extras: []
+    });
+    expect(new TextDecoder().decode(fragBuild.entries["scripts/m.arena"])).toContain("fraglimit 10");
+  });
+
+  it("rejects escaping and duplicate extra paths, and errors on missing team config", () => {
+    const build = buildPack(buildSampleMap("m"), buildSampleSiege("m"), {}, {
+      includeMapSource: false, bsp: null, arenaLongName: "M", arenaType: "MB",
+      extras: [
+        { path: "../evil.txt", data: new Uint8Array([1]) },
+        { path: "scripts/A.ibi", data: new Uint8Array([1]) },
+        { path: "scripts/a.ibi", data: new Uint8Array([2]) }
+      ]
+    });
+    expect(build.errors.join()).toMatch(/escapes/);
+    expect(build.errors.join()).toMatch(/duplicate/);
+    expect(build.errors.join()).toMatch(/no team config/);
+    expect(build.warnings.join()).toMatch(/no \.bsp/);
+  });
+});

@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import { HELD_KEYS, matchesAction, SHORTCUTS, clearBindings, findBindingConflict, getBindings, getRotateKey, resetRotateKey, setBinding, setRotateKey, type KeyLike, type ShortcutId } from "../hotkeys";
+
+const k = (key: string, ctrl = false, shift = false): KeyLike => ({ key, ctrlKey: ctrl, metaKey: false, shiftKey: shift });
+
+describe("hotkey registry", () => {
+  it("matches the documented default set", () => {
+    expect(matchesAction("tool:select", k("1"))).toBe(true);
+    expect(matchesAction("tool:move", k("v"))).toBe(true);
+    expect(matchesAction("tool:move", k("V"))).toBe(true);
+    expect(matchesAction("tool:move", k("1"))).toBe(false);
+    expect(matchesAction("tool:box", k("2"))).toBe(true);
+    expect(matchesAction("tool:face", k("3"))).toBe(true);
+    expect(matchesAction("tool:copy", k("c"))).toBe(true);
+    expect(matchesAction("tool:copy", k("C"))).toBe(true);
+    expect(matchesAction("tool:copy", k("c", true))).toBe(true); // modifiers don't block
+    expect(matchesAction("tool:copy", k("1"))).toBe(false);
+    expect(matchesAction("tool:select", k("2"))).toBe(false);
+    expect(matchesAction("selection:delete", k("Delete"))).toBe(true);
+    expect(matchesAction("selection:delete", k("Backspace"))).toBe(true);
+    expect(matchesAction("selection:delete", k("d"))).toBe(false);
+    expect(matchesAction("selection:group", k("g", true))).toBe(true);
+    expect(matchesAction("selection:group", k("G", true))).toBe(true);
+    expect(matchesAction("selection:group", k("g"))).toBe(false); // bare G does nothing
+    expect(matchesAction("sim:pauseToggle", k("p"))).toBe(true);
+    expect(matchesAction("sim:pauseToggle", k("P"))).toBe(true);
+    expect(matchesAction("sim:pauseToggle", k("p", true))).toBe(true); // modifiers don't block
+    expect(matchesAction("edit:undo", k("z", true))).toBe(true);
+    expect(matchesAction("edit:undo", k("Z", true))).toBe(true);
+    expect(matchesAction("edit:undo", k("z", true, true))).toBe(false); // that's redo
+    expect(matchesAction("edit:undo", k("z"))).toBe(false); // no modifier, no undo
+    expect(matchesAction("edit:redo", k("z", true, true))).toBe(true);
+    expect(matchesAction("edit:redo", k("y", true))).toBe(true);
+    expect(matchesAction("edit:redo", k("y"))).toBe(false);
+    expect(matchesAction("escape", k("Escape"))).toBe(true);
+    expect(matchesAction("escape", k("Esc"))).toBe(false);
+  });
+
+  it("documents every shortcut with a label, keycap hint, and defaults", () => {
+    const ids = new Set<ShortcutId>(SHORTCUTS.map((s) => s.id));
+    expect(ids).toEqual(new Set<ShortcutId>([
+      "tool:select", "tool:move", "tool:box", "tool:face", "tool:copy",
+      "box:toggleMode", "cut:toggleSide",
+      "selection:delete", "selection:group",
+      "sim:pauseToggle", "edit:undo", "edit:redo", "place:allowOverlap", "place:faceSnap", "escape"
+    ]));
+    for (const s of SHORTCUTS) {
+      expect(s.label.length).toBeGreaterThan(0);
+      expect(s.hint.length).toBeGreaterThan(0);
+      expect(s.description.length).toBeGreaterThan(0);
+      expect(s.defaults.length).toBeGreaterThan(0);
+    }
+    expect(HELD_KEYS.length).toBeGreaterThan(0);
+    expect(getRotateKey()).toBe("r");
+  });
+
+  it("binds the overlap toggle to O", () => {
+    expect(matchesAction("place:allowOverlap", k("o"))).toBe(true);
+    expect(matchesAction("place:allowOverlap", k("O"))).toBe(true);
+    expect(matchesAction("place:allowOverlap", k("o", true))).toBe(true); // non-strict: modifiers ignored
+    expect(matchesAction("place:allowOverlap", k("p"))).toBe(false);
+    expect(matchesAction("place:faceSnap", k("f"))).toBe(true);
+    expect(matchesAction("place:faceSnap", k("F"))).toBe(true);
+    expect(matchesAction("place:faceSnap", k("o"))).toBe(false);
+  });
+
+  it("overrides, conflicts, and resets round-trip", () => {
+    clearBindings();
+    expect(getBindings("tool:copy").map((b) => b.key)).toEqual(["c"]);
+    setBinding("tool:copy", { key: "j", ctrl: false, shift: false });
+    expect(matchesAction("tool:copy", k("j"))).toBe(true);
+    expect(matchesAction("tool:copy", k("c"))).toBe(false);
+    // j is now taken: conflicts are found, self excluded
+    expect(findBindingConflict({ key: "j", ctrl: false, shift: false })).toBe("tool:copy");
+    expect(findBindingConflict({ key: "j", ctrl: false, shift: false }, "tool:copy")).not.toBe("tool:copy");
+    // modifiers matter only where the factory binding is strict
+    setBinding("tool:move", { key: "v", ctrl: true, shift: false });
+    expect(matchesAction("tool:move", k("v", true))).toBe(true);
+    expect(matchesAction("tool:move", k("V"))).toBe(true); // tools ignore modifiers
+    clearBindings();
+    expect(matchesAction("tool:copy", k("c"))).toBe(true);
+    expect(findBindingConflict({ key: "j", ctrl: false, shift: false })).toBeNull();
+  });
+
+  it("rotate modifier defaults to R and accepts single plain keys", () => {
+    expect(getRotateKey()).toBe("r");
+    setRotateKey("T");
+    expect(getRotateKey()).toBe("t");
+    resetRotateKey();
+    expect(getRotateKey()).toBe("r");
+  });
+});

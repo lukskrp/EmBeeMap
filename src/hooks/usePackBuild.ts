@@ -1,0 +1,24 @@
+import { useMemo } from "react";
+import { useProject } from "../store";
+import { usePresetFiles } from "./usePresetFiles";
+import { buildPack, type PackBuild } from "../lib/pack";
+
+/** Single pack computation shared by the Pack panel and the workflow checklist. */
+export function usePackBuild(): { build: PackBuild; totalBytes: number } {
+  const mapDoc = useProject((s) => s.mapDoc);
+  const siege = useProject((s) => s.siege);
+  const teamConfigs = useProject((s) => s.teamConfigs);
+  const icarusScripts = useProject((s) => s.icarusScripts);
+  const packJob = useProject((s) => s.packJob);
+  const { files: presetFiles } = usePresetFiles();
+  const { includeMapSource, bsp, extras, arenaType, fraglimit } = packJob;
+  const arenaLongName = packJob.longName;
+  return useMemo(() => {
+    const build = buildPack(mapDoc, siege, teamConfigs, {
+      includeMapSource, bsp, extras, arenaLongName,
+      arenaType, arenaFraglimit: fraglimit === "" ? undefined : Number(fraglimit),
+      icarus: icarusScripts, presetFiles
+    });
+    return { build, totalBytes: build.manifest.reduce((a, m) => a + m.bytes, 0) };
+  }, [mapDoc, siege, teamConfigs, icarusScripts, includeMapSource, bsp, extras, arenaLongName, arenaType, fraglimit, presetFiles]);
+}

@@ -1,0 +1,126 @@
+// Cross-model validators E1-E16 + W107 (specs/REVIEW.md + follow-up specs). Pure functions for UI + pre-compile gate.
+import type { MapDoc } from "../types/entities";
+import type { SiegeDef } from "../types/siege";
+import type { IcarusScript } from "../types/icarus";
+import type { Preset } from "../types/presets";
+import { validateScriptRefs } from "./icarus";
+import { assetIndex, normalizeTexKey } from "./assets";
+
+export interface Issue { code: string; severity: "error" | "warn" | "confirm"; message: string }
+
+export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScript[] = [], presets: Preset[] = []): Issue[] {
+  const issues: Issue[] = [];
+  const byClass = (c: string) => doc.entities.filter((e) => e.classname === c);
+
+  // E1 intermission
+  if (byClass("info_player_intermission").length + byClass("info_player_intermission_red").length + byClass("info_player_intermission_blue").length === 0) {
+    issues.push({ code: "E1", severity: "error", message: "Missing info_player_intermission (need >=1)." });
+  }
+  // E2 spawns
+  const t1 = byClass("info_player_siegeteam1").length, t2 = byClass("info_player_siegeteam2").length;
+  if (t1 === 0) issues.push({ code: "E2", severity: "error", message: "No info_player_siegeteam1 spawns." });
+  else if (t1 < 16) issues.push({ code: "E2", severity: "warn", message: `Only ${t1} Team1 spawns (recommend 32, min 16).` });
+  if (t2 === 0) issues.push({ code: "E2", severity: "error", message: "No info_player_siegeteam2 spawns." });
+  else if (t2 < 16) issues.push({ code: "E2", severity: "warn", message: `Only ${t2} Team2 spawns (recommend 32, min 16).` });
+
+  // Build targetname set (roundbegin/over excluded from dangling check)
+  const names = new Set<string>();
+  for (const e of doc.entities) { const n = e.fields["targetname"]; if (n) names.add(n); }
+
+  // E3/E6 objective coherence
+  const siegeIdx = new Map<string, Set<number>>();
+  for (const bn of Object.keys(siege.blocks)) {
+    siegeIdx.set(bn, new Set(siege.blocks[bn].Objectives.map((o) => o.index)));
+  }
+  const blockForSide = (side: string) => {
+    if (side === "1") return siege.teams.team1;
+    if (side === "2") return siege.teams.team2;
+    return null;
+  };
+  for (const e of [...byClass("info_siege_objective"), ...byClass("info_siege_decomplete")]) {
+    const side = e.fields["side"], obj = Number(e.fields["objective"]);
+    if (side !== "1" && side !== "2") {
+      issues.push({ code: "E6", severity: "error", message: `${e.classname} ${e.id}: side must be 1|2 (got "${side}").` });
+      continue;
+    }
+    if (!Number.isInteger(obj) || obj < 1) {
+      issues.push({ code: "E3", severity: "error", message: `${e.classname} ${e.id}: bad objective "${e.fields["objective"]}".` });
+      continue;
+    }
+    const bn = blockForSide(side)!;
+    if (!siegeIdx.get(bn)?.has(obj)) {
+      issues.push({ code: "E3", severity: "error", message: `${e.classname} side ${side} objective ${obj} has no Objective${obj} in .siege block ${bn}.` });
+    }
+  }
+
+  // E5 dangling targets
+  for (const e of doc.entities) {
+    const t = e.fields["target"];
+    if (t && !names.has(t) && t !== "siegeend") {
+      // roundover_target="siegeend" conventionally maps to target_siege_end entity; flag only if no such entity
+      const hasSiegeEnd = byClass("target_siege_end").length > 0;
+      if (!(t === "siegeend" && hasSiegeEnd)) {
+        issues.push({ code: "E5", severity: "error", message: `${e.classname} ${e.id}: target "${t}" matches no targetname in map.` });
+      }
+    }
+  }
+
+  // E11/E12 usetime sanity
+  for (const e of doc.entities) {
+    const u = e.fields["usetime"];
+    if (u !== undefined && u !== "") {
+      const v = Number(u);
+      if (Number.isFinite(v) && v > 0 && v < 1000) {
+        issues.push({ code: "E11", severity: "warn", message: `${e.classname} ${e.id}: usetime=${v}ms (<1s). Did you mean seconds? 5000 = 5s.` });
+      }
+      const useBtn = Number(e.fields["spawnflags"] ?? 0) & (1 << 2);
+      if (e.classname === "trigger_once" && v > 0 && !useBtn && (e.fields["usetime"] !== undefined)) {
+        issues.push({ code: "E12", severity: "confirm", message: `${e.id}: trigger_once usetime>0 without USE_BUTTON — fires on touch, not hold-to-hack. Confirm?` });
+      }
+    }
+  }
+  // E13 missing textures + W107 trigger-face check (index holds builtins from first
+  // launch, so this is live immediately; a truly empty index still skips quietly).
+  if (Object.keys(assetIndex.textures).length > 0 || Object.keys(assetIndex.shaders).length > 0) {
+    const faceTextures = new Map<string, number>();
+    const addFaces = (brushes: { planes: { texture: string }[] }[] | undefined) => {
+      for (const b of brushes ?? []) for (const p of b.planes) {
+        faceTextures.set(p.texture, (faceTextures.get(p.texture) ?? 0) + 1);
+      }
+    };
+    addFaces(doc.worldBrushes.map((b) => ({ planes: b.planes })));
+    for (const e of doc.entities) addFaces(e.brushes);
+    for (const [tex] of faceTextures) {
+      const k = normalizeTexKey(tex);
+      if (!assetIndex.textures[k] && !assetIndex.shaders[k]) {
+        issues.push({ code: "E13", severity: "warn", message: `Texture "${tex}" not found in asset index — attach it in the Pack tab or re-texture.` });
+      }
+    }
+  }
+  for (const e of doc.entities) {
+    if ((e.classname === "trigger_once" || e.classname === "trigger_multiple" || e.classname === "trigger_capture") && e.brushes) {
+      const nonTrigger = e.brushes.flatMap((b) => b.planes).filter((p) => p.texture !== "system/trigger");
+      if (nonTrigger.length > 0) {
+        issues.push({ code: "W107", severity: "warn", message: `${e.classname} ${e.id}: ${nonTrigger.length} face(s) not system/trigger (found ${[...new Set(nonTrigger.map((p) => p.texture))].slice(0, 3).join(", ")}).` });
+      }
+    }
+  }
+  for (const s of validateScriptRefs(doc, scripts)) {
+    issues.push({ code: s.code, severity: s.severity, message: s.message });
+  }
+  // E16: auto-pack presets whose textures aren't in the scanned index.
+  // Warn only — the mapper may point them at assets later, or hand-pack instead.
+  if (Object.keys(assetIndex.textures).length > 0 || Object.keys(assetIndex.shaders).length > 0) {
+    for (const p of presets) {
+      if (!p.autoPack) continue;
+      for (const t of p.textures) {
+        const k = normalizeTexKey(t);
+        const isBase = k.startsWith("textures/") && !k.includes("kashyyyk") && !k.includes("mymap") && !k.includes("custom") && !k.includes("embeemap_starter");
+        if (!assetIndex.textures[k] && !assetIndex.shaders[k]) {
+          issues.push({ code: "E16", severity: "warn", message: `Preset "${p.name}": "${t}" not in asset index — scan the owning assets${isBase ? " (base-game path; redistributing base assets needs a license check)" : ""} or re-point the preset` });
+        }
+      }
+    }
+  }
+  return issues;
+}

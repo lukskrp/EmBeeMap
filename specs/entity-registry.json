@@ -1,0 +1,614 @@
+{
+  "$schemaVersion": "0.1.0",
+  "generator": "EmBeeMap spec draft",
+  "sourceTruth": {
+    "repo": "Moviebattles-III-main (fork of MB2/OpenJK)",
+    "codeRefs": [
+      "source/game/g_spawn.c (spawn table)",
+      "source/game/g_client.c (spawns QUAKED)",
+      "source/game/g_saga.c (info_siege_objective/decomplete/radaricon, target_siege_end, target_extend_time, info_payload_checkpoint)",
+      "source/game/g_trigger.c (trigger_*, func_timer)",
+      "source/game/g_target.c (target_*)",
+      "source/game/bg_saga.c (BG_SiegeLoadMap, BG_SiegeLoadTeams/Classes)",
+      "source/game/bg_saga.h (SIEGETEAM_TEAM1=1, TEAM2=2)"
+    ],
+    "note": "Backend sides are generic SIEGETEAM_TEAM1=1 / TEAM2=2. Display names come from .siege Teams{} block. Do NOT hardcode Rebels/Imperials in code; use Team1/Team2 + editable labels."
+  },
+  "sides": {
+    "0": { "label": "None/Shared", "color": "#9aa0a6" },
+    "1": { "label": "Team 1 (default: Rebels/Attackers)", "color": "#d93025" },
+    "2": { "label": "Team 2 (default: Imperials/Defenders)", "color": "#1a73e8" }
+  },
+  "commonKeys": [
+    { "name": "targetname", "type": "string", "description": "Name this entity can be triggered by. Referenced by another entity's 'target'." },
+    { "name": "target", "type": "string", "description": "targetname of entity/entities to fire when this entity fires." },
+    { "name": "target2", "type": "string", "description": "Secondary target (e.g. intermission look-target chain, some siege logic)." },
+    { "name": "target5", "type": "string", "description": "Respawn-effect target (misc_siege_item)." },
+    { "name": "origin", "type": "vec3", "description": "x y z in map units. 1 unit = 1 inch-ish Q3 scale." },
+    { "name": "angle", "type": "float", "default": 0, "description": "Yaw 0-360." },
+    { "name": "angles", "type": "vec3", "description": "pitch yaw roll alternative to angle." },
+    { "name": "spawnflags", "type": "int", "default": 0, "description": "Bitfield, per-entity meanings listed in spawnflags[]." },
+    { "name": "wait", "type": "float", "description": "Seconds to wait before re-fire / between func_timer fires." },
+    { "name": "delay", "type": "int", "description": "Seconds?/ms delay before firing target (entity-specific; see notes). Stored as int in most MB2 ents." },
+    { "name": "count", "type": "int", "default": -1, "description": "Uses remaining. -1 = infinite (target_scriptrunner, triggers with MULTIPLE)." },
+    { "name": "message", "type": "string", "description": "Center-print text. @ prefix = strip-reference in .siege only; in entities plain text." },
+    { "name": "noise", "type": "sound", "description": "Sound file fired on use." },
+    { "name": "usescript", "type": "string", "description": "ICARUS script name under scripts/ (no extension in field, e.g. 'tutorial/FirstScript')." },
+    { "name": "spawnscript", "type": "string", "description": "ICARUS script run on spawn." },
+    { "name": "deathscript", "type": "string", "description": "ICARUS script run on death (NPCs, breakables)." },
+    { "name": "script_targetname", "type": "string", "description": "Name ICARUS affect() blocks address." }
+  ],
+  "parmKeys": {
+    "description": "parm1..parm16 readable by ICARUS get(). Exposed on all scriptable ents in EmBeeMap inspector (v1 lite).",
+    "keys": ["parm1", "parm2", "parm3", "parm4", "parm5", "parm6", "parm7", "parm8", "parm9", "parm10", "parm11", "parm12", "parm13", "parm14", "parm15", "parm16"]
+  },
+  "entities": [
+    {
+      "classname": "worldspawn",
+      "category": "System",
+      "color": [0, 0, 0],
+      "kind": "world",
+      "description": "Implicit first entity. Holds map-global keys (message, music, sky, ambient). Not placeable.",
+      "keys": [
+        { "name": "message", "type": "string" },
+        { "name": "music", "type": "string" },
+        { "name": "sky", "type": "string", "description": "Sky shader, e.g. skies/yavin." }
+      ]
+    },
+    {
+      "classname": "info_player_siegeteam1",
+      "category": "Spawns/Team1",
+      "color": [1, 0, 0],
+      "kind": "point",
+      "bbox": [[-16, -16, -24], [16, 16, 32]],
+      "description": "Team 1 spawn. Needs 16-32 per map. Falls back to deathmatch spawn outside GT_SIEGE.",
+      "side": 1,
+      "keys": [
+        { "name": "startoff", "type": "boolInt", "default": 0, "description": "Non-0 = disabled until used." },
+        { "name": "idealclass", "type": "string", "description": "Class name from teamconfig; spawn considered ideal for that class." }
+      ],
+      "graph": { "node": false },
+      "validation": { "minPerMap": 16, "recommended": 32, "requiredWith": ["info_player_siegeteam2", "info_player_intermission"] }
+    },
+    {
+      "classname": "info_player_siegeteam2",
+      "category": "Spawns/Team2",
+      "color": [0, 0, 1],
+      "kind": "point",
+      "bbox": [[-16, -16, -24], [16, 16, 32]],
+      "description": "Team 2 spawn. Needs 16-32 per map.",
+      "side": 2,
+      "keys": [
+        { "name": "startoff", "type": "boolInt", "default": 0 },
+        { "name": "idealclass", "type": "string" }
+      ],
+      "graph": { "node": false },
+      "validation": { "minPerMap": 16, "recommended": 32 }
+    },
+    {
+      "classname": "info_player_intermission",
+      "category": "Spawns/System",
+      "color": [1, 0, 1],
+      "kind": "point",
+      "bbox": [[-16, -16, -24], [16, 16, 32]],
+      "description": "Camera for round end. Target an info_notnull for view dir. One required.",
+      "keys": [],
+      "spawnflags": [
+        { "bit": 0, "name": "RED", "description": "Use if Team1 wins (legacy naming)" },
+        { "bit": 1, "name": "BLUE", "description": "Use if Team2 wins (legacy naming)" }
+      ],
+      "validation": { "minPerMap": 1 }
+    },
+    {
+      "classname": "info_player_deathmatch",
+      "category": "Spawns/System",
+      "color": [1, 0, 1],
+      "kind": "point",
+      "bbox": [[-16, -16, -24], [16, 16, 32]],
+      "description": "Fallback spawn. Add a few; some maps refuse to load in siege without at least one. Also used for TFFA-style testing.",
+      "keys": []
+    },
+    {
+      "classname": "info_siege_objective",
+      "category": "Objectives",
+      "color": [1, 0, 1],
+      "kind": "point",
+      "bbox": [[-16, -16, -24], [16, 16, 32]],
+      "description": "Completes .siege Objective N for side when used (via trigger/func target chain). Rendered on radar unless STARTOFFRADAR.",
+      "keys": [
+        { "name": "objective", "type": "int", "required": true, "min": 1, "max": 32, "description": "Matches ObjectiveN in .siege block for that side." },
+        { "name": "side", "type": "side", "required": true, "description": "1 = Team1, 2 = Team2. Backend SIEGETEAM_*." },
+        { "name": "icon", "type": "shader", "description": "Radar icon shader." },
+        { "name": "helpiconindex", "type": "int", "default": -1, "description": "Index into .siege HelpIcons block, -1 = none." }
+      ],
+      "spawnflags": [{ "bit": 2, "name": "STARTOFFRADAR", "description": "Start hidden on radar until used." }],
+      "graph": { "node": true, "role": "objective", "inputs": ["targetname"], "outputs": [] },
+      "validation": { "requiresSiegeObjective": true }
+    },
+    {
+      "classname": "info_siege_decomplete",
+      "category": "Objectives",
+      "color": [0.6, 0, 0.6],
+      "kind": "point",
+      "bbox": [[-16, -16, -24], [16, 16, 32]],
+      "description": "Reverses completion of Objective N for side when used.",
+      "keys": [
+        { "name": "objective", "type": "int", "required": true },
+        { "name": "side", "type": "side", "required": true }
+      ],
+      "graph": { "node": true, "role": "decomplete" }
+    },
+    {
+      "classname": "info_siege_radaricon",
+      "category": "Objectives",
+      "color": [1, 0.4, 1],
+      "kind": "point",
+      "bbox": [[-16, -16, -24], [16, 16, 32]],
+      "description": "Arbitrary radar icon, toggleable via use.",
+      "keys": [
+        { "name": "icon", "type": "shader", "required": true },
+        { "name": "startoff", "type": "boolInt", "default": 0 },
+        { "name": "radarteam", "type": "int", "default": 0, "description": "0=both, 1=Team1 only, 2=Team2 only." },
+        { "name": "helpiconindex", "type": "int", "default": -1 }
+      ],
+      "graph": { "node": true, "role": "radar" }
+    },
+    {
+      "classname": "target_siege_end",
+      "category": "Objectives",
+      "color": [1, 0, 1],
+      "kind": "point",
+      "bbox": [[-16, -16, -24], [16, 16, 32]],
+      "description": "Ends round (logexit) when used. Typically wired as roundover_target in .siege or fired from final objective chain.",
+      "keys": [],
+      "graph": { "node": true, "role": "end" }
+    },
+    {
+      "classname": "misc_siege_item",
+      "category": "Objectives",
+      "color": [1, 0.6, 0],
+      "kind": "point",
+      "description": "Carryable objective item (flag-style). See g_saga SiegeItem* logic.",
+      "keys": [
+        { "name": "model", "type": "model", "required": true },
+        { "name": "target5", "type": "string", "description": "Fire on respawn." }
+      ],
+      "graph": { "node": true, "role": "item" }
+    },
+    {
+      "classname": "trigger_once",
+      "category": "Triggers",
+      "color": [0.5, 1, 0.5],
+      "kind": "brush",
+      "description": "Brush trigger, fires once then frees itself. Core MB2 hack-terminal mechanic with use_button+usetime.",
+      "keys": [
+        { "name": "teamuser", "type": "int", "default": 0, "description": "0=any, 1=Team1 only, 2=Team2 only." },
+        { "name": "siegetrig", "type": "boolInt", "default": 0 },
+        { "name": "usetime", "type": "int", "default": 0, "description": "Ms player must hold USE. 5000 = 5s hack. 0 = instant on touch/press." },
+        { "name": "delay", "type": "int", "default": 0 },
+        { "name": "wait", "type": "float", "description": "Alias handling via count_back in code; keep wait/delay both editable." },
+        { "name": "count_back", "type": "float", "default": 0 },
+        { "name": "noise", "type": "sound" }
+      ],
+      "spawnflags": [
+        { "bit": 0, "name": "CLIENTONLY" },
+        { "bit": 1, "name": "FACING" },
+        { "bit": 2, "name": "USE_BUTTON", "description": "REQUIRED for hold-to-hack. Only fires while USE held inside." },
+        { "bit": 3, "name": "FIRE_BUTTON" },
+        { "bit": 7, "name": "INACTIVE", "description": "Starts off, toggle via target_activate." },
+        { "bit": 8, "name": "MULTIPLE", "description": "Allow re-fire (else once)." }
+      ],
+      "graph": { "node": true, "role": "trigger", "inputs": ["targetname"], "outputs": ["target"] }
+    },
+    {
+      "classname": "trigger_multiple",
+      "category": "Triggers",
+      "color": [0.1, 0.5, 0.1],
+      "kind": "brush",
+      "description": "Re-fireable trigger. Same keys as trigger_once plus teambalance/min/max players.",
+      "keys": [
+        { "name": "teamuser", "type": "int", "default": 0 },
+        { "name": "siegetrig", "type": "boolInt", "default": 0 },
+        { "name": "teambalance", "type": "boolInt", "default": 0 },
+        { "name": "usetime", "type": "int", "default": 0 },
+        { "name": "delay", "type": "int", "default": 0 },
+        { "name": "count_back", "type": "float", "default": 0 },
+        { "name": "min_players", "type": "int", "default": -1 },
+        { "name": "max_players", "type": "int", "default": -1 }
+      ],
+      "spawnflags": [
+        { "bit": 2, "name": "USE_BUTTON" },
+        { "bit": 4, "name": "NPCONLY" },
+        { "bit": 7, "name": "INACTIVE" },
+        { "bit": 8, "name": "MULTIPLE" }
+      ],
+      "graph": { "node": true, "role": "trigger" }
+    },
+    {
+      "classname": "trigger_capture",
+      "category": "Triggers/MB2",
+      "color": [0.1, 0.5, 0.1],
+      "kind": "brush",
+      "description": "Progressive capture node (conquest-style). usetime default 10000.",
+      "keys": [
+        { "name": "usetime", "type": "int", "default": 10000 },
+        { "name": "uselimit", "type": "int", "default": 0 },
+        { "name": "min_num", "type": "int", "default": 0 },
+        { "name": "siegetrig", "type": "boolInt", "default": 0 },
+        { "name": "nameproper", "type": "string" }
+      ],
+      "graph": { "node": true, "role": "capture" }
+    },
+    {
+      "classname": "func_button",
+      "category": "Func",
+      "color": [0.7, 0.7, 0.3],
+      "kind": "brush",
+      "description": "Usable/shootable button brush. Fires target when pressed.",
+      "keys": [
+        { "name": "health", "type": "int" },
+        { "name": "wait", "type": "float", "default": 1 },
+        { "name": "delay", "type": "int", "default": 0 }
+      ],
+      "graph": { "node": true, "role": "func" }
+    },
+    {
+      "classname": "func_door",
+      "category": "Func",
+      "color": [0.7, 0.5, 0.2],
+      "kind": "brush",
+      "description": "Door brush. Can be wired to objectives (open on hack).",
+      "keys": [
+        { "name": "teamuser", "type": "int", "default": 0 },
+        { "name": "usetime", "type": "int", "default": 0 },
+        { "name": "wait", "type": "float", "default": 1 }
+      ],
+      "graph": { "node": true, "role": "func" }
+    },
+    {
+      "classname": "func_breakable",
+      "category": "Func",
+      "color": [0.8, 0.3, 0.2],
+      "kind": "brush",
+      "description": "Shootable/breakable brush. On-break can fire target -> objective (used for reactor-port style objectives).",
+      "keys": [
+        { "name": "health", "type": "int", "default": 10 },
+        { "name": "deathscript", "type": "string" }
+      ],
+      "graph": { "node": true, "role": "func" }
+    },
+    {
+      "classname": "func_usable",
+      "category": "Func",
+      "color": [0.7, 0.7, 0.3],
+      "kind": "brush",
+      "description": "Generic usable brush (USE key). Preferred for hack terminals.",
+      "keys": [
+        { "name": "teamuser", "type": "int", "default": 0 },
+        { "name": "usetime", "type": "int", "default": 0 }
+      ],
+      "graph": { "node": true, "role": "func" }
+    },
+    { "classname": "func_static", "category": "Func", "color": [0.5, 0.5, 0.5], "kind": "brush", "description": "Static detail brush entity.", "keys": [] },
+    {
+      "classname": "func_glass",
+      "category": "Func",
+      "color": [0, 0.5, 0.8],
+      "kind": "brush",
+      "description": "Breakable glass brush (MB2/JKA). Health 1 = breakable, spawnflag 1 + health 0 = unbreakable.",
+      "keys": [
+        { "name": "health", "type": "int", "default": 10 },
+        { "name": "maxshards", "type": "int", "default": 8 },
+        { "name": "model2", "type": "model" },
+        { "name": "color", "type": "color" },
+        { "name": "light", "type": "int" }
+      ],
+      "spawnflags": [
+        { "bit": 0, "name": "PLAYER_USE", "description": "Usable, else shootable" },
+        { "bit": 7, "name": "INACTIVE", "description": "Starts off" }
+      ],
+      "graph": { "node": true, "role": "func" }
+    },
+    { "classname": "func_wall", "category": "Func", "color": [0.5, 0.5, 0.5], "kind": "brush", "description": "Toggleable wall.", "keys": [], "graph": { "node": true, "role": "func" } },
+    { "classname": "func_timer", "category": "Func", "color": [0.3, 0.1, 0.6], "kind": "point", "bbox": [[-8, -8, -8], [8, 8, 8]], "description": "Repeater. Fires targets every wait +/- random seconds.", "keys": [{ "name": "wait", "type": "float", "default": 1 }, { "name": "random", "type": "float", "default": 1 }], "spawnflags": [{ "bit": 0, "name": "START_ON" }], "graph": { "node": true, "role": "timer" } },
+    {
+      "classname": "target_delay",
+      "category": "Targets",
+      "color": [1, 0, 0],
+      "kind": "point",
+      "bbox": [[-8, -8, -8], [8, 8, 8]],
+      "description": "Delays firing its target by wait/delay seconds.",
+      "keys": [
+        { "name": "wait", "type": "float", "default": 1 },
+        { "name": "delay", "type": "float", "default": 0 }
+      ],
+      "graph": { "node": true, "role": "logic" }
+    },
+    {
+      "classname": "target_relay",
+      "category": "Targets",
+      "color": [0.5, 0.5, 0.5],
+      "kind": "point",
+      "bbox": [[-8, -8, -8], [8, 8, 8]],
+      "description": "Fan-out relay with team filters.",
+      "keys": [],
+      "spawnflags": [
+        { "bit": 0, "name": "RED_ONLY" },
+        { "bit": 1, "name": "BLUE_ONLY" },
+        { "bit": 2, "name": "RANDOM" },
+        { "bit": 7, "name": "INACTIVE" }
+      ],
+      "graph": { "node": true, "role": "logic" }
+    },
+    {
+      "classname": "target_counter",
+      "category": "Targets",
+      "color": [1, 0, 0],
+      "kind": "point",
+      "bbox": [[-4, -4, -4], [4, 4, 4]],
+      "description": "Fires only after 'count' triggers. For multi-part objectives.",
+      "keys": [{ "name": "count", "type": "int", "required": true, "min": 1 }],
+      "graph": { "node": true, "role": "logic" }
+    },
+    {
+      "classname": "target_random",
+      "category": "Targets",
+      "color": [0.5, 0.5, 0.5],
+      "kind": "point",
+      "bbox": [[-4, -4, -4], [4, 4, 4]],
+      "description": "Fires one random linked target.",
+      "keys": [],
+      "spawnflags": [{ "bit": 0, "name": "USEONCE" }],
+      "graph": { "node": true, "role": "logic" }
+    },
+    {
+      "classname": "target_scriptrunner",
+      "category": "Targets/Script",
+      "color": [1, 0, 0],
+      "kind": "point",
+      "bbox": [[-4, -4, -4], [4, 4, 4]],
+      "description": "Runs ICARUS script. count=-1 infinite, spawnflags 1=run on activator.",
+      "keys": [
+        { "name": "usescript", "type": "string", "required": true },
+        { "name": "count", "type": "int", "default": -1 },
+        { "name": "delay", "type": "float", "default": 0 }
+      ],
+      "graph": { "node": true, "role": "script" }
+    },
+    {
+      "classname": "target_print",
+      "category": "Targets",
+      "color": [1, 0, 0],
+      "kind": "point",
+      "bbox": [[-8, -8, -8], [8, 8, 8]],
+      "description": "Prints message. Spawnflags route to team/private.",
+      "keys": [{ "name": "message", "type": "string", "required": true }],
+      "spawnflags": [
+        { "bit": 0, "name": "redteam" },
+        { "bit": 1, "name": "blueteam" },
+        { "bit": 2, "name": "private" }
+      ],
+      "graph": { "node": true, "role": "logic" }
+    },
+    {
+      "classname": "target_speaker",
+      "category": "Targets",
+      "color": [1, 0.6, 0],
+      "kind": "point",
+      "bbox": [[-8, -8, -8], [8, 8, 8]],
+      "description": "Plays sound. Global/activator/looped variants.",
+      "keys": [
+        { "name": "noise", "type": "sound", "required": true },
+        { "name": "wait", "type": "float", "default": 0 },
+        { "name": "random", "type": "float", "default": 0 }
+      ],
+      "spawnflags": [
+        { "bit": 0, "name": "looped-on" },
+        { "bit": 1, "name": "looped-off" },
+        { "bit": 2, "name": "global" },
+        { "bit": 3, "name": "activator" }
+      ],
+      "graph": { "node": true, "role": "fx" }
+    },
+    {
+      "classname": "target_activate",
+      "category": "Targets",
+      "color": [0.5, 0.5, 0.5],
+      "kind": "point",
+      "bbox": [[-4, -4, -4], [4, 4, 4]],
+      "description": "Enables INACTIVE entities.",
+      "keys": [],
+      "graph": { "node": true, "role": "logic" }
+    },
+    {
+      "classname": "target_deactivate",
+      "category": "Targets",
+      "color": [0.5, 0.5, 0.5],
+      "kind": "point",
+      "bbox": [[-4, -4, -4], [-4, -4, -4]],
+      "description": "Disables entities.",
+      "keys": [],
+      "graph": { "node": true, "role": "logic" }
+    },
+    {
+      "classname": "target_extend_time",
+      "category": "Targets/MB2",
+      "color": [1, 1, 0],
+      "kind": "point",
+      "bbox": [[-8, -8, -8], [8, 8, 8]],
+      "description": "MB2: adds timeToAdd seconds to round timer (cap 15 min total). Frees itself after use.",
+      "keys": [
+        { "name": "timeToAdd", "type": "int", "required": true, "min": 1 },
+        { "name": "message", "type": "string" }
+      ],
+      "graph": { "node": true, "role": "logic" }
+    },
+    {
+      "classname": "target_logic_progression",
+      "category": "Targets/MB2",
+      "color": [0, 1, 0],
+      "kind": "point",
+      "bbox": [[-8, -8, -8], [8, 8, 8]],
+      "description": "MB2 progressive-siege get/set gate.",
+      "keys": [
+        { "name": "get", "type": "int", "default": 0 },
+        { "name": "set", "type": "int", "default": 0 }
+      ],
+      "graph": { "node": true, "role": "logic" }
+    },
+    {
+      "classname": "info_payload_checkpoint",
+      "category": "MB2/Payload",
+      "color": [1, 0.5, 0],
+      "kind": "point",
+      "bbox": [[-8, -8, -8], [8, 8, 8]],
+      "description": "Payload: adds timeToAdd seconds + message; FINAL flag = attacking team wins immediately.",
+      "keys": [
+        { "name": "timeToAdd", "type": "int", "required": true },
+        { "name": "message", "type": "string" }
+      ],
+      "spawnflags": [{ "bit": 0, "name": "FINAL" }],
+      "graph": { "node": true, "role": "objective" }
+    },
+    {
+      "classname": "target_conquest",
+      "category": "MB2/Conquest",
+      "color": [0.02, 1, 0],
+      "kind": "point",
+      "bbox": [[-8, -8, -8], [8, 8, 8]],
+      "description": "Conquest tickets/capture tuning. Prefer trigger_capture for geometry.",
+      "keys": [
+        { "name": "delay", "type": "int", "default": 0 },
+        { "name": "capture_win_r", "type": "int", "default": 15 },
+        { "name": "capture_win_b", "type": "int", "default": 15 },
+        { "name": "ticket_win_r", "type": "int", "default": 1000 },
+        { "name": "ticket_win_b", "type": "int", "default": 1000 }
+      ],
+      "graph": { "node": true, "role": "logic" }
+    },
+    {
+      "classname": "misc_resupply_health",
+      "category": "Pickups",
+      "color": [0, 1, 0.5],
+      "kind": "point",
+      "description": "MB2 resupply (also via misc_shield_floor_unit / misc_model_shield_power_converter aliases).",
+      "keys": [{ "name": "model", "type": "model" }],
+      "graph": { "node": false }
+    },
+    {
+      "classname": "misc_resupply_ammo",
+      "category": "Pickups",
+      "color": [1, 1, 0],
+      "kind": "point",
+      "description": "MB2 ammo resupply (also via misc_ammo_floor_unit / misc_model_ammo_power_converter aliases).",
+      "keys": [{ "name": "model", "type": "model" }],
+      "graph": { "node": false }
+    },
+    {
+      "classname": "NPC_spawner",
+      "category": "NPC",
+      "color": [1, 0, 0],
+      "kind": "point",
+      "bbox": [[-16, -16, -24], [16, 16, 40]],
+      "description": "Generic NPC spawner. npc_type selects the fork class (see Actors roster: CIS droids, Wookiees, SWTOR via custom .mbch). EmBeeSim: simulated stand-in, no model needed.",
+      "keys": [
+        { "name": "npc_type", "type": "string", "required": true, "description": "Fork NPC_* class, e.g. NPC_Rebel, NPC_Chewbacca, NPC_Droid_Mark1. SWTOR/custom = .mbch base name." },
+        { "name": "target", "type": "string", "description": "Fired when this NPC dies (e.g. gate unlock)." },
+        { "name": "count", "type": "int", "default": -1 },
+        { "name": "sim_behavior", "type": "string", "default": "guard", "description": "EmBeeSim: guard | patrol | wander." },
+        { "name": "sim_radius", "type": "string", "default": "256", "description": "EmBeeSim wander radius (units)." },
+        { "name": "sim_speed", "type": "string", "default": "120", "description": "EmBeeSim move speed (units/sec)." },
+        { "name": "sim_path", "type": "string", "description": "EmBeeSim patrol: targetname of first path_corner." },
+        { "name": "sim_side", "type": "side", "default": "0", "description": "EmBeeSim allegiance hue: 1 = Team 1, 2 = Team 2 (0 = neutral)." }
+      ],
+      "graph": { "node": true, "role": "npc" }
+    },
+    {
+      "classname": "light",
+      "category": "Visual",
+      "color": [1, 1, 0.5],
+      "kind": "point",
+      "description": "Point light. 'light' = intensity (default 300; MB2 rooms often 1000+).",
+      "keys": [
+        { "name": "light", "type": "int", "default": 300 },
+        { "name": "_color", "type": "color", "default": "1 1 1" }
+      ],
+      "graph": { "node": false }
+    },
+    {
+      "classname": "misc_model",
+      "category": "Visual",
+      "color": [0.6, 0.6, 0.6],
+      "kind": "point",
+      "description": "Decorative model. Combine with spawnscript UniSSUnus-style scale/unusable pattern via inspector.",
+      "keys": [
+        { "name": "model", "type": "model", "required": true },
+        { "name": "spawnscript", "type": "string" },
+        { "name": "parm1", "type": "string", "description": "Scale when using scale script." }
+      ],
+      "graph": { "node": false }
+    },
+    {
+      "classname": "misc_teleporter_dest",
+      "category": "System",
+      "color": [0.5, 0.5, 1],
+      "kind": "point",
+      "description": "Destination for trigger_teleport. Match by target/targetname.",
+      "keys": [],
+      "graph": { "node": true, "role": "dest" }
+    },
+    {
+      "classname": "path_corner",
+      "category": "System",
+      "color": [0.5, 0.5, 1],
+      "kind": "point",
+      "description": "Waypoint for func_train paths.",
+      "keys": [],
+      "graph": { "node": true, "role": "path" }
+    },
+    {
+      "classname": "fx_runner",
+      "category": "Visual",
+      "color": [0.4, 0.8, 1],
+      "kind": "point",
+      "description": "Plays .efx effect. 'fxFile' = effect path.",
+      "keys": [{ "name": "fxFile", "type": "string", "required": true }],
+      "graph": { "node": true, "role": "fx" }
+    },
+    {
+      "classname": "info_notnull",
+      "category": "System",
+      "color": [0.5, 0.5, 0.5],
+      "kind": "point",
+      "description": "Position marker (e.g. intermission look-target).",
+      "keys": [],
+      "graph": { "node": true, "role": "marker" }
+    },
+    {
+      "classname": "info_null",
+      "category": "System",
+      "color": [0.3, 0.3, 0.3],
+      "kind": "point",
+      "description": "Does nothing. EmBeeMap uses for disabled entities (entity-mod convention).",
+      "keys": [],
+      "graph": { "node": false }
+    }
+  ],
+  "aliases": {
+    "misc_shield_floor_unit": "misc_resupply_health",
+    "misc_model_shield_power_converter": "misc_resupply_health",
+    "misc_ammo_floor_unit": "misc_resupply_ammo",
+    "misc_model_ammo_power_converter": "misc_resupply_ammo"
+  },
+  "deferredToV2": ["All 60+ NPC_* concrete classes (v1 uses NPC_spawner+npc_type)", "trigger_push/teleport/hurt/heal/space/shipboundary/hyperspace/asteroid/playercount/payload full tuning", "func_plat/rotating/bobbing/pendulum/train/glass/breakable full physics keys", "target_give/score/laser/kill/teleporter/push/gravity/weather/music/level_change/command/parent_child/payload_manager/route", "waypoint_* bot nav (auto-generate in v2)", "terrain/misc_bsp/skyportal/cubemap/hologram/uipopup"],
+  "validationRules": [
+    "Map must contain >=1 info_player_intermission.",
+    "Map should contain >=16 info_player_siegeteam1 AND >=16 info_player_siegeteam2 (warn if fewer; error if zero). Recommend 32 each.",
+    "Every info_siege_objective(objective=N, side=S) must have matching .siege block ObjectiveN. Error otherwise.",
+    "Every .siege ObjectiveN for a side should have at least one info_siege_objective(N,S) or explicit roundover_target path. Warn otherwise.",
+    "target -> targetname links must resolve to an existing entity in map. Error on dangling target (except roundbegin_target/roundover_target which resolve to .siege/map-global).",
+    "teamuser/side/radarteam values must be 0-2; side must be 1|2 (never 0) on info_siege_objective/decomplete.",
+    "usetime is milliseconds (1000 = 1s). UI shows seconds with ms conversion; warn if 0 < usetime < 1000 (likely meant seconds).",
+    "trigger_once without USE_BUTTON + usetime>0 is suspicious (instant touch hack). Confirm dialog."
+  ]
+}
