@@ -3,13 +3,74 @@
 // Plus per-face texture editing for brush entities (pairs with the Textures tab picker).
 // Phase 1: multi-selection view (member list, shared NPC side, group/delete-all),
 // plus named groups (select together, move together via the viewport gizmo).
-import { useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useProject } from "../store";
 import { getEntityDef, registry } from "../lib/registry";
 import { describeBrush } from "../lib/bricks";import { DEFAULT_WORLD_TINT, TINT_PRESETS } from "../lib/viewTint";
 
 function isNpcClass(classname: string): boolean {
   return classname === "NPC_spawner" || classname.startsWith("NPC_");
+}
+
+/**
+ * Text/number field with local draft state: commits on blur, Enter, or 400ms
+ * idle — never per keystroke. The canvas scene rebuilds on every mapDoc swap,
+ * so fully-controlled inputs jank the viewport while typing (and spam history
+ * coalescing). Escape reverts to the last committed value.
+ */
+function DebouncedInput(props: {
+  value: string;
+  onCommit: (v: string) => void;
+  type?: string;
+  style?: CSSProperties;
+  title?: string;
+  placeholder?: string;
+  disabled?: boolean;
+  list?: string;
+}) {
+  const [draft, setDraft] = useState(props.value);
+  const committedRef = useRef(props.value);
+  const timer = useRef<number | null>(null);
+  const clearTimer = () => {
+    if (timer.current !== null) { window.clearTimeout(timer.current); timer.current = null; }
+  };
+  useEffect(() => {
+    committedRef.current = props.value;
+    setDraft(props.value);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.value]);
+  useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
+  const commit = (v: string) => {
+    clearTimer();
+    if (v !== committedRef.current) {
+      committedRef.current = v;
+      props.onCommit(v);
+    } else {
+      setDraft(v);
+    }
+  };
+  return (
+    <input
+      type={props.type ?? "text"}
+      value={draft}
+      style={props.style}
+      title={props.title}
+      placeholder={props.placeholder}
+      disabled={props.disabled}
+      list={props.list}
+      onChange={(e) => {
+        const v = e.target.value;
+        setDraft(v);
+        clearTimer();
+        timer.current = window.setTimeout(() => commit(v), 400);
+      }}
+      onBlur={(e) => commit(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit((e.target as HTMLInputElement).value);
+        else if (e.key === "Escape") { clearTimer(); setDraft(committedRef.current); (e.target as HTMLInputElement).blur(); }
+      }}
+    />
+  );
 }
 
 export default function Inspector() {
@@ -145,7 +206,7 @@ export default function Inspector() {
                 {w.brush.planes.map((p, pi) => (
                   <label key={pi} style={{ fontSize: 11 }}>face {w.index}.{pi} — .map shader
                     <span style={{ display: "flex", gap: 4 }}>
-                      <input value={p.texture} onChange={(e) => updateWorldPlaneTexture(w.index, pi, e.target.value)} style={{ flex: 1 }} />
+                      <DebouncedInput value={p.texture} onCommit={(nv) => updateWorldPlaneTexture(w.index, pi, nv)} style={{ flex: 1 }} />
                       <button className="secondary" style={{ fontSize: 11 }} title={paintTexture ? `paint with ${paintTexture}` : "arm a texture in Textures first"} disabled={!paintTexture} onClick={() => paintTexture && updateWorldPlaneTexture(w.index, pi, paintTexture)}>paint</button>
                     </span>
                   </label>
@@ -272,10 +333,9 @@ export default function Inspector() {
         <div style={{ fontSize: 12, color: "#9aa" }}>{selectedWorld.length} world brush{selectedWorld.length === 1 ? "" : "es"} also selected — moves together via the gizmo.</div>
       )}
       <label>origin (x y z)
-        <input
+        <DebouncedInput
           value={sel.fields["origin"] ?? ""}
-          onChange={(e) => {
-            const v = e.target.value;
+          onCommit={(v) => {
             updateEntityField(sel.id, "origin", v);
             const p = v.trim().split(/\s+/).map(Number);
             if (p.length === 3 && p.every(Number.isFinite)) updateEntityOrigin(sel.id, [p[0], p[1], p[2]]);
@@ -295,10 +355,10 @@ export default function Inspector() {
         }
         if (k.type === "int" || k.type === "float") {
           return <label key={k.name}>{k.name}{k.description ? ` — ${k.description}` : ""}
-            <input type="number" value={v} onChange={(e) => updateEntityField(sel.id, k.name, e.target.value)} /></label>;
+            <DebouncedInput type="number" value={v} onCommit={(nv) => updateEntityField(sel.id, k.name, nv)} /></label>;
         }
         return <label key={k.name}>{k.name}{k.description ? ` — ${k.description}` : ""}
-          <input value={v} list={["usescript", "spawnscript", "deathscript"].includes(k.name) ? "embee-scripts" : undefined} onChange={(e) => updateEntityField(sel.id, k.name, e.target.value)} /></label>;
+          <DebouncedInput value={v} list={["usescript", "spawnscript", "deathscript"].includes(k.name) ? "embee-scripts" : undefined} onCommit={(nv) => updateEntityField(sel.id, k.name, nv)} /></label>;
       })}
       {def.spawnflags?.length ? (
         <fieldset><legend>spawnflags</legend>
@@ -323,7 +383,7 @@ export default function Inspector() {
                 return (
                   <label key={pi}>face {bi}.{pi}
                     <span style={{ display: "flex", gap: 4 }}>
-                      <input value={p.texture} onChange={(e) => updatePlaneTexture(sel.id, bi, pi, e.target.value)} style={{ flex: 1 }} />
+                      <DebouncedInput value={p.texture} onCommit={(nv) => updatePlaneTexture(sel.id, bi, pi, nv)} style={{ flex: 1 }} />
                       <button className={picked ? "" : "secondary"} onClick={() => setPendingFacePick(picked ? null : { entityId: sel.id, brushIndex: bi, planeIndex: pi })}>
                         {picked ? "picked…" : "pick"}
                       </button>

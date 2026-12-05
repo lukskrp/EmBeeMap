@@ -175,6 +175,21 @@ interface Draft {
 interface HoverFace { ref: BrushRef; plane: number }
 interface DropHit { point: V3; normal: V3 | null; fromFace: boolean }
 
+/**
+ * Highlight registry: every selection-tinted fill mesh, rebuilt with the
+ * scene. The lightweight highlight effect recolors these in place so plain
+ * clicks and tint picks never trigger a full scene rebuild.
+ */
+interface HlRec {
+  fill: THREE.Mesh;
+  wire: THREE.Mesh | null;
+  brushRef: BrushRef | null;
+  entityId: string | null;
+  npcId: string | null;
+  /** World brushes pass their edge color source; entity brushes keep black wires. */
+  edged: boolean;
+}
+
 /** Right-click context menu (mouse-first discovery). Built at open time from the hit. */
 export interface CtxItem {
   label: string;
@@ -276,6 +291,8 @@ export default function Viewport() {
   const ghostRef = useRef<THREE.Mesh | null>(null);
   const hiRef = useRef<THREE.Mesh | null>(null);
   const npcMeshes = useRef(new Map<string, THREE.Object3D>());
+  // Highlight registry (rebuilt with the scene; the highlight effect recolors it).
+  const hlRef = useRef<HlRec[]>([]);
   // True while the move gizmo is being dragged — click-to-select is suppressed.
   const gizmoDragRef = useRef(false);
   // Sim-radius ring meshes by NPC id (overlay effect owns them; pointerdown hit-tests).
@@ -423,16 +440,18 @@ export default function Viewport() {
 
     const pickables: THREE.Object3D[] = [];
     const textured: THREE.Mesh[] = [];
+    const hl: HlRec[] = [];
     const group = new THREE.Group();
     scene.add(group);
 
-    const addBrush = (b: Brush, color: number, opacity: number, brushRef?: BrushRef, entityId?: string, edge?: number) => {
-      const m = brushMesh(b, color, opacity);
+    const addBrush = (b: Brush, tint: number, opacity: number, opts: { selected: boolean; brushRef?: BrushRef; entityId?: string; edge?: number }) => {
+      const m = brushMesh(b, opts.selected ? 0x60a5fa : tint, opacity);
       if (!m) return;
-      if (brushRef) {
-        m.userData.brushRef = brushRef;
-        if (entityId) m.userData.entityId = entityId;
-        pickables.push(m);
+      const mesh = m as THREE.Mesh;
+      if (opts.brushRef) {
+        mesh.userData.brushRef = opts.brushRef;
+        if (opts.entityId) mesh.userData.entityId = opts.entityId;
+        pickables.push(mesh);
       }
       // Per-face textured overlays: one polygon mesh per plane, each carrying
       // that plane's own texture. The base convex mesh stays pickable (single
@@ -486,15 +505,18 @@ export default function Viewport() {
           /* degenerate brush — base mesh still shows */
         }
       }
-      group.add(m);
+      group.add(mesh);
       // Flat mode: black definition edges. Textured mode: the tint survives on the
       // edge so color coding still reads through the real texture.
-      const edgeColor = showTextures && edge !== undefined ? edge : 0x000000;
+      const edgeColor = showTextures && opts.edge !== undefined ? opts.edge : 0x000000;
       const wire = brushMesh(b, edgeColor, 1);
+      let wireMesh: THREE.Mesh | null = null;
       if (wire) {
-        (wire as THREE.Mesh).material = new THREE.MeshBasicMaterial({ color: edgeColor, wireframe: true, transparent: true, opacity: 0.25 });
-        group.add(wire);
+        wireMesh = wire as THREE.Mesh;
+        wireMesh.material = new THREE.MeshBasicMaterial({ color: edgeColor, wireframe: true, transparent: true, opacity: 0.25 });
+        group.add(wireMesh);
       }
+      hl.push({ fill: mesh, wire: wireMesh, brushRef: opts.brushRef ?? null, entityId: opts.entityId ?? null, npcId: null, edged: opts.edge !== undefined });
     };
 
     const tintOf = (i: number): number => {
@@ -505,9 +527,11 @@ export default function Viewport() {
 
     if (layers.world.visible) {
       const locked = layers.world.locked;
-      mapDoc.worldBrushes.forEach((b, i) => addBrush(b, selectedWorldRef.current.includes(i) ? 0x60a5fa : tintOf(i), 1,
-        locked ? undefined : { kind: "world", index: i },
-        undefined, selectedWorldRef.current.includes(i) ? 0x60a5fa : tintOf(i)));
+      mapDoc.worldBrushes.forEach((b, i) => addBrush(b, tintOf(i), 1, {
+        selected: selectedWorldRef.current.includes(i),
+        brushRef: locked ? undefined : { kind: "world", index: i },
+        edge: selectedWorldRef.current.includes(i) ? 0x60a5fa : tintOf(i)
+      }));
     }
     npcMeshes.current.clear();
     for (const e of mapDoc.entities) {
@@ -521,9 +545,11 @@ export default function Viewport() {
         const isTrig = e.brushes.some((x) => x.planes.some((p) => p.texture === "system/trigger"));
         const isGlass = e.classname === "func_glass" || e.brushes.some((x) => x.planes.some((p) => isGlassTexture(p.texture)));
         const sel = selectedSetRef.current.has(e.id);
-        e.brushes.forEach((b, bi) => addBrush(b, sel ? 0x60a5fa : isTrig ? 0x22c55e : color, isTrig ? 0.35 : isGlass ? 0.55 : 0.85,
-          locked ? undefined : { kind: "entity", index: bi, entityId: e.id },
-          locked ? undefined : e.id));
+        e.brushes.forEach((b, bi) => addBrush(b, isTrig ? 0x22c55e : color, isTrig ? 0.35 : isGlass ? 0.55 : 0.85, {
+          selected: sel,
+          brushRef: locked ? undefined : { kind: "entity", index: bi, entityId: e.id },
+          entityId: locked ? undefined : e.id
+        }));
       } else if (e.origin) {
         const size: V3 = def?.bbox
           ? [def.bbox[1][0] - def.bbox[0][0], def.bbox[1][1] - def.bbox[0][1], def.bbox[1][2] - def.bbox[0][2]]
@@ -537,6 +563,7 @@ export default function Viewport() {
           mesh.userData.entityId = e.id;
           pickables.push(mesh);
         }
+        hl.push({ fill: mesh, wire: null, brushRef: null, entityId: e.id, npcId: isNpcEntity(e) ? e.id : null, edged: false });
         if (isNpcEntity(e)) {
           const { name, sub } = npcLabel(e);
           const tag = makeTag(name, sub, npcColor(e));
@@ -548,6 +575,7 @@ export default function Viewport() {
         group.add(mesh);
       }
     }
+    hlRef.current = hl;
 
     // Phase-4 pause survival: scene rebuilds on every doc edit, but live sim state
     // (avatar, NPC positions, deaths) lives in simRef. Re-parent + re-sync here so a
@@ -1597,6 +1625,7 @@ export default function Viewport() {
       };
       camRef.current = null;
       sceneRef.current = null;
+      hlRef.current = [];
       cancelAnimationFrame(raf);
       if (gizmo) {
         try { gizmo.detach(); } catch { /* ignore */ }
@@ -1625,11 +1654,49 @@ export default function Viewport() {
       // maps). Shared/index-cached textures survive — their caches own them.
       disposeObject(scene);
     };
-    // Rebuild on doc/selection/paint/texture/layer/snap/mode changes, or explicit re-fit.
-    // Draft + hover are deliberately excluded (ghost/highlight overlays update alone).
+    // Rebuild on doc/texture/layer/snap/mode changes, or explicit re-fit.
+    // Selection + view tint deliberately excluded: the highlight effect below
+    // recolors the registry in place, so clicks and tint picks never pay for
+    // a full geometry rebuild. Draft + hover are excluded the same way.
     // selectedIdsKey (sorted join) keeps the dep stable across array identity changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapDoc, selectedIdsKey, selectedWorldKey, brushTintKey, showTextures, layers, assetVersion, viewSeq, snap, camMode, showEnv]);
+  }, [mapDoc, showTextures, layers, assetVersion, viewSeq, snap, camMode, showEnv]);
+
+  // Selection + view-tint highlight: recolor the registry in place (fill +
+  // wire + NPC emissive). Same rules as the scene build (blue selection,
+  // tinted edges in textured mode, black otherwise), applied without
+  // touching geometry — this is what makes click-select and tint picks cheap.
+  useEffect(() => {
+    const st = useProject.getState();
+    const selW = new Set(st.selectedWorld);
+    const selE = new Set(st.selectedIds);
+    const tintForWorld = (i: number): number => {
+      const t = st.brushTint[i] as string | null | undefined;
+      if (t) { try { return hexToInt(t); } catch { /* fall through to default */ } }
+      return hexToInt(DEFAULT_WORLD_TINT);
+    };
+    const tintForEntity = (id: string): number => {
+      const e = st.mapDoc.entities.find((x) => x.id === id);
+      if (!e) return 0xffffff;
+      if (e.brushes?.some((b) => b.planes.some((p) => p.texture === "system/trigger"))) return 0x22c55e;
+      const [r, g, b] = entityColor(e.classname, e.fields["side"]);
+      return new THREE.Color(r, g, b).getHex();
+    };
+    for (const r of hlRef.current) {
+      const fm = r.fill.material as THREE.MeshLambertMaterial;
+      if (r.npcId) {
+        fm.emissive.setHex(selE.has(r.npcId) ? 0x1e40af : 0x000000);
+        continue;
+      }
+      const selected = r.brushRef?.kind === "world" ? selW.has(r.brushRef.index) : r.entityId != null && selE.has(r.entityId);
+      const tint = r.brushRef?.kind === "world" ? tintForWorld(r.brushRef.index) : r.entityId != null ? tintForEntity(r.entityId) : 0xffffff;
+      fm.color.setHex(selected ? 0x60a5fa : tint);
+      if (r.wire) {
+        (r.wire.material as THREE.MeshBasicMaterial).color.setHex(
+          r.edged && showTextures ? (selected ? 0x60a5fa : tint) : 0x000000);
+      }
+    }
+  }, [selectedIdsKey, selectedWorldKey, brushTintKey, showTextures]);
 
   // Build ghost: translucent draft box, follows the drag on any plane.
   // Cut mode: flat rect outline on the picked face plane (green = In keep,
