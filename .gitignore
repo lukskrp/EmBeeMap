@@ -6,6 +6,7 @@ scripts/smoke-*.png
 scripts/smoke-play.png
 scripts/dbg-*.png
 scripts/tmp-*.png
+mcp/dist/
 *.pk3
 *.log
 .DS_Store

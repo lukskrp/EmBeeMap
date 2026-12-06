@@ -1,0 +1,52 @@
+{
+  "classname" "worldspawn"
+  "message" "fixture"
+  "sky" "skies/yavin"
+  {
+    ( 0 0 0 ) ( 0 512 0 ) ( 0 512 16 ) textures/kenney/orange_floor 0 0 0 1 1
+    ( 512 0 0 ) ( 512 512 16 ) ( 512 512 0 ) textures/kenney/orange_floor 0 0 0 1 1
+    ( 0 0 0 ) ( 0 0 16 ) ( 512 0 16 ) textures/kenney/orange_floor 0 0 0 1 1
+    ( 0 512 0 ) ( 512 512 0 ) ( 512 512 16 ) textures/kenney/orange_floor 0 0 0 1 1
+    ( 0 0 0 ) ( 512 0 0 ) ( 512 512 0 ) textures/kenney/orange_floor 0 0 0 1 1
+    ( 0 0 16 ) ( 0 512 16 ) ( 512 512 16 ) textures/kenney/orange_floor 0 0 0 1 1
+  }
+}
+{
+  "classname" "info_player_intermission"
+  "origin" "0 -400 64"
+  "targetname" "inter_target"
+}
+{
+  "classname" "info_player_siegeteam1"
+  "origin" "-300 -350 8"
+  "targetname" "t1spawn_a"
+}
+{
+  "classname" "info_player_siegeteam1"
+  "origin" "300 -350 8"
+  "targetname" "t1spawn_b"
+}
+{
+  "classname" "info_player_siegeteam2"
+  "origin" "-300 350 8"
+  "targetname" "t2spawn_a"
+}
+{
+  "classname" "info_player_siegeteam2"
+  "origin" "300 350 8"
+  "targetname" "t2spawn_b"
+}
+{
+  "classname" "info_siege_objective"
+  "origin" "0 0 140"
+  "objective" "1"
+  "side" "1"
+  "targetname" "obj1"
+}
+{
+  "classname" "info_siege_decomplete"
+  "origin" "0 380 64"
+  "objective" "1"
+  "side" "2"
+  "targetname" "obj1_defend"
+}

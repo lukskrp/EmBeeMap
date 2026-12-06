@@ -1,0 +1,50 @@
+{
+  "code": null,
+  "data": {
+    "errorCount": 6,
+    "warningCount": 1,
+  },
+  "error": null,
+  "ok": false,
+  "validation": {
+    "errors": [
+      {
+        "code": "E1",
+        "message": "Missing info_player_intermission (need >=1).",
+        "severity": "error",
+      },
+      {
+        "code": "E2",
+        "message": "No info_player_siegeteam1 spawns.",
+        "severity": "error",
+      },
+      {
+        "code": "E2",
+        "message": "No info_player_siegeteam2 spawns.",
+        "severity": "error",
+      },
+      {
+        "code": "E3",
+        "message": "info_siege_objective side 1 objective 2 has no Objective2 in .siege block Alpha.",
+        "severity": "error",
+      },
+      {
+        "code": "E6",
+        "message": "info_siege_decomplete decomp_1: side must be 1|2 (got "undefined").",
+        "severity": "error",
+      },
+      {
+        "code": "E5",
+        "message": "path_corner corner_1: target "ghost" matches no targetname in map.",
+        "severity": "error",
+      },
+    ],
+    "warnings": [
+      {
+        "code": "E11",
+        "message": "light light_1: usetime=500ms (<1s). Did you mean seconds? 5000 = 5s.",
+        "severity": "warn",
+      },
+    ],
+  },
+}

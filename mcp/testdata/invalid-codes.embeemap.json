@@ -1,0 +1,58 @@
+{
+  "app": "EmBeeMap",
+  "version": 1,
+  "savedAt": "2026-01-01T00:00:00.000Z",
+  "mapDoc": {
+    "mapName": "fixture_invalid",
+    "worldspawn": { "classname": "worldspawn", "message": "fixture", "sky": "skies/yavin" },
+    "worldBrushes": [],
+    "entities": [
+      {
+        "id": "light_1",
+        "classname": "light",
+        "origin": [0, 0, 220],
+        "fields": { "classname": "light", "origin": "0 0 220", "light": "1000", "usetime": "500" }
+      },
+      {
+        "id": "obj_1",
+        "classname": "info_siege_objective",
+        "origin": [0, 0, 64],
+        "fields": { "classname": "info_siege_objective", "origin": "0 0 64", "targetname": "obj1", "objective": "2", "side": "1" }
+      },
+      {
+        "id": "decomp_1",
+        "classname": "info_siege_decomplete",
+        "origin": [10, 0, 64],
+        "fields": { "classname": "info_siege_decomplete", "origin": "10 0 64" }
+      },
+      {
+        "id": "corner_1",
+        "classname": "path_corner",
+        "origin": [20, 0, 64],
+        "fields": { "classname": "path_corner", "origin": "20 0 64", "targetname": "route_a", "target": "ghost" }
+      }
+    ]
+  },
+  "siege": {
+    "mapName": "fixture_invalid",
+    "teams": { "team1": "Alpha", "team2": "Beta" },
+    "blocks": {
+      "Alpha": {
+        "name": "Alpha",
+        "RequiredObjectives": 1,
+        "Timed": null,
+        "UseTeam": "Alpha_Team",
+        "Objectives": [{ "index": 1, "goalname": "Take it", "final": 0 }]
+      },
+      "Beta": {
+        "name": "Beta",
+        "RequiredObjectives": 1,
+        "Timed": null,
+        "UseTeam": "Beta_Team",
+        "Objectives": [{ "index": 1, "goalname": "Hold it", "final": 0 }]
+      }
+    }
+  },
+  "teamConfigs": {},
+  "icarusScripts": []
+}

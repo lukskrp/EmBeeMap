@@ -1,0 +1,18 @@
+{
+  "name": "embeemap-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Headless CLI (+ future MCP server) for EmBeeMap map projects. Operates on .embeemap.json via the app's pure lib/ — never the UI store.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "embee": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

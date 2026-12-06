@@ -4,7 +4,7 @@ import type { SiegeDef } from "../types/siege";
 import type { IcarusScript } from "../types/icarus";
 import type { Preset } from "../types/presets";
 import { validateScriptRefs } from "./icarus";
-import { assetIndex, normalizeTexKey } from "./assets";
+import { assetIndex, normalizeTexKey } from "./assetIndex";
 
 export interface Issue { code: string; severity: "error" | "warn" | "confirm"; message: string }
 
