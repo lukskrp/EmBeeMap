@@ -19,6 +19,7 @@ import { paletteOp } from "./ops/palette";
 import { registryOp } from "./ops/registry";
 import { placeBrickOp, placeGlassOp, placeKitOp, placeEntityOp } from "./ops/place";
 import { cutBrushOp, setFieldOp, moveBrushOp, deleteBrushOp, deleteEntityOp } from "./ops/modify";
+import { siegeObjectiveAddOp } from "./ops/siege";
 import { loadProjectFile } from "./project";
 import { CodedError, type Envelope } from "./envelope";
 import { commitChange, normalizeEditorArrays, parseNumber, parseSide, parseVec3, resolveWriteTarget, validateNow } from "./ops/common";
@@ -105,6 +106,7 @@ usage: embee [--json] <command> [options]
   move-brush --project F --at x,y,z [--radius R] --by dx,dy,dz (--out F | --in-place | --stdout)
   delete-brush --project F --at x,y,z [--radius R] (--out F | --in-place | --stdout)
   delete-entity --project F (--id ID | --targetname T) (--out F | --in-place | --stdout)
+  siege-objective-add --project F --team team1|team2 --index N [--goalname G] [--final -1|0|1] [--message-team1 M1] [--message-team2 M2] [--objdesc D] (--out F | --in-place | --stdout)
   help [command] | version
 exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/IO errors`,
   validate: "usage: embee [--json] validate --project <file.embeemap.json>",
@@ -122,6 +124,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "move-brush": "usage: embee [--json] move-brush --project <file> --at x,y,z [--radius R] --by dx,dy,dz (--out F | --in-place | --stdout)",
   "delete-brush": "usage: embee [--json] delete-brush --project <file> --at x,y,z [--radius R] (--out F | --in-place | --stdout)",
   "delete-entity": "usage: embee [--json] delete-entity --project <file> (--id ID | --targetname T) (--out F | --in-place | --stdout)",
+  "siege-objective-add": "usage: embee [--json] siege-objective-add --project <file> --team team1|team2 --index 1..32 [--goalname G] [--final -1|0|1] [--message-team1 M1] [--message-team2 M2] [--objdesc D] (--out F | --in-place | --stdout)",
 };
 
 function humanIssues(env: Envelope<unknown>): string[] {
@@ -415,6 +418,30 @@ async function main(): Promise<number> {
         checkOpts(opts, cmd, ["project", "id", "targetname", "out", "stdout", "in-place"]);
         const id = optString(opts, "id"), targetname = optString(opts, "targetname");
         const { envelope } = runMutating(cmd, opts, (proj) => deleteEntityOp(proj, { id, targetname }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "siege-objective-add": {
+        checkOpts(opts, cmd, [
+          "project", "team", "index", "goalname", "final", "message-team1", "message-team2", "objdesc",
+          "out", "stdout", "in-place",
+        ]);
+        const team = optString(opts, "team");
+        if (team !== "team1" && team !== "team2") throw new CodedError("USAGE", "--team must be team1 or team2");
+        const index = parseNumber(optString(opts, "index"), "--index");
+        const finalRaw = optString(opts, "final");
+        const final = finalRaw === undefined ? undefined
+          : finalRaw === "-1" || finalRaw === "0" || finalRaw === "1" ? Number(finalRaw) as -1 | 0 | 1
+          : usageError("--final must be -1, 0, or 1");
+        const { envelope } = runMutating(cmd, opts, (proj) => siegeObjectiveAddOp(proj, {
+          team,
+          index,
+          goalname: optString(opts, "goalname"),
+          final,
+          message_team1: optString(opts, "message-team1"),
+          message_team2: optString(opts, "message-team2"),
+          objdesc: optString(opts, "objdesc"),
+        }));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;
       }

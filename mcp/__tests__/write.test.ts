@@ -10,6 +10,7 @@ import { loadProjectFile } from "../src/project";
 import { validateOp } from "../src/ops/validate";
 import { placeBrickOp, placeGlassOp, placeKitOp, placeEntityOp } from "../src/ops/place";
 import { cutBrushOp, setFieldOp, moveBrushOp, deleteBrushOp, deleteEntityOp } from "../src/ops/modify";
+import { siegeObjectiveAddOp } from "../src/ops/siege";
 import { normalizeEditorArrays, resolveBrushIndex, validateNow } from "../src/ops/common";
 import { serializeProject } from "../../src/lib/projectFile";
 import { CodedError } from "../src/envelope";
@@ -118,6 +119,19 @@ describe("write ops: golden round-trips", () => {
     expect(s).toMatchObject({ kind: "delete-entity", id: "obj_1", classname: "info_siege_objective" });
     expect(p.file.mapDoc.entities.some((e) => e.id === "obj_1")).toBe(false);
   });
+
+  it("siege-objective-add appends Objective2 to the correct block", async () => {
+    const p = ready();
+    const s = siegeObjectiveAddOp(p, {
+      team: "team1", index: 2, goalname: "Capture the point", final: 0,
+      message_team1: "Point captured!", message_team2: "Point lost!",
+    });
+    expect(s).toMatchObject({ kind: "siege-objective-add", block: "Alpha", index: 2 });
+    expect(p.file.siege.blocks["Alpha"].Objectives.map((o) => o.index)).toEqual([1, 2]);
+    expect(p.file.siege.blocks["Alpha"].Objectives[1]).toMatchObject({ final: 0, goalname: "Capture the point" });
+    expect(() => siegeObjectiveAddOp(p, { team: "team1", index: 2 })).toThrow(/already exists/);
+    expect(() => siegeObjectiveAddOp(p, { team: "team1", index: 0 })).toThrow(/1\.\.32/);
+  });
 });
 
 describe("write safety", () => {
@@ -216,5 +230,24 @@ describe("bundled CLI: write commands + gate", () => {
     const r2 = run(["delete-entity", "--project", out1, "--id", "inter_1", "--out", td("tmp/deleted.embeemap.json"), "--json"]);
     expect(r2.status).toBe(1); // removing the intermission introduces E1 — gate refuses
     expect(JSON.parse(r2.stdout).error).toMatch(/E1/);
+  });
+
+  it("siege-objective-add via CLI unlocks a capture-point kit drop", () => {
+    const outObj = td("tmp/cli-objective.embeemap.json");
+    const outFull = td("tmp/cli-full.embeemap.json");
+    const r1 = run([
+      "siege-objective-add", "--project", td("minimal-valid.embeemap.json"),
+      "--team", "team1", "--index", "2", "--goalname", "Capture the point", "--final", "0",
+      "--out", outObj, "--json",
+    ]);
+    expect(r1.status).toBe(0);
+    expect(JSON.parse(r1.stdout).data).toMatchObject({ kind: "siege-objective-add", block: "Alpha", index: 2 });
+    expect(readFileSync(outObj, "utf8")).toMatch(/Objective2|"index": 2/);
+    const r2 = run([
+      "place-kit", "--project", outObj, "--kit", "capture-point",
+      "--at", "400,400,0", "--side", "1", "--out", outFull, "--json",
+    ]);
+    expect(r2.status).toBe(0);
+    expect(readFileSync(outFull, "utf8")).toContain("trigger_capture");
   });
 });

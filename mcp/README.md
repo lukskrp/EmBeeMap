@@ -34,6 +34,7 @@ set-field --project F (--id ID | --targetname T) --key K (--value V | --delete)
 move-brush --project F --at x,y,z --by dx,dy,dz
 delete-brush --project F --at x,y,z
 delete-entity --project F (--id ID | --targetname T)
+siege-objective-add --project F --team team1|team2 --index N [--goalname G] [--final -1|0|1]
 help [command] | version
 ```
 
