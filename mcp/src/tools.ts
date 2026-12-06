@@ -15,6 +15,9 @@ import { brushQueryOp } from "./ops/brushes";
 import { entityQueryOp } from "./ops/entities";
 import { enclosureScanOp } from "./ops/enclosure";
 import { lightScanOp } from "./ops/light";
+import { dressingFollowOp } from "./ops/follow";
+import { alignBrushesOp, distributeBrushesOp } from "./ops/layout";
+import { arrayPlaceOp } from "./ops/array";
 import { supportScanOp } from "./ops/support";
 import { facesQueryOp } from "./ops/faces";
 import { paintFacesOp } from "./ops/paint";
@@ -27,6 +30,7 @@ import {
   normalizeEditorArrays,
   parseSide,
   parseVec3,
+  previewOp,
   resolveWriteTarget,
   validateNow,
 } from "./ops/common";
@@ -187,6 +191,67 @@ export const TOOLS: ToolDef[] = [
       region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "face-bbox overlap filter [x0,y0,z0,x1,y1,z1]" },
       dryRun: b("preview counts only; mutually exclusive with out/inPlace"),
     }, required: ["project", "to"] },
+  },
+  {
+    name: "dressing_follow",
+    description: "Stamp world-geometry dressing relative to existing anchors (default: lanterns under lights). Reads entities as input, writes world brushes only. Each anchor drops straight down onto the highest walkable top at/below it (plus --offset); anchors over void and overlap refusals are skipped and reported, not fatal. Same placement rules as a Toolbox drop.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      brick: s("brick id to stamp (e.g. lantern)"),
+      anchor: s("classname substring for anchors (default light)"),
+      region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "only anchors with origin inside [x0,y0,z0,x1,y1,z1]" },
+      offset: vec("drop-point offset from the anchor [dx,dy,dz] (default [0,0,0])"),
+      texture: s("optional face shader override"),
+      yaw: { type: "number", description: "0-359, normalized to 30-degree stops" },
+      allowOverlaps: b("skip contact snap and overlap block"),
+      limit: { type: "integer", minimum: 1, maximum: 5000, description: "max anchors considered (default 200)" },
+      dryRun: b("preview placements only; mutually exclusive with out/inPlace"),
+    }, required: ["project", "brick"] },
+  },
+  {
+    name: "align_brushes",
+    description: "Translate world brushes rigidly so one face/center line matches: pick by --region overlap, --texture, or --origin (at least one required), choose --axis x|y and --edge min|max|center, optionally an explicit --to coordinate (default: the selection extreme/mean). Moves never block on overlap. dryRun previews deltas.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "bbox overlap selector [x0,y0,z0,x1,y1,z1]" },
+      texture: s("only brushes with a face carrying this shader"),
+      origin: s("only brushes dropped from this brick id"),
+      axis: { type: "string", enum: ["x", "y"], description: "alignment axis" },
+      edge: { type: "string", enum: ["min", "max", "center"], description: "which line to align" },
+      to: { type: "number", description: "explicit target coordinate (default: selection extreme for min/max, mean for center)" },
+      dryRun: b("preview deltas only; mutually exclusive with out/inPlace"),
+    }, required: ["project", "axis", "edge"] },
+  },
+  {
+    name: "distribute_brushes",
+    description: "Evenly space 3+ world brushes along an axis (same selectors as align_brushes, at least one required). Center mode respaces centers between the fixed extremes; edge mode respaces gaps keeping first-min and last-max fixed. Translates rigidly; moves never block. dryRun previews deltas.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "bbox overlap selector [x0,y0,z0,x1,y1,z1]" },
+      texture: s("only brushes with a face carrying this shader"),
+      origin: s("only brushes dropped from this brick id"),
+      axis: { type: "string", enum: ["x", "y"], description: "distribution axis" },
+      mode: { type: "string", enum: ["center", "edge"], description: "space centers or gaps" },
+      dryRun: b("preview deltas only; mutually exclusive with out/inPlace"),
+    }, required: ["project", "axis", "mode"] },
+  },
+  {
+    name: "array_place",
+    description: "Stamp N copies of a brick along a vector, optionally repeated in rows for a grid. Same placement rules as a Toolbox drop; per-copy overlap refusals are skipped and reported. count x rows capped at 1000.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      brick: s("brick id to stamp"),
+      at: vec("first copy drop origin [x,y,z]"),
+      along: vec("per-copy step vector [dx,dy,dz]"),
+      count: { type: "integer", minimum: 1, maximum: 500, description: "copies along the vector" },
+      rows: { type: "integer", minimum: 1, maximum: 500, description: "grid rows (default 1)" },
+      rowStep: vec("per-row step vector (required when rows > 1)"),
+      texture: s("optional face shader override"),
+      yaw: { type: "number", description: "0-359, normalized to 30-degree stops" },
+      allowOverlaps: b("skip contact snap and overlap block"),
+      limit: { type: "integer", minimum: 1, maximum: 1000, description: "max copies attempted (default 1000)" },
+      dryRun: b("preview placements only; mutually exclusive with out/inPlace"),
+    }, required: ["project", "brick", "at", "along", "count"] },
   },
   {
     name: "worldspawn_set",
@@ -595,6 +660,135 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
         }
       }
       return writeOp(args, name, (proj) => paintFacesOp(proj, buildArgs()));
+    }
+    case "dressing_follow": {
+      if (args["dryRun"] === true && (args["out"] !== undefined || args["inPlace"] === true)) {
+        throw new CodedError("USAGE", "dressing_follow: dryRun takes no write target (drop out/inPlace)");
+      }
+      const regionRaw = args["region"];
+      const offsetRaw = args["offset"];
+      const yawRaw = args["yaw"];
+      const limitRaw = args["limit"];
+      const buildArgs = () => {
+        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+        if (regionRaw !== undefined) {
+          const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
+          const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
+          if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
+            throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
+          }
+          region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
+        }
+        return {
+          brick: str(args["brick"]) ?? "",
+          anchor: str(args["anchor"]),
+          region,
+          offset: offsetRaw === undefined ? undefined : parseVec3(vecArg(offsetRaw, "offset"), "offset", false),
+          texture: str(args["texture"]),
+          yaw: typeof yawRaw === "number" ? yawRaw : undefined,
+          allowOverlap: args["allowOverlaps"] === true,
+          limit: typeof limitRaw === "number" ? limitRaw : undefined,
+        };
+      };
+      if (args["dryRun"] === true) {
+        const proj = load(args);
+        return previewOp(proj, (p) => dressingFollowOp(p, buildArgs()));
+      }
+      return writeOp(args, name, (proj) => dressingFollowOp(proj, buildArgs()));
+    }
+    case "align_brushes": {
+      if (args["dryRun"] === true && (args["out"] !== undefined || args["inPlace"] === true)) {
+        throw new CodedError("USAGE", "align_brushes: dryRun takes no write target (drop out/inPlace)");
+      }
+      const axisRaw = str(args["axis"]);
+      const edgeRaw = str(args["edge"]);
+      const toRaw = args["to"];
+      const atRaw = args["at"];
+      const radiusRaw = args["radius"];
+      const regionRaw = args["region"];
+      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+      if (regionRaw !== undefined) {
+        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
+        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
+        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
+          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
+        }
+        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
+      }
+      const buildArgs = () => ({
+        at: atRaw === undefined ? undefined : parseVec3(vecArg(atRaw, "at"), "at", true),
+        radius: typeof radiusRaw === "number" ? radiusRaw : undefined,
+        region,
+        texture: str(args["texture"]),
+        origin: str(args["origin"]),
+        axis: (axisRaw === undefined ? undefined : axisRaw) as "x" | "y" | undefined,
+        edge: (edgeRaw === undefined ? undefined : edgeRaw) as "min" | "max" | "center" | undefined,
+        to: typeof toRaw === "number" ? toRaw : undefined,
+      });
+      if (args["dryRun"] === true) {
+        const proj = load(args);
+        return previewOp(proj, (p) => alignBrushesOp(p, buildArgs() as Parameters<typeof alignBrushesOp>[1]));
+      }
+      return writeOp(args, name, (proj) => alignBrushesOp(proj, buildArgs() as Parameters<typeof alignBrushesOp>[1]));
+    }
+    case "distribute_brushes": {
+      if (args["dryRun"] === true && (args["out"] !== undefined || args["inPlace"] === true)) {
+        throw new CodedError("USAGE", "distribute_brushes: dryRun takes no write target (drop out/inPlace)");
+      }
+      const axisRaw = str(args["axis"]);
+      const modeRaw = str(args["mode"]);
+      const atRaw = args["at"];
+      const radiusRaw = args["radius"];
+      const regionRaw = args["region"];
+      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+      if (regionRaw !== undefined) {
+        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
+        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
+        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
+          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
+        }
+        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
+      }
+      const buildArgs = () => ({
+        at: atRaw === undefined ? undefined : parseVec3(vecArg(atRaw, "at"), "at", true),
+        radius: typeof radiusRaw === "number" ? radiusRaw : undefined,
+        region,
+        texture: str(args["texture"]),
+        origin: str(args["origin"]),
+        axis: (axisRaw === undefined ? undefined : axisRaw) as "x" | "y" | undefined,
+        mode: (modeRaw === undefined ? undefined : modeRaw) as "center" | "edge" | undefined,
+      });
+      if (args["dryRun"] === true) {
+        const proj = load(args);
+        return previewOp(proj, (p) => distributeBrushesOp(p, buildArgs() as Parameters<typeof distributeBrushesOp>[1]));
+      }
+      return writeOp(args, name, (proj) => distributeBrushesOp(proj, buildArgs() as Parameters<typeof distributeBrushesOp>[1]));
+    }
+    case "array_place": {
+      if (args["dryRun"] === true && (args["out"] !== undefined || args["inPlace"] === true)) {
+        throw new CodedError("USAGE", "array_place: dryRun takes no write target (drop out/inPlace)");
+      }
+      const countRaw = args["count"];
+      const rowsRaw = args["rows"];
+      const yawRaw = args["yaw"];
+      const limitRaw = args["limit"];
+      const buildArgs = () => ({
+        brick: str(args["brick"]) ?? "",
+        at: parseVec3(vecArg(args["at"], "at"), "at", true),
+        along: parseVec3(vecArg(args["along"], "along"), "along", false),
+        count: typeof countRaw === "number" ? countRaw : NaN,
+        rows: typeof rowsRaw === "number" ? rowsRaw : undefined,
+        rowStep: args["rowStep"] === undefined ? undefined : parseVec3(vecArg(args["rowStep"], "rowStep"), "rowStep", false),
+        texture: str(args["texture"]),
+        yaw: typeof yawRaw === "number" ? yawRaw : undefined,
+        allowOverlap: args["allowOverlaps"] === true,
+        limit: typeof limitRaw === "number" ? limitRaw : undefined,
+      });
+      if (args["dryRun"] === true) {
+        const proj = load(args);
+        return previewOp(proj, (p) => arrayPlaceOp(p, buildArgs() as Parameters<typeof arrayPlaceOp>[1]));
+      }
+      return writeOp(args, name, (proj) => arrayPlaceOp(proj, buildArgs() as Parameters<typeof arrayPlaceOp>[1]));
     }
     case "project_validate": return validateOp(load(args));
     case "enclosure_scan": {

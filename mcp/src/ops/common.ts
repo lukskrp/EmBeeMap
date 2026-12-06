@@ -215,3 +215,27 @@ export function obstacleBoxesOf(mapDoc: ProjectFile["mapDoc"]): ContactBox[] {
   }
   return out;
 }
+
+/**
+ * Dry-run preview for mutating ops (agent-instructed read-only mode): clone
+ * the project file, run the mutation against the clone with full placement
+ * rules (contact snap, overlap blocks, refusals), then discard it. Returns
+ * the would-be summary tagged dryRun:true plus the would-be validation.
+ * Never writes.
+ */
+export function previewOp(
+  proj: LoadedProject,
+  mutate: (loaded: LoadedProject) => Record<string, unknown>
+): Envelope<Record<string, unknown>> {
+  const file = JSON.parse(JSON.stringify(proj.file)) as LoadedProject["file"];
+  const clone: LoadedProject = { ...proj, file };
+  try {
+    const summary = mutate(clone);
+    return { ok: true, data: { ...summary, dryRun: true }, error: null, code: null, validation: validateNow(clone.file) };
+  } catch (e) {
+    if (e instanceof CodedError) {
+      return { ok: false, data: null, error: e.message, code: e.code, validation: validateNow(clone.file) };
+    }
+    throw e;
+  }
+}

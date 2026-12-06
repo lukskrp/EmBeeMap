@@ -161,6 +161,18 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
   any light, not shadowed nooks. Always read min/p10/median/max with the
   dark-cell list.
 
+- Dressing follow: `dressing-follow --project F --brick ID` stamps dressing
+  relative to anchors (default: `lantern` under every `light`): each anchor
+  drops straight down onto the walkable surface, +`--offset`. Anchors over
+  void and overlap refusals are skipped and reported, not fatal.
+
+- Layout: `align-brushes` (line one face/center up along x/y), and
+  `distribute-brushes` (even centers or gaps across 3+ brushes). Selectors:
+  `--region` / `--texture` / `--origin` (at least one required); moves are
+  rigid and never block. `array-place` stamps N copies along a vector
+  (`--rows` + `--row-step` for grids, cap 1000). All four take `--dry-run`
+  for a faithful no-write preview.
+
 ## Validation codes (errors block export; warns/confirms don't)
 
 | Code | Severity | Meaning → fix |
@@ -282,6 +294,6 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 0 ok / 1 validation errors / 2 usage-IO errors. Shipped additions:
 `sky-set`, `sky-generate`, `sky-list`, `siege-block-set`, `teamconfig-set`,
 `teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
-`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query`, `entity-query`, `support-scan` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
-`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`).
-37 tools total.
+`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query`, `entity-query`, `support-scan`, `enclosure-scan`, `light-scan`, `dressing-follow`, `align-brushes`, `distribute-brushes`, `array-place` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
+`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`, `dressing_follow`, `align_brushes`, `distribute_brushes`, `array_place`).
+41 tools total.

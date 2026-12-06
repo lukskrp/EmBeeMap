@@ -54,6 +54,10 @@ entity-query --project F [--classname C] [--targetname T] [--id ID] [--side 1|2]
 support-scan --project F [--drop N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
 enclosure-scan --project F [--region x0,y0,z0,x1,y1,z1] [--depth N] [--min-area N] [--limit N]
 light-scan --project F [--spacing N] [--eye N] [--dark N] [--min-area N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
+dressing-follow --project F --brick ID [--anchor SUBSTR] [--region x0,y0,z0,x1,y1,z1] [--offset dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
+align-brushes --project F --axis x|y --edge min|max|center [--to N] [--region x0,y0,z0,x1,y1,z1 | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)
+distribute-brushes --project F --axis x|y --mode center|edge [--region x0,y0,z0,x1,y1,z1 | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)
+array-place --project F --brick ID --at x,y,z --along dx,dy,dz --count N [--rows R --row-step dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
 pack-project --project F --out F.pk3 [--bsp F.bsp] [--long-name T] [--fraglimit N]
 help [command] | version
 ```
@@ -81,7 +85,7 @@ node mcp/dist/cli.js place-brick --project mymap.embeemap.json --brick floor --a
 node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --plane xy --rect 576,576,768,768 --mode out --out draft.embeemap.json
 ```
 
-## MCP tools (37)
+## MCP tools (41)
 
 Read: `project_validate`, `project_inspect`, `project_read`, `map_export`,
 `siege_export`, `palette_list`, `registry_list`, `sky_list`, `faces_query`,
@@ -91,7 +95,8 @@ Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `brush_delete`, `entity_delete`, `siege_objective_add`, `sky_set`,
 `sky_generate`, `siege_block_set`, `teamconfig_set`, `teamconfig_seed`,
 `teamconfig_class_add`, `teamconfig_class_remove`, `project_pack`, `skybox_place`,
-`brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`.
+`brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `dressing_follow`,
+`align_brushes`, `distribute_brushes`, `array_place`.
 
 Every tool result is `{ content: [{ type: "text", text: "<envelope JSON>" }], isError }`
 where `isError` mirrors `envelope.ok`. Stdout carries protocol messages only.

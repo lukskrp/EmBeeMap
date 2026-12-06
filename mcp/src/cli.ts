@@ -27,6 +27,9 @@ import { brushQueryOp } from "./ops/brushes";
 import { entityQueryOp } from "./ops/entities";
 import { enclosureScanOp } from "./ops/enclosure";
 import { lightScanOp } from "./ops/light";
+import { dressingFollowOp } from "./ops/follow";
+import { alignBrushesOp, distributeBrushesOp } from "./ops/layout";
+import { arrayPlaceOp } from "./ops/array";
 import { facesQueryOp } from "./ops/faces";
 import { supportScanOp } from "./ops/support";
 import { paintFacesOp } from "./ops/paint";
@@ -137,6 +140,10 @@ usage: embee [--json] <command> [options]
   support-scan --project F [--drop N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
   enclosure-scan --project F [--region x0,y0,z0,x1,y1,z1] [--depth N] [--min-area N] [--limit N]
   light-scan --project F [--spacing N] [--eye N] [--dark N] [--min-area N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
+  dressing-follow --project F --brick ID [--anchor SUBSTR] [--region ...] [--offset dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
+  align-brushes --project F --axis x|y --edge min|max|center [--to N] [--region ... | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)
+  distribute-brushes --project F --axis x|y --mode center|edge [--region ... | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)
+  array-place --project F --brick ID --at x,y,z --along dx,dy,dz --count N [--rows R --row-step dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
   worldspawn-set --project F --key K [--value V | --delete] (--out F | --in-place | --stdout)
   overlap-resolve --project F [--max-rounds N] [--strict] (--out F | --in-place | --stdout)
   help [command] | version
@@ -175,6 +182,10 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "support-scan": "usage: embee [--json] support-scan --project <file> [--drop N] [--region x0,y0,z0,x1,y1,z1] [--limit N]",
   "enclosure-scan": "usage: embee [--json] enclosure-scan --project <file> [--region x0,y0,z0,x1,y1,z1] [--depth N] [--min-area N] [--limit N]",
   "light-scan": "usage: embee [--json] light-scan --project <file> [--spacing N] [--eye N] [--dark N] [--min-area N] [--region x0,y0,z0,x1,y1,z1] [--limit N]",
+  "dressing-follow": "usage: embee [--json] dressing-follow --project <file> --brick <id> [--anchor <substr>] [--region x0,y0,z0,x1,y1,z1] [--offset dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)",
+  "align-brushes": "usage: embee [--json] align-brushes --project <file> --axis x|y --edge min|max|center [--to N] [--region ... | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)",
+  "distribute-brushes": "usage: embee [--json] distribute-brushes --project <file> --axis x|y --mode center|edge [--region ... | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)",
+  "array-place": "usage: embee [--json] array-place --project <file> --brick <id> --at x,y,z --along dx,dy,dz --count N [--rows R --row-step dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)",
   "worldspawn-set": "usage: embee [--json] worldspawn-set --project <file> --key K [--value V | --delete] (--out F | --in-place | --stdout)",
   "overlap-resolve": "usage: embee [--json] overlap-resolve --project <file> [--max-rounds N] [--strict] (--out F | --in-place | --stdout)",
 };
@@ -327,6 +338,36 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
     }
     return;
   }
+  if (cmd === "dressing-follow" || cmd === "array-place") {
+    const d = env.data as {
+      brick: string; anchors?: number; requested?: number; placed: number; dryRun?: boolean;
+      skipped: { anchor?: string; at?: number[]; reason: string }[];
+      details: { anchor?: string; at: number[] }[]; truncated?: boolean;
+    };
+    const scope = cmd === "dressing-follow" ? `${d.anchors} anchors` : `${d.requested} requested`;
+    console.log(`${d.brick}: ${scope} → placed ${d.placed}, skipped ${d.skipped.length}${d.dryRun ? " (dry run — no write)" : ""}${d.truncated ? " — truncated" : ""}`);
+    for (const m of d.details.slice(0, 20)) {
+      console.log(`  placed ${m.anchor !== undefined ? `for ${m.anchor} ` : ""}at [${m.at.join(",")}]`);
+    }
+    if (d.details.length > 20) console.log(`  ... and ${d.details.length - 20} more`);
+    for (const s of d.skipped.slice(0, 10)) {
+      console.log(`  skipped ${s.anchor ?? `[${s.at?.join(",")}]`}: ${s.reason}`);
+    }
+    return;
+  }
+  if (cmd === "align-brushes" || cmd === "distribute-brushes") {
+    const d = env.data as {
+      axis: string; brushes: number; moved: number; dryRun?: boolean; to?: number; mode?: string; edge?: string;
+      details: { brush: number; by: number[] }[];
+    };
+    const what = cmd === "align-brushes" ? `edge=${d.edge} to=${d.to}` : `mode=${d.mode}`;
+    console.log(`${d.axis}: ${d.brushes} brushes, moved ${d.moved} (${what})${d.dryRun ? " (dry run — no write)" : ""}`);
+    for (const m of d.details.slice(0, 20)) {
+      console.log(`  brush #${m.brush} by [${m.by.join(",")}]`);
+    }
+    if (d.details.length > 20) console.log(`  ... and ${d.details.length - 20} more`);
+    return;
+  }
   if (cmd === "brush-query") {
     const d = env.data as {
       totalBrushes: number; matchingBrushes: number; truncated: boolean;
@@ -402,6 +443,48 @@ function runMutating(
   }
   const env = commitChange(proj, before, target, summary, serializeProject);
   return { code: env.ok ? 0 : 1, envelope: env };
+}
+
+/**
+ * Dry-run path for builders (agent-instructed read-only mode): clone the
+ * project file, run the mutation against the clone with full placement
+ * rules, then discard it. No write target allowed.
+ */
+function runPreview(
+  cmd: string,
+  opts: Record<string, unknown>,
+  mutate: (proj: LoadedProject) => Record<string, unknown>
+): { code: number; envelope: Envelope<unknown> } {
+  const project = optString(opts, "project");
+  if (!project) throw new CodedError("USAGE", `missing --project <file> (${HELP[cmd] ?? cmd})`);
+  if (opts["out"] !== undefined || optFlag(opts, "in-place") === true || opts["stdout"] !== undefined) {
+    throw new CodedError("USAGE", `${cmd} --dry-run takes no write target (drop --out/--in-place/--stdout)`);
+  }
+  const live = loadProjectFile(project);
+  const file = JSON.parse(JSON.stringify(live.file)) as typeof live.file;
+  const clone: LoadedProject = { ...live, file };
+  try {
+    const summary = mutate(clone);
+    return { code: 0, envelope: { ok: true, data: { ...summary, dryRun: true }, error: null, code: null, validation: validateNow(clone.file) } };
+  } catch (e) {
+    if (e instanceof CodedError) {
+      return { code: e.code === "VALIDATION" ? 1 : 2, envelope: { ok: false, data: null, error: e.message, code: e.code, validation: validateNow(clone.file) } };
+    }
+    throw e;
+  }
+}
+
+function finishPreview(r: { code: number; envelope: Envelope<unknown> }, json: boolean, cmd: string): number {
+  if (json) {
+    console.log(JSON.stringify(r.envelope));
+    return r.code;
+  }
+  if (!r.envelope.ok) {
+    console.error(`error: ${r.envelope.error}`);
+    return r.envelope.code === "VALIDATION" ? 1 : 2;
+  }
+  printHuman(cmd, r.envelope, {});
+  return 0;
 }
 
 async function main(): Promise<number> {
@@ -1057,6 +1140,122 @@ async function main(): Promise<number> {
           return env.ok ? 0 : 1;
         }
         const { envelope } = runMutating(cmd, opts, (proj) => paintFacesOp(proj, buildArgs()));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "dressing-follow": {
+        checkOpts(opts, cmd, ["project", "brick", "anchor", "region", "offset", "texture", "yaw", "allow-overlaps", "limit", "dry-run", "out", "stdout", "in-place"]);
+        const brick = optString(opts, "brick");
+        if (!brick) throw new CodedError("USAGE", "missing --brick <id>");
+        const regionS = optString(opts, "region");
+        const offsetS = optString(opts, "offset");
+        const yawS = optString(opts, "yaw");
+        const limitS = optString(opts, "limit");
+        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+        if (regionS !== undefined) {
+          const parts = regionS.split(",").map((s) => Number(s.trim()));
+          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
+            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
+          }
+          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
+        }
+        const buildArgs = () => ({
+          brick,
+          anchor: optString(opts, "anchor"),
+          region,
+          offset: offsetS === undefined ? undefined : parseVec3(offsetS, "--offset", false),
+          texture: optString(opts, "texture"),
+          yaw: yawS === undefined ? undefined : parseNumber(yawS, "--yaw"),
+          allowOverlap: optFlag(opts, "allow-overlaps") === true,
+          limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
+        });
+        if (optFlag(opts, "dry-run") === true) {
+          const { code, envelope } = runPreview(cmd, opts, (proj) => dressingFollowOp(proj, buildArgs()));
+          return finishPreview({ code, envelope }, flags.json, cmd);
+        }
+        const { envelope } = runMutating(cmd, opts, (proj) => dressingFollowOp(proj, buildArgs()));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "align-brushes":
+      case "distribute-brushes": {
+        const isAlign = cmd === "align-brushes";
+        checkOpts(opts, cmd, ["project", "axis", "edge", "mode", "to", "region", "texture", "origin", "at", "radius", "dry-run", "out", "stdout", "in-place"]);
+        const axisS = optString(opts, "axis");
+        if (axisS !== "x" && axisS !== "y") throw new CodedError("USAGE", "--axis must be x or y");
+        const atS = optString(opts, "at");
+        const radiusS = optString(opts, "radius");
+        const regionS = optString(opts, "region");
+        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+        if (regionS !== undefined) {
+          const parts = regionS.split(",").map((s) => Number(s.trim()));
+          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
+            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
+          }
+          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
+        }
+        const sel = {
+          at: atS === undefined ? undefined : parseVec3(atS, "--at", true),
+          radius: radiusS === undefined ? undefined : parseNumber(radiusS, "--radius"),
+          region,
+          texture: optString(opts, "texture"),
+          origin: optString(opts, "origin"),
+        };
+        if (isAlign) {
+          const edgeS = optString(opts, "edge");
+          if (edgeS !== "min" && edgeS !== "max" && edgeS !== "center") throw new CodedError("USAGE", "--edge must be min, max, or center");
+          const toS = optString(opts, "to");
+          const buildArgs = () => ({ ...sel, axis: axisS as "x" | "y", edge: edgeS as "min" | "max" | "center", to: toS === undefined ? undefined : parseNumber(toS, "--to") });
+          if (optFlag(opts, "dry-run") === true) {
+            const { code, envelope } = runPreview(cmd, opts, (proj) => alignBrushesOp(proj, buildArgs()));
+            return finishPreview({ code, envelope }, flags.json, cmd);
+          }
+          const { envelope } = runMutating(cmd, opts, (proj) => alignBrushesOp(proj, buildArgs()));
+          finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+          return envelope.ok ? 0 : 1;
+        }
+        const modeS = optString(opts, "mode");
+        if (modeS !== "center" && modeS !== "edge") throw new CodedError("USAGE", "--mode must be center or edge");
+        const buildArgs = () => ({ ...sel, axis: axisS as "x" | "y", mode: modeS as "center" | "edge" });
+        if (optFlag(opts, "dry-run") === true) {
+          const { code, envelope } = runPreview(cmd, opts, (proj) => distributeBrushesOp(proj, buildArgs()));
+          return finishPreview({ code, envelope }, flags.json, cmd);
+        }
+        const { envelope } = runMutating(cmd, opts, (proj) => distributeBrushesOp(proj, buildArgs()));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "array-place": {
+        checkOpts(opts, cmd, ["project", "brick", "at", "along", "count", "rows", "row-step", "texture", "yaw", "allow-overlaps", "limit", "dry-run", "out", "stdout", "in-place"]);
+        const brick = optString(opts, "brick");
+        if (!brick) throw new CodedError("USAGE", "missing --brick <id>");
+        const atS = optString(opts, "at");
+        const alongS = optString(opts, "along");
+        const countS = optString(opts, "count");
+        if (!atS) throw new CodedError("USAGE", "missing --at x,y,z");
+        if (!alongS) throw new CodedError("USAGE", "missing --along dx,dy,dz");
+        if (countS === undefined) throw new CodedError("USAGE", "missing --count N");
+        const rowsS = optString(opts, "rows");
+        const rowStepS = optString(opts, "row-step");
+        const yawS = optString(opts, "yaw");
+        const limitS = optString(opts, "limit");
+        const buildArgs = () => ({
+          brick,
+          at: parseVec3(atS, "--at", true),
+          along: parseVec3(alongS, "--along", false),
+          count: parseNumber(countS, "--count"),
+          rows: rowsS === undefined ? undefined : parseNumber(rowsS, "--rows"),
+          rowStep: rowStepS === undefined ? undefined : parseVec3(rowStepS, "--row-step", false),
+          texture: optString(opts, "texture"),
+          yaw: yawS === undefined ? undefined : parseNumber(yawS, "--yaw"),
+          allowOverlap: optFlag(opts, "allow-overlaps") === true,
+          limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
+        });
+        if (optFlag(opts, "dry-run") === true) {
+          const { code, envelope } = runPreview(cmd, opts, (proj) => arrayPlaceOp(proj, buildArgs()));
+          return finishPreview({ code, envelope }, flags.json, cmd);
+        }
+        const { envelope } = runMutating(cmd, opts, (proj) => arrayPlaceOp(proj, buildArgs()));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;
       }
