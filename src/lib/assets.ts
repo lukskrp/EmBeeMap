@@ -45,6 +45,33 @@ import kenneyLightFloor from "../assets/textures/kenney/light_floor.png";
 import kenneyLightCeil from "../assets/textures/kenney/light_ceil.png";
 import kenneyLightDoor from "../assets/textures/kenney/light_door.png";
 import kenneyLightWindow from "../assets/textures/kenney/light_window.png";
+// Engine-safe pack copies (JPG — JKA resolves shader -> .tga/.jpg, never .png).
+// PNGs stay the editor preview/paint source; the packer ships these JPG bytes.
+import starterBarkJpg from "../assets/textures/starter/bark.jpg";
+import starterConsoleJpg from "../assets/textures/starter/console.jpg";
+import starterDirtJpg from "../assets/textures/starter/dirt.jpg";
+import starterGrassJpg from "../assets/textures/starter/grass.jpg";
+import starterLeafJpg from "../assets/textures/starter/leaf.jpg";
+import starterMetalJpg from "../assets/textures/starter/metal.jpg";
+import starterRockJpg from "../assets/textures/starter/rock.jpg";
+import starterSandJpg from "../assets/textures/starter/sand.jpg";
+import starterSandWetJpg from "../assets/textures/starter/sand_wet.jpg";
+import starterWaterJpg from "../assets/textures/starter/water.jpg";
+import kenneyGreenWallJpg from "../assets/textures/kenney/green_wall.jpg";
+import kenneyGreenFloorJpg from "../assets/textures/kenney/green_floor.jpg";
+import kenneyGreenCeilJpg from "../assets/textures/kenney/green_ceil.jpg";
+import kenneyGreenDoorJpg from "../assets/textures/kenney/green_door.jpg";
+import kenneyGreenWindowJpg from "../assets/textures/kenney/green_window.jpg";
+import kenneyOrangeWallJpg from "../assets/textures/kenney/orange_wall.jpg";
+import kenneyOrangeFloorJpg from "../assets/textures/kenney/orange_floor.jpg";
+import kenneyOrangeCeilJpg from "../assets/textures/kenney/orange_ceil.jpg";
+import kenneyOrangeDoorJpg from "../assets/textures/kenney/orange_door.jpg";
+import kenneyOrangeWindowJpg from "../assets/textures/kenney/orange_window.jpg";
+import kenneyLightWallJpg from "../assets/textures/kenney/light_wall.jpg";
+import kenneyLightFloorJpg from "../assets/textures/kenney/light_floor.jpg";
+import kenneyLightCeilJpg from "../assets/textures/kenney/light_ceil.jpg";
+import kenneyLightDoorJpg from "../assets/textures/kenney/light_door.jpg";
+import kenneyLightWindowJpg from "../assets/textures/kenney/light_window.jpg";
 
 /** Web backend storage: picked .pk3 bytes + their entry lists for on-demand extract. */
 const webPk3s = new Map<string, { data: Uint8Array; entries: Map<string, ZipEntry> }>();
@@ -93,14 +120,39 @@ const BUILTIN_FILES: Record<string, string> = {
   "textures/kenney/light_floor.png": kenneyLightFloor,
   "textures/kenney/light_ceil.png": kenneyLightCeil,
   "textures/kenney/light_door.png": kenneyLightDoor,
-  "textures/kenney/light_window.png": kenneyLightWindow
+  "textures/kenney/light_window.png": kenneyLightWindow,
+  "textures/embeemap_starter/bark.jpg": starterBarkJpg,
+  "textures/embeemap_starter/console.jpg": starterConsoleJpg,
+  "textures/embeemap_starter/dirt.jpg": starterDirtJpg,
+  "textures/embeemap_starter/grass.jpg": starterGrassJpg,
+  "textures/embeemap_starter/leaf.jpg": starterLeafJpg,
+  "textures/embeemap_starter/metal.jpg": starterMetalJpg,
+  "textures/embeemap_starter/rock.jpg": starterRockJpg,
+  "textures/embeemap_starter/sand.jpg": starterSandJpg,
+  "textures/embeemap_starter/sand_wet.jpg": starterSandWetJpg,
+  "textures/embeemap_starter/water.jpg": starterWaterJpg,
+  "textures/kenney/green_wall.jpg": kenneyGreenWallJpg,
+  "textures/kenney/green_floor.jpg": kenneyGreenFloorJpg,
+  "textures/kenney/green_ceil.jpg": kenneyGreenCeilJpg,
+  "textures/kenney/green_door.jpg": kenneyGreenDoorJpg,
+  "textures/kenney/green_window.jpg": kenneyGreenWindowJpg,
+  "textures/kenney/orange_wall.jpg": kenneyOrangeWallJpg,
+  "textures/kenney/orange_floor.jpg": kenneyOrangeFloorJpg,
+  "textures/kenney/orange_ceil.jpg": kenneyOrangeCeilJpg,
+  "textures/kenney/orange_door.jpg": kenneyOrangeDoorJpg,
+  "textures/kenney/orange_window.jpg": kenneyOrangeWindowJpg,
+  "textures/kenney/light_wall.jpg": kenneyLightWallJpg,
+  "textures/kenney/light_floor.jpg": kenneyLightFloorJpg,
+  "textures/kenney/light_ceil.jpg": kenneyLightCeilJpg,
+  "textures/kenney/light_door.jpg": kenneyLightDoorJpg,
+  "textures/kenney/light_window.jpg": kenneyLightWindowJpg
 };
 
 function registerBuiltinTextures() {
   for (const path of Object.keys(BUILTIN_FILES)) {
     const key = normalizeTexKey(path);
     const refs = assetIndex.textures[key] ?? [];
-    if (!refs.some((r) => r.rootId === BUILTIN_ROOT)) {
+    if (!refs.some((r) => r.rootId === BUILTIN_ROOT && r.path.toLowerCase() === path.toLowerCase())) {
       refs.push({ rootId: BUILTIN_ROOT, pk3: "", path });
       assetIndex.textures[key] = refs;
     }

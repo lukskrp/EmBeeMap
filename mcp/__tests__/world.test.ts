@@ -79,8 +79,9 @@ describe("world/setup ops", () => {
       expect(names).toContain("maps/fixture_minimal.siege");
       expect(names).toContain("scripts/fixture_minimal.arena");
       expect(names).toContain("ext_data/mb2/teamconfig/Alpha_Team.mbtc");
-      expect(names).toContain("textures/kenney/orange_floor.png");
-      expect(names).toContain("textures/embeemap_starter/metal.png");
+      expect(names).toContain("textures/kenney/orange_floor.jpg");
+      expect(names).toContain("textures/embeemap_starter/metal.jpg");
+      expect(names.some((n) => n.endsWith(".png"))).toBe(false);
       expect(readFileSync(out).length).toBeGreaterThan(1000);
     } finally {
       rmSync(dir, { recursive: true, force: true });

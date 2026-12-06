@@ -37,52 +37,59 @@ async fn compile_map(
 ) -> Result<String, String> {
     let q3map2 = resolve_q3map2(&app);
 
-    let args: Vec<String> = match profile.as_str() {
-        "fast" => vec!["-game".into(), "ja".into(), "-meta".into(), map_path.clone()],
-        "test" => vec![
-            "-game".into(),
-            "ja".into(),
-            "-meta".into(),
-            "-vis".into(),
-            "-fast".into(),
-            map_path.clone(),
-        ],
+    // Stage selection is explicit: this q3map2 build rejects bare "-meta -vis
+    // -light" combos ("Unknown option") and silently compiles meta-only.
+    // Run one sidecar invocation per stage, in order, aborting on failure.
+    // NOTE: -meta never writes a .prt portal file, so -vis is unavailable in
+    // every profile (it errors on the missing .prt). Small maps play fine
+    // without vis; the engine simply renders all surfaces.
+    // -fs_game points at a staging dir the editor fills with engine-safe JPGs
+    // (never MBII: stock MBAssets3 shaders abort this q3map2 build at parse).
+    let base: Vec<String> = vec![
+        "-game".into(),
+        "ja".into(),
+        "-fs_basepath".into(),
+        cwd.clone().unwrap_or_else(|| ".".into()),
+        "-fs_game".into(),
+        "EmBeeMap".into(),
+    ];
+    let stages: Vec<Vec<String>> = match profile.as_str() {
+        "fast" => vec![vec!["-bsp".into(), "-meta".into()]],
+        "test" => vec![vec!["-bsp".into(), "-meta".into()], vec!["-light".into(), "-fast".into()]],
         _ => vec![
-            "-game".into(),
-            "ja".into(),
-            "-meta".into(),
-            "-vis".into(),
-            "-light".into(),
-            "-fast".into(),
-            map_path.clone(),
+            vec!["-bsp".into(), "-meta".into()],
+            vec!["-light".into()],
         ],
     };
 
-    let mut command = Command::new(&q3map2);
-    command.args(&args);
-    // q3map2 resolves -game ja assets and writes maps/<name>.bsp relative to cwd.
-    if let Some(dir) = cwd {
-        if !dir.trim().is_empty() {
-            command.current_dir(dir);
+    let cwd_dir = cwd.unwrap_or_else(|| ".".into());
+    for stage in &stages {
+        let mut full: Vec<String> = base.clone();
+        full.extend(stage.clone());
+        full.push(map_path.clone());
+        let mut command = Command::new(&q3map2);
+        command.args(&full);
+        // q3map2 resolves -game ja assets and writes maps/<name>.bsp relative to cwd.
+        if !cwd_dir.trim().is_empty() {
+            command.current_dir(&cwd_dir);
+        }
+        let mut child = command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("failed to spawn q3map2 (looked for {q3map2:?}): {e}. Place q3map2.exe beside the app or on PATH."))?;
+
+        let stdout = child.stdout.take().ok_or("no stdout")?;
+        let mut lines = BufReader::new(stdout).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let _ = app.emit("q3map2-log", line);
+        }
+        let status = child.wait().await.map_err(|e| e.to_string())?;
+        if !status.success() {
+            return Err(format!("q3map2 {} exited with {status}", stage.join(" ")));
         }
     }
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("failed to spawn q3map2 (looked for {q3map2:?}): {e}. Place q3map2.exe beside the app or on PATH."))?;
-
-    let stdout = child.stdout.take().ok_or("no stdout")?;
-    let mut lines = BufReader::new(stdout).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        let _ = app.emit("q3map2-log", line);
-    }
-    let status = child.wait().await.map_err(|e| e.to_string())?;
-    if status.success() {
-        Ok("compile finished".into())
-    } else {
-        Err(format!("q3map2 exited with {status}"))
-    }
+    Ok("compile finished".into())
 }
 
 #[derive(Serialize)]

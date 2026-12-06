@@ -117,10 +117,15 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
 q3map2 comes from the official open-source NetRadiant-custom Windows release
 (`Garux/netradiant-custom` GitHub releases, `-game ja` supported). Copy
 `q3map2.exe`, the root DLLs, and `gamepacks/` beside `embeemap.exe`. The editor
-stages the current `.map` to `<GameData>/maps/<map>.map` and compiles with that
-directory as the working dir; the resulting `.bsp` is auto-attached to the Pack
-job. Headless packaging: `embee pack-project --project F --out F.pk3 --bsp F.bsp`
-(siege + arena + teamconfigs + bundled CC0 textures + generated skies).
+stages the current `.map` plus engine-safe JPG texture bytes to
+`<GameData>/maps/<map>.map` + `<GameData>/EmBeeMap/textures/...` and compiles
+with that directory as cwd and `-fs_game EmBeeMap`. Stages run as separate
+invocations with explicit selection: `-bsp -meta`, then `-light[-fast]`.
+Two build-specific facts: `-meta` never writes a `.prt` file, so `-vis` is
+unavailable (it errors on the missing `.prt`); and `-fs_game MBII` must never
+be used — a stock `MBAssets3` shader aborts this q3map2 build at parse time.
+Headless packaging: `embee pack-project --project F --out F.pk3 --bsp F.bsp`
+(siege + arena + teamconfigs + bundled CC0 JPGs + generated skies).
 For a local MBII server: install the pk3 into `GameData/MBII/`, then
 `mbiided.x86.exe +set fs_game MBII +set g_gametype 7 +map <map>` (UDP 29070);
 client: `connect 127.0.0.1:29070`. Quick listen server: `devmap <map>`.

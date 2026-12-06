@@ -314,7 +314,7 @@ export default function App() {
           try {
             setDrawerTab("console");
             setDrawerOpen(true);
-            setLog((l) => [...l, `$ q3map2 -game ja -meta -vis -light -fast ${mapDoc.mapName}.map`]);
+            setLog((l) => [...l, `$ q3map2 stages: -bsp -meta, then -light (meta has no .prt, so no -vis)`]);
             const gd = useProject.getState().gameDir;
             const r = await compileCurrentMap(serializeMap(mapDoc), mapDoc.mapName, "full", (line) => setLog((l) => [...l, line]), gd);
             setStatus(r);

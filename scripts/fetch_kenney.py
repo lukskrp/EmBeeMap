@@ -16,6 +16,13 @@ by map role:
 
 Pixels are vendored unmodified; only filenames change. If Kenney's site blocks
 bots, the same zip is mirrored on OpenGameArt (see CREDITS.md).
+
+Engine-safe pack copies: JKA resolves shader -> .tga/.jpg, never .png, so after
+vendoring run `python -c` below (Pillow) to emit .jpg siblings packed by the app:
+
+    python -c "from PIL import Image; from pathlib import Path
+    [Image.open(p).convert('RGB').save(p.with_suffix('.jpg'),'JPEG',quality=90)
+     for p in Path('src/assets/textures/kenney').glob('*.png')]"
 """
 import sys
 import zipfile

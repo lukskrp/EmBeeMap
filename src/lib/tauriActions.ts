@@ -39,6 +39,12 @@ export async function saveProject(mapDoc: MapDoc, siege: SiegeDef): Promise<stri
  * (instead of trusting a file the user saved to an arbitrary dialog folder).
  * With a linked GameData dir, that is `<gameDir>/maps/<name>.map` and the
  * compiled BSP lands next to it as a loose file — immediately devmap-able.
+ *
+ * Textures are staged alongside into `<gameDir>/EmBeeMap/textures/...` as
+ * engine-safe JPGs (JKA resolves shader -> .tga/.jpg, never .png). The
+ * sidecar compiles with `-fs_game EmBeeMap` so q3map2 sees them; MBII itself
+ * is never used as the compile game dir (stock MBAssets3 shaders abort this
+ * q3map2 build at parse time).
  */
 export async function compileCurrentMap(
   mapText: string,
@@ -48,17 +54,27 @@ export async function compileCurrentMap(
   gameDir?: string | null,
 ): Promise<string> {
   if (!isTauri()) return "Compile needs the Tauri shell (q3map2 sidecar). Use Save instead in web preview.";
-  const root = gameDir?.trim() || ".";
-  const mapPath = `${root.replace(/[\\/]+$/, "")}/maps/${mapName}.map`;
-  const { mkdir, writeTextFile } = await import("@tauri-apps/plugin-fs");
-  await mkdir(`${root.replace(/[\\/]+$/, "")}/maps`, { recursive: true });
+  const root = (gameDir?.trim() || ".").replace(/[\\/]+$/, "");
+  const mapPath = `${root}/maps/${mapName}.map`;
+  const { mkdir, writeTextFile, writeFile } = await import("@tauri-apps/plugin-fs");
+  await mkdir(`${root}/maps`, { recursive: true });
   await writeTextFile(mapPath, mapText);
+  // Stage engine-safe texture bytes for the compile VFS (same JPGs the packer ships).
+  const { resolvePresetFiles, BUILTIN_PACK_TEXTURES } = await import("./assets");
+  const { files, missing } = await resolvePresetFiles([...BUILTIN_PACK_TEXTURES]);
+  for (const m of missing) onLog(`staging: ${m} unresolved (compile may warn)`);
+  for (const f of files) {
+    const dest = `${root}/EmBeeMap/${f.path}`;
+    await mkdir(dest.slice(0, dest.lastIndexOf("/")), { recursive: true });
+    await writeFile(dest, f.data);
+  }
+  onLog(`staged ${files.length} textures to EmBeeMap/`);
   const { invoke } = await import("@tauri-apps/api/core");
   const { listen } = await import("@tauri-apps/api/event");
   const un = await listen<string>("q3map2-log", (e) => onLog(e.payload));
   try {
     await invoke<string>("compile_map", { map_path: mapPath, profile, cwd: root });
-    return `${root.replace(/[\\/]+$/, "")}/maps/${mapName}.bsp`;
+    return `${root}/maps/${mapName}.bsp`;
   } finally {
     un();
   }

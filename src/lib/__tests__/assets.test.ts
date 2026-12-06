@@ -32,7 +32,8 @@ describe("assets index", () => {
   });
 
   it("always indexes the CC0 starter pack — no scan needed to paint", () => {
-    expect(findTextureRefs("textures/embeemap_starter/grass")).toHaveLength(1);
+    // PNG (editor preview) + JPG (engine/pack bytes) share each normalized key.
+    expect(findTextureRefs("textures/embeemap_starter/grass")).toHaveLength(2);
     expect(findTextureRefs("textures/embeemap_starter/grass")[0].rootId).toBe("builtin:starter");
     expect(searchTextures("starter").length).toBeGreaterThanOrEqual(10);
     // every Kashyyyk preset texture resolves, so E16 stays quiet out of the box
@@ -49,22 +50,29 @@ describe("assets index", () => {
       for (const role of roles) {
         const key = `textures/kenney/${color}_${role}`;
         const refs = findTextureRefs(key);
-        expect(refs, key).toHaveLength(1);
+        expect(refs, key).toHaveLength(2); // .png preview + .jpg pack bytes
         expect(refs[0].rootId).toBe("builtin:starter");
       }
     }
     expect(searchTextures("textures/kenney").length).toBe(15);
   });
 
-  it("auto-packs every bundled CC0 texture, including Kenney + starter metal", () => {
+  it("auto-packs engine-safe JPGs for every bundled texture, PNGs stay preview-only", async () => {
     for (const t of [
-      "textures/kenney/orange_floor.png",
-      "textures/kenney/orange_wall.png",
-      "textures/kenney/green_wall.png",
-      "textures/embeemap_starter/metal.png",
+      "textures/kenney/orange_floor.jpg",
+      "textures/kenney/orange_wall.jpg",
+      "textures/kenney/green_wall.jpg",
+      "textures/embeemap_starter/metal.jpg",
     ]) {
       expect(BUILTIN_PACK_TEXTURES, t).toContain(t);
       expect(findTextureRefs(t), t).not.toHaveLength(0);
+    }
+    // preferEntry ships JPG bytes (what the engine + q3map2 resolve), never PNG.
+    for (const t of ["textures/kenney/orange_floor", "textures/embeemap_starter/rock"]) {
+      const refs = findTextureRefs(t);
+      expect(refs.length).toBeGreaterThanOrEqual(2);
+      const { preferEntry } = await import("../assets");
+      expect(preferEntry(refs).path.endsWith(".jpg")).toBe(true);
     }
   });
 
@@ -80,6 +88,6 @@ describe("assets index", () => {
     const id = assetIndex.roots[assetIndex.roots.length - 1].id;
     expect(id.startsWith("web:")).toBe(true);
     removeAssetRoot(id);
-    expect(findTextureRefs("textures/embeemap_starter/rock")).toHaveLength(1);
+    expect(findTextureRefs("textures/embeemap_starter/rock")).toHaveLength(2);
   });
 });

@@ -2,7 +2,9 @@
 # EmBeeMap starter texture pack (friction-batch item 6).
 # CC0 procedural placeholders so painting works with zero asset scans.
 # Repro: Pillow 12.0.0 — `python3 scripts/gen_starter_textures.py`
-# Output: src/assets/textures/starter/*.png (256x256, committed, packed like presets).
+# Output: src/assets/textures/starter/*.png (256x256, committed, editor previews)
+# plus *.jpg siblings (engine-safe pack format — JKA resolves shader -> .tga/.jpg,
+# never .png, so the packer ships the .jpg bytes under .jpg names).
 import os
 import random
 
@@ -129,4 +131,8 @@ if __name__ == "__main__":
         img.save(path, optimize=True)
         total += os.path.getsize(path)
         print("wrote", path)
+        jpg = os.path.join(OUT, name + ".jpg")
+        img.convert("RGB").save(jpg, "JPEG", quality=90)
+        total += os.path.getsize(jpg)
+        print("wrote", jpg)
     print("total bytes:", total)
