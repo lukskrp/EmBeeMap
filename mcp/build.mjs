@@ -11,13 +11,14 @@ const root = join(dirname(fileURLToPath(import.meta.url)));
 mkdirSync(join(root, "dist"), { recursive: true });
 
 buildSync({
-  entryPoints: [join(root, "src", "cli.ts")],
+  entryPoints: [join(root, "src", "cli.ts"), join(root, "src", "server.ts")],
   bundle: true,
   platform: "node",
   format: "esm",
   target: "node20",
-  outfile: join(root, "dist", "cli.js"),
+  outdir: join(root, "dist"),
+  entryNames: "[name]",
   banner: { js: "#!/usr/bin/env node" },
   logLevel: "warning",
 });
-console.log("mcp/dist/cli.js built");
+console.log("mcp/dist/cli.js + mcp/dist/server.js built");

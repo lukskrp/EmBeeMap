@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 import { brushBBox, type V3 } from "../../../src/lib/gizmo";
 import { brushContactBox, type ContactBox } from "../../../src/lib/contact";
 import { normalizeHex, DEFAULT_WORLD_TINT } from "../../../src/lib/viewTint";
-import { type ProjectFile } from "../../../src/lib/projectFile";
+import { serializeProject, type ProjectFile } from "../../../src/lib/projectFile";
 import { validateProject } from "../../../src/lib/validation";
 import type { Brush, EntityInstance } from "../../../src/types/entities";
 import { CodedError, type Envelope, type IssueRef, type ValidationReport } from "../envelope";
@@ -18,6 +18,26 @@ export interface WriteTarget {
   out?: string;
   inPlace?: boolean;
   stdout?: boolean | string;
+}
+
+/** Apply a mutation with the validate-delta gate, shared by CLI + MCP server. */
+export function applyWrite(
+  proj: LoadedProject,
+  target: OutTarget,
+  mutate: (loaded: LoadedProject) => Record<string, unknown>
+): Envelope<Record<string, unknown>> {
+  normalizeEditorArrays(proj.file);
+  const before = validateNow(proj.file).errors;
+  let summary: Record<string, unknown>;
+  try {
+    summary = mutate(proj);
+  } catch (e) {
+    if (e instanceof CodedError) {
+      return { ok: false, data: null, error: e.message, code: e.code, validation: validateNow(proj.file) };
+    }
+    throw e;
+  }
+  return commitChange(proj, before, target, summary, serializeProject);
 }
 
 export function resolveWriteTarget(o: WriteTarget, command: string): OutTarget {

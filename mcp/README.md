@@ -60,7 +60,22 @@ node mcp/dist/cli.js place-brick --project mymap.embeemap.json --brick floor --a
 node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --plane xy --rect 576,576,768,768 --mode out --out draft.embeemap.json
 ```
 
+## MCP tools (16)
+
+Read: `project_validate`, `project_inspect`, `project_read`, `map_export`,
+`siege_export`, `palette_list`, `registry_list`.
+Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
+`kit_place`, `entity_place`, `brush_cut`, `field_set`, `brush_move`,
+`brush_delete`, `entity_delete`.
+
+Every tool result is `{ content: [{ type: "text", text: "<envelope JSON>" }], isError }`
+where `isError` mirrors `envelope.ok`. Stdout carries protocol messages only.
+
 ## Wire into an agent
+
+The MCP server is the recommended entry point (the CLI remains available for
+scripts). Rebuild first (`node mcp/build.mjs`) — both `dist/cli.js` and
+`dist/server.js` are emitted.
 
 **OpenCode** (`~/.config/opencode/opencode.json` or project config):
 
@@ -69,18 +84,24 @@ node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --p
   "mcp": {
     "embeemap": {
       "type": "local",
-      "command": ["node", "/abs/path/to/EmBeeMap/mcp/dist/cli.js"],
+      "command": ["node", "/abs/path/to/EmBeeMap/mcp/dist/server.js"],
       "enabled": true
     }
   }
 }
 ```
 
-**Claude Code** (`.claude.json` project scope or `claude mcp add`):
+**Claude Code** (project scope or `claude mcp add`):
 
 ```sh
-claude mcp add --transport stdio embeemap -- node /abs/path/to/EmBeeMap/mcp/dist/cli.js
+claude mcp add --transport stdio embeemap -- node /abs/path/to/EmBeeMap/mcp/dist/server.js
 ```
+
+**Antigravity / other stdio clients:** launch
+`node /abs/path/to/EmBeeMap/mcp/dist/server.js` with no arguments; the server
+speaks JSON-RPC 2.0 over newline-delimited stdin/stdout. Ask the agent to use
+`project_validate` first, and always pass an `out` path (or `inPlace: true`)
+to write tools.
 
 > Phase 3 will replace/augment this with a true MCP `tools/list` + `tools/call`
 > server over the same op functions. The CLI envelope is already the tool

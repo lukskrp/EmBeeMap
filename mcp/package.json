@@ -9,7 +9,8 @@
     "node": ">=20"
   },
   "bin": {
-    "embee": "./dist/cli.js"
+    "embee": "./dist/cli.js",
+    "embee-mcp": "./dist/server.js"
   },
   "scripts": {
     "build": "node build.mjs",
