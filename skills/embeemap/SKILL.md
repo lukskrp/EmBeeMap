@@ -1,0 +1,175 @@
+---
+name: embeemap
+description: Build and validate maps for the EmBeeMap editor (Movie Battles II / JKA Siege). Use when creating or editing .embeemap.json projects, placing bricks/entities/kits/glass, cutting brush holes, wiring objectives and spawns, or diagnosing validation errors (E1-E16, W107).
+---
+
+# EmBeeMap mapping skill
+
+EmBeeMap is a Tauri + React + Three.js map editor for Movie Battles II
+(Jedi Academy Siege), Windows-only. Maps are authored as **new** projects —
+no `.bsp`/`.ent` import. The source of truth is the `.embeemap.json`
+project file; `.map` / `.siege` / `.pk3` / `.bsp` are derived artifacts.
+
+## Project file (`.embeemap.json`, v1)
+
+Top-level keys: `app` (`"EmBeeMap"`), `version` (`1`), `savedAt`,
+`mapDoc`, `siege`, `teamConfigs`, `icarusScripts`, optional `presets`,
+optional `editor` (layers, groups, `brushTint`, `brushSrc` — editor-only,
+never exported).
+
+`mapDoc`: `mapName`, `worldspawn` (`classname`, `message`, `sky`), `entities[]`,
+`worldBrushes[]`. A **brush** = `planes[]`; each plane has `p1/p2/p3`
+(corner points), `texture`, `xOff/yOff/rotation/xScale/yScale` (default 1/0/1
+except scale 1). An **entity** = `id` (unique string), `classname`, `origin`
+`[x,y,z]`, `fields` (string map; always includes `classname` + `origin` as
+`"x y z"`), optional `brushes[]` (brush entities: triggers, glass, consoles).
+`siamese twins`: generic sides only — **Team 1 / Team 2** (`"1"`/`"2"`).
+Never write Rebels/Empire/faction names into fields the editor owns.
+
+Key conventions the validator enforces:
+
+- `side` fields are exactly `"1"` or `"2"` — never `0`, unset, or a name.
+- `info_siege_objective` / `info_siege_decomplete`: the `(side, objective)`
+  pair MUST exist as `Objectives[index]` in that side's `.siege` block.
+- Every `target` must match a `targetname` somewhere in the map, except
+  `siegeend` (which resolves to a `target_siege_end` entity if present).
+- `usetime` is **milliseconds** (`5000` = 5 s). A `trigger_once` with
+  `usetime` but no `USE_BUTTON` spawnflag fires on touch, not hold-to-hack.
+- `origin` fields are `"x y z"` strings; entity `origin` arrays are numbers.
+
+NPCs are **spawn markers, not simulated actors**: `sim_side` (or `side`) +
+`sim_behavior` (`guard`/`patrol`/`wander`) metadata stamped at drop time.
+
+## Coordinate system & placement rules
+
+- Units are Quake inches, Z-up. Everything snaps to an 8-unit grid.
+- **Overlap rule (default):** new solids may not interpenetrate existing
+  world solids; touching faces always pass; trigger volumes never count.
+  Blocked drops toast and are rejected. Moves/resizes are exempt.
+- **Contact snap:** near-touching drops (within 8u) magnetize flush, including
+  small push-outs. Deeper overlaps stay blocked.
+- **Face snap (on by default, `F`):** drops starting on a face seat flush
+  against it (side faces dock, floor seats the base, ceiling hangs the top).
+- **Allow overlaps (`O`):** legacy free placement; skips snap and blocking.
+- **Drag paint (on by default):** hold LMB in Place/Copy to keep stamping
+  every footprint of travel; uncheck for click-only point mode.
+- **Rotate drops:** hold `R` + wheel = 30° stops (rebindable).
+- **Cut yaw rule:** rotated brushes translate rigidly, never stretch.
+
+## Toolbox reference
+
+**LEGO bricks** (solid world brushes, brick provenance kept editor-side):
+floor slab `512x512x16`, wall `512x16x256` (R+wheel rotates), cube/pillar
+`128x128x128`, stair step `128x128x64`, doorway (3 brushes, 128x192 opening),
+crate `64x64x64`, supply box `128x64x64` (rotates), tapered stack
+`64x64x96` (3 brushes).
+
+**Objective kits** (pre-linked entity groups, one multi-select drop):
+`hack-terminal` (USE-button 5 s trigger + console brush + objective),
+`capture-point` (capture volume + counter, 3 caps + objective, 256x256x160
+footprint), `payload-checkpoint` (touch trigger + extend-time +30 s +
+checkpoint + objective).
+
+**Glass & breakables** (brush entities, red dot = breakable, blue = static):
+window pane `128x8x128` (`func_static`), window wall `512x16x256`
+(`func_static`), window breakable `128x8x128` (`func_glass`, health 10,
+maxshards), crate breakable `64x64x64` (`func_breakable`, health 10, fires
+target on break), supply breakable `128x64x64` (`func_breakable`, health 10).
+Glass texture defaults to `textures/common/glass`; any `*glass*`/`*window*`
+face previews translucent. Editor collides them as solids; breaking happens
+in-game. Same faceSnap/allowOverlap/dragPaint/R+wheel rules as bricks.
+
+**Move tool (`V`):** gizmo-drag the selection (grid-snapped); orange corner
+handles resize rooms (boundary brushes translate rigidly, spanning slabs
+stretch, yawed brushes never stretch). **Copy (`C`):** picks up the selection,
+every click stamps clones with fresh ids/targets; same snap/block rules.
+
+## Box tool: Build vs Cut (`2`, `X` toggles mode, `T` flips In/Out)
+
+- **Build** (default): drag on the grid or a wall face to extrude a block
+  (`boxH` tall). Esc cancels, release commits.
+- **Cut**: drag must **start on a solid brush face** — that hit picks the
+  single target brush + face plane (xy/xz/yz). The rect snaps to 8u; red
+  under 8x8. **In** keeps only the rect (1 cropped brush, full thickness);
+  **Out** drops the middle and keeps up to 4 side strips. Edge-touch yields
+  fewer pieces; full-cover Out is blocked with a toast; slivers drop.
+  Textures follow outward normals (`common/caulk` never leaks unless the
+  source was caulk). Yawed brushes are blocked — axis-aligned only in v1.
+
+## Validation codes (errors block export; warns/confirms don't)
+
+| Code | Severity | Meaning → fix |
+|------|----------|---------------|
+| E1 | error | No `info_player_intermission` → drop one (any variant) with an overview. |
+| E2 | error/warn | 0 spawns = error; <16 per side = warn (16 min, 32 recommended). |
+| E3 | error | `(side, objective)` has no matching `Objectives[index]` in that side's `.siege` block → set the entity's `objective` to an existing index, or add the Objective entry. |
+| E5 | error | `target` matches no `targetname` (except `siegeend` → `target_siege_end`). |
+| E6 | error | Objective/decomplete `side` must be `"1"` or `"2"` — never unset. |
+| E11 | warn | `usetime` < 1000 ms — value is milliseconds; `5000` = 5 s. |
+| E12 | confirm | `trigger_once` + `usetime` without `USE_BUTTON` fires on touch. |
+| E13 | warn | Texture not in the asset index → scan GameData in Pack/Textures, attach via Pack Extras, or re-texture. `system/*` shaders resolve via base-game scan. |
+| E16 | warn | Preset texture not indexed → scan owning assets or re-point. Base-game paths need a license check before redistributing. |
+| W107 | warn | Trigger-volume brush has non-`system/trigger` faces → re-texture those faces. |
+
+## Compile pipeline (first test draft)
+
+1. Fix errors until validation is clean (warnings OK for a draft; keep E2
+   spawns ≥16/side if playtesting).
+2. **Save .map + .siege**, then **Compile (q3map2)** (meta/vis/light) → `.bsp`
+   (single-flight; the button disables while compiling).
+3. **Pack tab** → `.pk3` (map + siege + arena + ext_data teamconfigs + auto
+   preset textures + attached extras). Custom textures go in Pack Extras
+   (`mymap/*`); base-game paths are reference-only.
+4. Install to GameData from the Pack tab, or copy the `.pk3` over manually;
+   launch with the devmap command the panel copies for you.
+5. In-game check: spawn flow, objective progress/uncapture, breakables.
+
+## Recipes
+
+**Starter room:** New map dialog → `room` preset (2048² hollow box + light +
+intermission), or `duel` (1024² room + Team 1/2 spawns, press ▶ to play).
+
+**Doorway + window:** `2` → `X` (Cut) → In mode → drag on a wall face to
+notch the hole → Esc → Place a `window-wall` or `window-breakable` with
+Face snap on so it seats flush. Full-cover Out is blocked by design — size
+the rect inside the face.
+
+**Capture point (Team 1 caps, Team 2 defends + uncaps):** drop the
+`capture-point` kit on the point → set the stamped objective's `side: "1"`
+and `objective` to an index that exists in Team 1's `.siege` block (add the
+Objective entry there first if needed) → mirror a defend entry for Team 2 if
+the design needs one → place 16–32 `info_player_siegeteam1/2` spawns →
+drop `info_player_intermission` → validate to zero errors.
+
+**Selectable, deletable solids:** Select tool (`1`) → click a placed brick →
+status names it (`Floor slab · solid #N`) → `Del` removes it; `Ctrl+Z`
+restores. If clicks select nothing, check: still armed in Place/Copy
+(Esc disarms), world layer locked, or camera needs Reset view.
+
+## Hotkeys (rebindable in-app via Hotkey Shortcuts; Esc is fixed)
+
+`1` select · `2` box · `3` face paint · `V` move · `C` copy · `Del/Backspace`
+delete · `Ctrl+G` group · `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo · `O` allow
+overlaps · `F` face snap · `X` Build/Cut · `T` In/Out · `R`+wheel rotate 30° ·
+`P` pause sim · arrows pan (Shift ×3) · right-drag orbit · middle-drag pan.
+
+## Agent guardrails (read before mutating any project)
+
+- Sides are `"1"`/`"2"` strings everywhere. Never invent faction names.
+- Validate after every mutation; never hand a map to compile with errors.
+- Copies first: write new files, never overwrite the user's project in place
+  unless explicitly asked (`--in-place` style opt-in).
+- Never pass brush indices between operations — they shift on edit. Resolve
+  targets per call (entity id, `targetname`, or position query).
+- Never hand-edit `.map`/`.siege` text: change the project, re-export.
+- Never vendor base-JKA assets; CC0/generated or user-scanned only.
+
+## Automation (CLI/MCP — Phase 1+, extends this doc)
+
+Planned machine surface, same rules as above: `validate`, `inspect`,
+`export-map`, `export-siege`, `palette`, `registry` (read-only first);
+then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
+`delete` — all auto-validating, refusing on errors, envelope
+`{ok, data|error, validation:{errors[], warnings[]}}`, exit codes
+0 ok / 1 validation errors / 2 usage-IO errors. Until it lands, everything
+in this skill applies to hand-built or script-built `.embeemap.json` alike.
