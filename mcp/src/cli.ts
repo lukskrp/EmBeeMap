@@ -128,7 +128,7 @@ usage: embee [--json] <command> [options]
   pack-project --project F --out F.pk3 [--bsp F.bsp] [--long-name T] [--arena-type MB] [--fraglimit N] [--include-map-source]
   skybox-place --project F --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)
   brush-box --project F --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)
-  paint-faces --project F --to TEX [--from TEX] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] (--out F | --in-place | --stdout)
+  paint-faces --project F --to TEX [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] [--region x0,y0,z0,x1,y1,z1] [--dry-run] (--out F | --in-place | --stdout)
   faces-query --project F [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--region x0,y0,z0,x1,y1,z1] [--group-by brush] [--limit N]
   brush-query --project F [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture TEX] [--origin BRICK] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]
   entity-query --project F [--classname C] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1] [--search Q] [--xref NAME] [--limit N]
@@ -164,7 +164,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "pack-project": "usage: embee [--json] pack-project --project <file> --out <file.pk3> [--bsp <file.bsp>] [--long-name T] [--arena-type MB] [--fraglimit N] [--include-map-source]",
   "skybox-place": "usage: embee [--json] skybox-place --project <file> --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)",
   "brush-box": "usage: embee [--json] brush-box --project <file> --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)",
-  "paint-faces": "usage: embee [--json] paint-faces --project <file> --to <shader> [--from <shader>] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] (--out F | --in-place | --stdout)",
+  "paint-faces": "usage: embee [--json] paint-faces --project <file> --to <shader> [--from <shader>] [--unpainted] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] [--region x0,y0,z0,x1,y1,z1] [--dry-run] (--out F | --in-place | --stdout)",
   "faces-query": "usage: embee [--json] faces-query --project <file> [--from <shader>] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--region x0,y0,z0,x1,y1,z1] [--group-by brush] [--limit N]",
   "brush-query": "usage: embee [--json] brush-query --project <file> [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture <shader>] [--origin <brick>] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]",
   "entity-query": "usage: embee [--json] entity-query --project <file> [--classname <substr>] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1] [--search Q] [--xref NAME] [--limit N]",
@@ -894,7 +894,7 @@ async function main(): Promise<number> {
         return envelope.ok ? 0 : 1;
       }
       case "paint-faces": {
-        checkOpts(opts, cmd, ["project", "to", "from", "at", "index", "radius", "face", "normal", "out", "stdout", "in-place"]);
+        checkOpts(opts, cmd, ["project", "to", "from", "unpainted", "at", "index", "radius", "face", "normal", "region", "dry-run", "out", "stdout", "in-place"]);
         const to = optString(opts, "to");
         if (!to) throw new CodedError("USAGE", "missing --to <shader>");
         const indexS = optString(opts, "index");
@@ -902,17 +902,56 @@ async function main(): Promise<number> {
         const radiusS = optString(opts, "radius");
         const atS = optString(opts, "at");
         const normalS = optString(opts, "normal");
+        const regionS = optString(opts, "region");
+        const dry = optFlag(opts, "dry-run") === true;
         if (atS !== undefined && indexS !== undefined) throw new CodedError("USAGE", "use one of --at or --index, not both");
         if (faceS !== undefined && normalS !== undefined) throw new CodedError("USAGE", "use one of --face or --normal, not both");
-        const { envelope } = runMutating(cmd, opts, (proj) => paintFacesOp(proj, {
+        if (dry && (opts["out"] !== undefined || optFlag(opts, "in-place") === true || opts["stdout"] !== undefined)) {
+          throw new CodedError("USAGE", "paint-faces --dry-run takes no write target (drop --out/--in-place/--stdout)");
+        }
+        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+        if (regionS !== undefined) {
+          const parts = regionS.split(",").map((s) => Number(s.trim()));
+          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
+            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
+          }
+          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
+        }
+        const buildArgs = () => ({
           to,
           from: optString(opts, "from"),
+          unpainted: optFlag(opts, "unpainted") === true,
           at: atS === undefined ? undefined : parseVec3(atS, "--at", true),
           index: indexS === undefined ? undefined : parseNumber(indexS, "--index"),
           radius: radiusS === undefined ? undefined : parseNumber(radiusS, "--radius"),
           face: faceS === undefined ? undefined : parseNumber(faceS, "--face"),
           normal: normalS === undefined ? undefined : parseVec3(normalS, "--normal", false),
-        }));
+          region,
+        });
+        if (dry) {
+          const project = optString(opts, "project");
+          if (!project) throw new CodedError("USAGE", `missing --project <file> (${HELP[cmd]})`);
+          const proj = loadProjectFile(project);
+          let env: Envelope<unknown>;
+          try {
+            const summary = paintFacesOp(proj, buildArgs());
+            env = { ok: true, data: { ...summary, dryRun: true }, error: null, code: null, validation: validateNow(proj.file) };
+          } catch (e) {
+            if (e instanceof CodedError) {
+              env = { ok: false, data: null, error: e.message, code: e.code, validation: validateNow(loadProjectFile(project).file) };
+            } else throw e;
+          }
+          if (flags.json) {
+            console.log(JSON.stringify(env));
+          } else if (env.ok) {
+            const d = env.data as { brushes: number; faces: number };
+            console.log(`would paint ${d.faces} faces on ${d.brushes} brushes (dry run — no write)`);
+          } else {
+            console.error(`error: ${env.error}`);
+          }
+          return env.ok ? 0 : 1;
+        }
+        const { envelope } = runMutating(cmd, opts, (proj) => paintFacesOp(proj, buildArgs()));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;
       }

@@ -107,6 +107,10 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
 - Bulk: omit the selector, pass `--from <shader> --to <shader>` to repaint
   every matching face (e.g. placeholder tops → beach sand). Bulk without
   `--from` is refused; `system/` faces need an explicit `--from`.
+  `--unpainted` is the other bulk filter (factory finish only; composes with
+  `--from`); `--normal` / `--region` (face-bbox overlap) narrow either mode.
+  `--dry-run` previews counts without writing (mutually exclusive with
+  `--out`/`--in-place`/`--stdout`).
 
 ## Face query (agent: `faces-query` / `faces_query` — read-only, no write target)
 

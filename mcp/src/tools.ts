@@ -147,16 +147,19 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "paint_faces",
-    description: "Repaint brush-face textures: single brush (--at point or --index, optionally one --face plane or one --normal direction) or bulk (no selector + --from matches every face with that shader). World brushes only; triggers/system faces need an explicit --from.",
+    description: "Repaint brush-face textures: single brush (--at point or --index, optionally one --face plane or one --normal direction) or declarative bulk (no selector + --from and/or --unpainted, narrowed by --normal/--region). World brushes only; triggers/system faces need an explicit --from. Bulk without --from and --unpainted is refused. dryRun previews counts without writing.",
     inputSchema: { type: "object", properties: {
       project: PROJECT, ...WRITE,
       to: s("new shader key (e.g. textures/embeemap_starter/sand)"),
-      from: s("only repaint faces with this shader (required for bulk)"),
+      from: s("only repaint faces with this shader (one bulk filter)"),
+      unpainted: b("only repaint factory-placeholder faces (other bulk filter; composes with from)"),
       at: vec("point identifying one brush [x,y,z]"),
       index: { type: "integer", description: "world brush index" },
       radius: { type: "number", description: "search radius when `at` is outside (default 64)" },
       face: { type: "integer", description: "single plane index within the brush" },
       normal: vec("outward face direction, e.g. [0,0,1] for tops"),
+      region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "face-bbox overlap filter [x0,y0,z0,x1,y1,z1]" },
+      dryRun: b("preview counts only; mutually exclusive with out/inPlace"),
     }, required: ["project", "to"] },
   },
   {
@@ -519,22 +522,54 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
         strict: args["strict"] === true,
       });
     });
-    case "paint_faces": return writeOp(args, name, (proj) => {
+    case "paint_faces": {
       const to = str(args["to"]);
       if (!to) throw new CodedError("USAGE", "to is required");
       const indexRaw = args["index"];
       const radiusRaw = args["radius"];
       const faceRaw = args["face"];
-      return paintFacesOp(proj, {
-        to,
+      const regionRaw = args["region"];
+      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+      if (regionRaw !== undefined) {
+        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
+        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
+        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
+          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
+        }
+        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
+      }
+      const buildArgs = () => ({
+        to: to as string,
         from: str(args["from"]),
+        unpainted: args["unpainted"] === true,
         at: args["at"] === undefined ? undefined : parseVec3(vecArg(args["at"], "at"), "at", true),
         index: typeof indexRaw === "number" ? indexRaw : undefined,
         radius: typeof radiusRaw === "number" ? radiusRaw : undefined,
         face: typeof faceRaw === "number" ? faceRaw : undefined,
         normal: args["normal"] === undefined ? undefined : parseVec3(vecArg(args["normal"], "normal"), "normal", false),
+        region,
       });
-    });
+      if (args["dryRun"] === true) {
+        if (args["out"] !== undefined || args["inPlace"] === true) {
+          throw new CodedError("USAGE", "paint_faces: dryRun takes no write target (drop out/inPlace)");
+        }
+        const proj = load(args);
+        try {
+          const summary = paintFacesOp(proj, buildArgs());
+          return {
+            ok: true,
+            data: { ...summary, dryRun: true },
+            error: null, code: null, validation: validateNow(proj.file),
+          } as Envelope<unknown>;
+        } catch (e) {
+          if (e instanceof CodedError) {
+            return { ok: false, data: null, error: e.message, code: e.code, validation: validateNow(load(args).file) };
+          }
+          throw e;
+        }
+      }
+      return writeOp(args, name, (proj) => paintFacesOp(proj, buildArgs()));
+    }
     case "project_validate": return validateOp(load(args));
     case "support_scan": {
       const proj = load(args);
