@@ -11,6 +11,7 @@ import { siegeObjectiveAddOp } from "./ops/siege";
 import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp, worldspawnSetOp } from "./ops/world";
 import { skyboxPlaceOp } from "./ops/skybox";
 import { brushBoxOp } from "./ops/box";
+import { overlapResolveOp } from "./ops/resolve";
 import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
 import { CodedError, type Envelope } from "./envelope";
@@ -88,6 +89,15 @@ export const TOOLS: ToolDef[] = [
       value: s("new string value (mutually exclusive with remove)"),
       remove: b("delete the key instead"),
     }, required: ["project", "key"] },
+  },
+  {
+    name: "overlap_resolve",
+    description: "Auto-fix W108 coplanar shimmer: trims the younger brush of each same-facing coplanar-overlapping pair to a touching fit (smallest overlap axis first, 8u minimum). Runs rounds with re-scan; reports leftovers (nested/non-axis-aligned) for manual fix.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      maxRounds: { type: "integer", minimum: 1, maximum: 50, description: "re-scan rounds (default 10)" },
+      strict: b("fail instead of writing when leftovers remain"),
+    }, required: ["project"] },
   },
   {
     name: "project_validate",
@@ -420,6 +430,13 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       const key = str(args["key"]);
       if (!key) throw new CodedError("USAGE", "key is required");
       return worldspawnSetOp(proj, { key, value: str(args["value"]), remove: args["remove"] === true });
+    });
+    case "overlap_resolve": return writeOp(args, name, (proj) => {
+      const mr = args["maxRounds"];
+      return overlapResolveOp(proj, {
+        maxRounds: mr === undefined ? undefined : typeof mr === "number" ? mr : (() => { throw new CodedError("USAGE", "maxRounds must be a number"); })(),
+        strict: args["strict"] === true,
+      });
     });
     case "project_validate": return validateOp(load(args));
     case "project_inspect": return inspectOp(load(args));

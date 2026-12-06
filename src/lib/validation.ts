@@ -5,6 +5,7 @@ import type { IcarusScript } from "../types/icarus";
 import type { Preset } from "../types/presets";
 import { validateScriptRefs } from "./icarus";
 import { assetIndex, normalizeTexKey } from "./assetIndex";
+import { findCoplanarPairs } from "./overlap";
 import { skyShaderName } from "../types/sky";
 import type { GeneratedSky } from "../types/sky";
 import { isKnownSky } from "./sky";
@@ -133,6 +134,13 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
   } else if (!isKnownSky(sky, generatedSkies, assetIndex.shaders)) {
     const known = generatedSkies.length ? `generated skies: ${generatedSkies.map((s) => skyShaderName(s)).join(", ")}` : "scanned/base skies";
     issues.push({ code: "E17", severity: "warn", message: `worldspawn.sky "${sky}" is not in ${known} — pick another sky or generate one (CLI sky_generate).` });
+  }
+  // W108 z-fighting: same-facing coplanar faces with real area overlap shimmer
+  // in-game (motion-sickness trigger). Stacked slabs stay quiet (opposite
+  // normals); triggers/caulk/system faces never render. Move or delete one
+  // of the pair — the overlap rule already blocks new interpenetrations.
+  for (const pair of findCoplanarPairs(doc.worldBrushes)) {
+    issues.push({ code: "W108", severity: "warn", message: `World brushes #${pair.a} + #${pair.b}: coplanar same-facing faces overlap ~${pair.area}u² near [${pair.at.join(", ")}] — z-fighting shimmer in-game. Move or delete one.` });
   }
   return issues;
 }

@@ -4,9 +4,15 @@
 // Rotation is handled exactly: only yaw exists in the editor, so the test is a
 // 2D SAT check on the XY convex hulls plus a Z-interval check. All comparisons
 // use OVERLAP_EPS so coplanar touching faces never count as overlap.
-import type { Brush } from "../types/entities";
+import type { Brush, BrushPlane } from "../types/entities";
 
 export const OVERLAP_EPS = 1e-4;
+
+/** Faces with these textures never render, so they can't z-fight. */
+function isNonDrawnFace(texture: string): boolean {
+  const t = texture.toLowerCase();
+  return t.startsWith("system/") || t.includes("caulk") || t.includes("nodraw");
+}
 
 type P2 = [number, number];
 
@@ -107,4 +113,151 @@ export function brushesOverlap(a: Brush, b: Brush): boolean {
 /** True when the brush would interpenetrate anything in `others`. */
 export function overlapsAny(brush: Brush, others: Brush[]): boolean {
   return others.some((o) => brushesOverlap(brush, o));
+}
+
+// ---------- Coplanar face audit (W108 z-fighting) ----------
+
+type V3 = [number, number, number];
+
+function planeNormal(p: BrushPlane): V3 {
+  // Newell's method — robust for quads and n-gons, not just the first triangle.
+  const pts = [p.p1, p.p2, p.p3];
+  let nx = 0, ny = 0, nz = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    nx += (a[1] - b[1]) * (a[2] + b[2]);
+    ny += (a[2] - b[2]) * (a[0] + b[0]);
+    nz += (a[0] - b[0]) * (a[1] + b[1]);
+  }
+  const len = Math.hypot(nx, ny, nz) || 1;
+  return [nx / len, ny / len, nz / len];
+}
+
+function planeOffset(n: V3, p: V3): number {
+  return n[0] * p[0] + n[1] * p[1] + n[2] * p[2];
+}
+
+/** All brush corner points lying on the given plane (within eps). */
+function faceVerts(brush: Brush, planeIdx: number, eps: number): V3[] {
+  const ref = brush.planes[planeIdx];
+  const n = planeNormal(ref);
+  const d = planeOffset(n, ref.p1);
+  const seen = new Set<string>();
+  const out: V3[] = [];
+  for (const pl of brush.planes) {
+    for (const v of [pl.p1, pl.p2, pl.p3]) {
+      const dist = Math.abs(n[0] * v[0] + n[1] * v[1] + n[2] * v[2] - d);
+      if (dist > eps) continue;
+      const k = `${Math.round(v[0] * 64)},${Math.round(v[1] * 64)},${Math.round(v[2] * 64)}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push([v[0], v[1], v[2]]);
+    }
+  }
+  return out;
+}
+
+function orderOnPlane(pts: V3[], n: V3): [number, number][] {
+  // Project onto the plane's dominant 2D axes and sort by angle.
+  const ax = Math.abs(n[0]), ay = Math.abs(n[1]);
+  const drop = ax >= ay && ax >= Math.abs(n[2]) ? 0 : ay >= Math.abs(n[2]) ? 1 : 2;
+  const u = (p: V3) => (drop === 0 ? p[1] : p[0]);
+  const v = (p: V3) => (drop === 2 ? p[1] : p[2]);
+  const cx = pts.reduce((a, p) => a + u(p), 0) / pts.length;
+  const cy = pts.reduce((a, p) => a + v(p), 0) / pts.length;
+  return pts
+    .map((p) => ({ x: u(p), y: v(p), a: Math.atan2(v(p) - cy, u(p) - cx) }))
+    .sort((m, z) => m.a - z.a)
+    .map(({ x, y }) => [x, y] as [number, number]);
+}
+
+function polyArea(poly: [number, number][]): number {
+  return Math.abs(signedArea(poly));
+}
+
+function signedArea(poly: [number, number][]): number {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [x0, y0] = poly[i], [x1, y1] = poly[(i + 1) % poly.length];
+    a += x0 * y1 - x1 * y0;
+  }
+  return a / 2;
+}
+
+function clipPoly(poly: [number, number][], ex: number, ey: number, nx: number, ny: number): [number, number][] {
+  // Sutherland–Hodgman half-plane clip (keep dot(p,e) <= dot(n,e)).
+  const out: [number, number][] = [];
+  const c = ex * nx + ey * ny;
+  for (let i = 0; i < poly.length; i++) {
+    const cur = poly[i], prev = poly[(i + poly.length - 1) % poly.length];
+    const dc = cur[0] * nx + cur[1] * ny - c, dp = prev[0] * nx + prev[1] * ny - c;
+    if (dc <= 1e-9) {
+      if (dp > 1e-9) {
+        const t = dp / (dp - dc);
+        out.push([prev[0] + (cur[0] - prev[0]) * t, prev[1] + (cur[1] - prev[1]) * t]);
+      }
+      out.push(cur);
+    } else if (dp <= 1e-9) {
+      const t = dp / (dp - dc);
+      out.push([prev[0] + (cur[0] - prev[0]) * t, prev[1] + (cur[1] - prev[1]) * t]);
+    }
+  }
+  return out;
+}
+
+function clippedArea(qa: [number, number][], qb: [number, number][]): number {
+  let clipped = qa;
+  for (let i = 0; i < qb.length && clipped.length >= 3; i++) {
+    const p = qb[i], q = qb[(i + 1) % qb.length];
+    clipped = clipPoly(clipped, q[0], q[1], -(q[1] - p[1]), q[0] - p[0]);
+  }
+  return clipped.length >= 3 ? polyArea(clipped) : 0;
+}
+
+export interface CoplanarPair {  a: number;
+  b: number;
+  at: [number, number, number];
+  area: number;
+}
+
+/**
+ * Brush index pairs whose SAME-FACING faces are coplanar (within eps) with
+ * real area overlap — the classic z-fighting shimmer. Stacked slabs stay
+ * quiet (opposite normals); trigger brushes and nodraw/caulk/system faces
+ * never render so they can't fight. `at` is the overlap centroid for messages.
+ */
+export function findCoplanarPairs(brushes: Brush[], eps = 0.5): CoplanarPair[] {
+  const out: CoplanarPair[] = [];
+  const normals = brushes.map((b) => b.planes.map(planeNormal));
+  const offsets = brushes.map((b, bi) => b.planes.map((p, pi) => planeOffset(normals[bi][pi], p.p1)));
+  for (let a = 0; a < brushes.length; a++) {
+    if (isTriggerBrush(brushes[a])) continue;
+    for (let b = a + 1; b < brushes.length; b++) {
+      if (isTriggerBrush(brushes[b])) continue;
+      for (let pa = 0; pa < brushes[a].planes.length && out.length < 200; pa++) {
+        const ta = brushes[a].planes[pa].texture;
+        if (isNonDrawnFace(ta)) continue;
+        for (let pb = 0; pb < brushes[b].planes.length; pb++) {
+          const tb = brushes[b].planes[pb].texture;
+          if (isNonDrawnFace(tb)) continue;
+          const na = normals[a][pa], nb = normals[b][pb];
+          const dot = na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2];
+          if (dot < 0.9999) continue; // same facing only
+          if (Math.abs(offsets[a][pa] - offsets[b][pb]) > eps) continue;
+          const va = faceVerts(brushes[a], pa, eps);
+          const vb = faceVerts(brushes[b], pb, eps);
+          if (va.length < 3 || vb.length < 3) continue;
+          const qa = orderOnPlane(va, na), qb0 = orderOnPlane(vb, nb);
+          const qb = signedArea(qb0) > 0 ? qb0.slice().reverse() : qb0;
+          const area = clippedArea(qa, qb);
+          if (area <= 1.0) continue;
+          const cx = va.reduce((s, v) => s + v[0], 0) / va.length;
+          const cy = va.reduce((s, v) => s + v[1], 0) / va.length;
+          const cz = va.reduce((s, v) => s + v[2], 0) / va.length;
+          out.push({ a, b, at: [Math.round(cx), Math.round(cy), Math.round(cz)], area: Math.round(area) });
+        }
+      }
+    }
+  }
+  return out;
 }

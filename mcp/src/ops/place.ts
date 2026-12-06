@@ -30,7 +30,7 @@ export function placeBrickOp(proj: LoadedProject, a: {
 }): Record<string, unknown> {
   knownIds(BRICK_DEFS, "brick", a.brick);
   const def: BrickDef = brickDef(a.brick);
-  const yaw = normYaw(a.yaw ?? 0);
+  const yaw = normYaw(a.yaw ?? def.defaultYaw ?? 0);
   const { tint, src } = normalizeEditorArrays(proj.file);
   let brushes = buildBrickBrushes(a.at, def, a.texture ?? def.texture, yaw);
   if (!a.allowOverlap) {

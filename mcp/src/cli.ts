@@ -23,6 +23,7 @@ import { siegeObjectiveAddOp } from "./ops/siege";
 import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp, worldspawnSetOp } from "./ops/world";
 import { skyboxPlaceOp } from "./ops/skybox";
 import { brushBoxOp } from "./ops/box";
+import { overlapResolveOp } from "./ops/resolve";
 import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
 import { CodedError, type Envelope } from "./envelope";
@@ -123,6 +124,7 @@ usage: embee [--json] <command> [options]
   skybox-place --project F --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)
   brush-box --project F --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)
   worldspawn-set --project F --key K [--value V | --delete] (--out F | --in-place | --stdout)
+  overlap-resolve --project F [--max-rounds N] [--strict] (--out F | --in-place | --stdout)
   help [command] | version
 exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/IO errors`,
   validate: "usage: embee [--json] validate --project <file.embeemap.json>",
@@ -153,6 +155,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "skybox-place": "usage: embee [--json] skybox-place --project <file> --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)",
   "brush-box": "usage: embee [--json] brush-box --project <file> --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)",
   "worldspawn-set": "usage: embee [--json] worldspawn-set --project <file> --key K [--value V | --delete] (--out F | --in-place | --stdout)",
+  "overlap-resolve": "usage: embee [--json] overlap-resolve --project <file> [--max-rounds N] [--strict] (--out F | --in-place | --stdout)",
 };
 
 function humanIssues(env: Envelope<unknown>): string[] {
@@ -618,6 +621,16 @@ async function main(): Promise<number> {
         if (!key) throw new CodedError("USAGE", "missing --key");
         const { envelope } = runMutating(cmd, opts, (proj) => worldspawnSetOp(proj, {
           key, value: optString(opts, "value"), remove: optFlag(opts, "delete"),
+        }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "overlap-resolve": {
+        checkOpts(opts, cmd, ["project", "max-rounds", "strict", "out", "stdout", "in-place"]);
+        const mr = optString(opts, "max-rounds");
+        const { envelope } = runMutating(cmd, opts, (proj) => overlapResolveOp(proj, {
+          maxRounds: mr === undefined ? undefined : parseNumber(mr, "--max-rounds"),
+          strict: optFlag(opts, "strict") === true,
         }));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;

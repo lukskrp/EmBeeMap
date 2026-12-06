@@ -20,6 +20,8 @@ export interface BrickDef {
   description: string;
   /** Sensible texture when no paint texture is armed. */
   texture: string;
+  /** Default drop yaw (degrees, normalized to 30° stops like R+wheel). Explicit yaw always wins. */
+  defaultYaw?: number;
   /**
    * Composite bricks (doorways): convex parts, each [size, offset] where the
    * offset is from the drop center (x/y) and above the drop Z. Omit for the
@@ -57,11 +59,12 @@ export const BRICK_DEFS: BrickDef[] = [
     ]
   },
   {
-    id: "lantern", label: "Lantern", group: "props", size: [64, 64, 128], description: "solid · light-post pair: golden pole + teal mirror head — drop under a light",
+    id: "lantern", label: "Lantern", group: "props", size: [32, 32, 96], description: "solid · diamond light-post: gold pole + teal mirror head (drops yawed 45°) — base under a light",
     texture: "textures/embeemap_starter/gold",
+    defaultYaw: 45,
     parts: [
-      { size: [16, 16, 96], offset: [0, 0, 0] },
-      { size: [64, 64, 32], offset: [0, 0, 96], texture: "textures/embeemap_starter/teal" }
+      { size: [16, 16, 64], offset: [0, 0, 0] },
+      { size: [32, 32, 32], offset: [0, 0, 64], texture: "textures/embeemap_starter/teal" }
     ]
   }
 ];

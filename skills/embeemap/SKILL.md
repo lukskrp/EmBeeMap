@@ -87,8 +87,10 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
 
 ## Box tool: Build vs Cut (`2`, `X` toggles mode, `T` flips In/Out)
 
-- **Build** (default): drag on the grid or a wall face to extrude a block
-  (`boxH` tall). Esc cancels, release commits.
+- **Build** (default): drag on the grid or a wall face to draw the footprint,
+  roll the wheel mid-drag to set the extrusion height live (the ghost shows
+  the final block), release to commit with the armed paint texture. Esc
+  cancels. Same contact-snap + overlap block as drops (O bypasses).
 - **Cut**: drag must **start on a solid brush face** — that hit picks the
   single target brush + face plane (xy/xz/yz). The rect snaps to 8u; red
   under 8x8. **In** keeps only the rect (1 cropped brush, full thickness);
@@ -112,6 +114,7 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
 | E16 | warn | Preset texture not indexed → scan owning assets or re-point. Base-game paths need a license check before redistributing. |
 | E17 | warn | `worldspawn.sky` missing or not a known shader (built-in `skies/*`, scanned GameData shader, or project `generatedSkies`) → sky renders as a void. Fix in Map Setup → World or `sky_set` / `sky_generate`. |
 | W107 | warn | Trigger-volume brush has non-`system/trigger` faces → re-texture those faces. |
+| W108 | warn | Same-facing coplanar faces with real area overlap (z-fighting shimmer) → move or trim one brush (`overlap-resolve` trims to a touch automatically). Stacked slabs (opposite normals) and trigger/caulk/system faces are exempt. |
 
 ## Compile pipeline (first test draft)
 
@@ -218,5 +221,5 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 `sky-set`, `sky-generate`, `sky-list`, `siege-block-set`, `teamconfig-set`,
 `teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
 `pack-project`, `skybox-place`, `brush-box`, `worldspawn-set` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
-`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`).
-29 tools total.
+`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`).
+30 tools total.

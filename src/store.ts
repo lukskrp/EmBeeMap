@@ -486,12 +486,12 @@ export const useProject = create<ProjectState>((set) => ({
       next[index] = val;
       return { brushTint: next };
     }),
-  placeBrick: (def, origin, texture, yaw = 0, quiet = false) => {
+  placeBrick: (def, origin, texture, yaw, quiet = false) => {
     let ni: number[] = [];
     markDroppedBrick();
     const first = !hasSeenBrickToast();
     const st0 = useProject.getState();
-    const normYaw = ((Math.round(yaw / 30) * 30) % 360 + 360) % 360; // 12 stops
+    const normYaw = ((Math.round(((yaw ?? def.defaultYaw) ?? 0) / 30) * 30) % 360 + 360) % 360; // 12 stops
     let brushes = buildBrickBrushes(origin, def, texture, normYaw);
     if (!st0.allowOverlap) {
       // Magnetize to contact first: near-touching drops land flush instead of

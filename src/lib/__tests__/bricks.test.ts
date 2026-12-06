@@ -30,15 +30,21 @@ describe("lego bricks", () => {
     expect(() => brickDef("nope")).toThrow();
   });
 
-  it("lantern: pole + glowing head with per-part textures", () => {
+  it("lantern: diamond pole + teal mirror head, drops yawed 45°", () => {
     const def = brickDef("lantern");
-    expect(def.size).toEqual([64, 64, 128]);
-    const brushes = buildBrickBrushes([0, 0, 0], def, def.texture);
+    expect(def.size).toEqual([32, 32, 96]);
+    expect(def.defaultYaw).toBe(45);
+    const brushes = buildBrickBrushes([0, 0, 0], def, def.texture, 0);
     expect(brushes).toHaveLength(2);
-    expect(brushBBox(brushes[0])).toEqual({ min: [-8, -8, 0], max: [8, 8, 96] });
-    expect(brushBBox(brushes[1])).toEqual({ min: [-32, -32, 96], max: [32, 32, 128] });
+    expect(brushBBox(brushes[0])).toEqual({ min: [-8, -8, 0], max: [8, 8, 64] });
+    expect(brushBBox(brushes[1])).toEqual({ min: [-16, -16, 64], max: [16, 16, 96] });
     expect(new Set(brushes[0].planes.map((p) => p.texture))).toEqual(new Set(["textures/embeemap_starter/gold"]));
     expect(new Set(brushes[1].planes.map((p) => p.texture))).toEqual(new Set(["textures/embeemap_starter/teal"]));
+    // 45° default yaw keeps the head footprint square and compact
+    const yawed = buildBrickBrushes([0, 0, 0], def, def.texture, def.defaultYaw ?? 0);
+    const bb = brushBBox(yawed[1]);
+    expect(Math.abs((bb!.max[0] - bb!.min[0]) - (bb!.max[1] - bb!.min[1]))).toBeLessThan(0.01);
+    expect(bb!.max[0] - bb!.min[0]).toBeLessThan(46);
   });
 
   it("centers the footprint on the drop, base at drop Z", () => {

@@ -263,8 +263,13 @@ export default function Viewport() {
   const [dropYaw, setDropYaw] = useState(0);
   const dropYawRef = useRef(dropYaw); dropYawRef.current = dropYaw;
   const rotateHeldRef = useRef(false);
-  // Fresh arm = fresh yaw.
-  useEffect(() => { setDropYaw(0); }, [placeArmed, copyGhost]);
+  // Fresh arm = fresh yaw (brick/glass defs may carry their own default, e.g. diamond lanterns).
+  useEffect(() => {
+    if (placeArmed?.startsWith("brick:")) {
+      try { setDropYaw(brickDef(brickIdFromRef(placeArmed) ?? "")?.defaultYaw ?? 0); }
+      catch { setDropYaw(0); }
+    } else setDropYaw(0);
+  }, [placeArmed, copyGhost]);
   const npcDraft = useProject((s) => s.npcDraft);
   const [dropPoint, setDropPoint] = useState<V3 | null>(null);
   const [dropHit, setDropHit] = useState<DropHit | null>(null);
@@ -1571,15 +1576,24 @@ export default function Viewport() {
     window.addEventListener("keyup", onRotUp);
     window.addEventListener("blur", onRotBlur);
     const onWheelRotate = (ev: WheelEvent) => {
-      if (!rotateHeldRef.current) return;
-      const st = useProject.getState();
-      const placing = toolRef.current === "place" && st.placeArmed;
-      const copying = toolRef.current === "copy" && st.copyGhost;
-      if (!placing && !copying) return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      const step = ev.deltaY > 0 ? 30 : -30;
-      setDropYaw((y) => (((y + step) % 360) + 360) % 360);
+      if (rotateHeldRef.current) {
+        const st = useProject.getState();
+        const placing = toolRef.current === "place" && st.placeArmed;
+        const copying = toolRef.current === "copy" && st.copyGhost;
+        if (!placing && !copying) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const step = ev.deltaY > 0 ? 30 : -30;
+        setDropYaw((y) => (((y + step) % 360) + 360) % 360);
+        return;
+      }
+      // Box build: wheel while dragging a rect grows/shrinks the extrusion live.
+      if (toolRef.current === "box" && boxModeRef.current === "build" && draftRef.current) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const step = ev.deltaY > 0 ? -8 : 8;
+        setBoxH((h) => Math.max(8, h + step));
+      }
     };
     el.addEventListener("wheel", onWheelRotate, { capture: true, passive: false });
     let raf = 0;
@@ -2678,7 +2692,7 @@ export default function Viewport() {
             const w = Math.round(Math.abs(draft.current[a[0]] - draft.start[a[0]]));
             const d = Math.round(Math.abs(draft.current[a[1]] - draft.start[a[1]]));
             const label = draft.plane === "xy" ? "floor" : draft.plane === "xz" ? "wall-y" : "wall-x";
-            return `build ${label} ${w}×${d}×${boxH} — release to commit, X for Cut, Esc cancels`;
+            return `build ${label} ${w}×${d}×${boxH} — release to commit, wheel sets height, X for Cut, Esc cancels`;
           })()
         : `drag on grid (z=${gridZ}) or a wall face to build a ${boxH}-thick block · X for Cut · right-drag orbits`))
     : effectiveTool === "face"
@@ -2742,7 +2756,7 @@ export default function Viewport() {
           <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>
             <input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> snap 8
           </label>
-          <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>{boxMode === "cut" ? "drag on ONE face: rect carves that brush only" : "floor or wall face: drag to extrude"}</span>
+          <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>{boxMode === "cut" ? "drag on ONE face: rect carves that brush only" : "drag a rect, wheel sets height, release to commit"}</span>
         </div>
       )}
       {tool === "face" && !playing && paintTexture && (

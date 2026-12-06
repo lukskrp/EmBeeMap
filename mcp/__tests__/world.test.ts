@@ -14,6 +14,7 @@ import { STOCK_SIEGE_ROSTERS } from "../../src/lib/mbtc";
 import { CodedError } from "../src/envelope";
 import { packProjectOp } from "../src/ops/pack";
 import { brushBoxOp } from "../src/ops/box";
+import { overlapResolveOp } from "../src/ops/resolve";
 import { skyboxPlaceOp } from "../src/ops/skybox";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -141,6 +142,32 @@ describe("world/setup ops", () => {
     const s = worldspawnSetOp(p, { key: "ambient", value: "50" });
     expect(s).toMatchObject({ kind: "worldspawn-set", key: "ambient", value: "50" });
     expect(parseProjectFile(serializeProject(p.file)).mapDoc.worldspawn["ambient"]).toBe("50");
+    expect(validateNow(p.file).errors).toEqual([]);
+  });
+
+  it("resolves coplanar overlaps by trimming to a touch", () => {
+    const p = fixture();
+    const before = p.file.mapDoc.worldBrushes.length;
+    brushBoxOp(p, { min: [600, 600, 0], max: [900, 900, 128], texture: "textures/kenney/orange_floor" });
+    brushBoxOp(p, { min: [700, 700, 0], max: [1000, 1000, 128], texture: "textures/kenney/orange_floor", allowOverlap: true });
+    expect(validateNow(p.file).warnings.some((w) => w.code === "W108")).toBe(true);
+    const s = overlapResolveOp(p, {});
+    expect(s.fixed).toBeGreaterThan(0);
+    const after = validateNow(p.file);
+    expect(after.errors).toEqual([]);
+    expect(after.warnings.filter((w) => w.code === "W108")).toHaveLength((s.leftover as unknown[]).length);
+    expect(p.file.mapDoc.worldBrushes).toHaveLength(before + 2);
+  });
+
+  it("deletes fully nested brushes and reports yawed leftovers", () => {
+    const p = fixture();
+    const before = p.file.mapDoc.worldBrushes.length;
+    brushBoxOp(p, { min: [600, 600, 0], max: [1000, 1000, 128], texture: "textures/kenney/orange_floor" });
+    brushBoxOp(p, { min: [650, 650, 0], max: [750, 750, 64], texture: "textures/kenney/orange_wall", allowOverlap: true });
+    const r = overlapResolveOp(p, {}) as unknown as { fixed: number; leftover: unknown[] };
+    expect(p.file.mapDoc.worldBrushes).toHaveLength(before + 1);
+    expect(r.fixed).toBe(1);
+    expect(r.leftover).toHaveLength(0);
     expect(validateNow(p.file).errors).toEqual([]);
   });
 });

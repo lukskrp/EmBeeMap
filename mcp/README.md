@@ -46,6 +46,7 @@ teamconfig-class-remove --project F --team team1|team2 --class NAME
 skybox-place --project F --min x,y,z --max x,y,z --lid N [--sky S]
 brush-box --project F --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--entity C] [--set k=v ...] [--targetname N]
 worldspawn-set --project F --key K [--value V | --delete]
+overlap-resolve --project F [--max-rounds N] [--strict]
 pack-project --project F --out F.pk3 [--bsp F.bsp] [--long-name T] [--fraglimit N]
 help [command] | version
 ```
@@ -73,7 +74,7 @@ node mcp/dist/cli.js place-brick --project mymap.embeemap.json --brick floor --a
 node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --plane xy --rect 576,576,768,768 --mode out --out draft.embeemap.json
 ```
 
-## MCP tools (29)
+## MCP tools (30)
 
 Read: `project_validate`, `project_inspect`, `project_read`, `map_export`,
 `siege_export`, `palette_list`, `registry_list`, `sky_list`.
@@ -82,7 +83,7 @@ Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `brush_delete`, `entity_delete`, `siege_objective_add`, `sky_set`,
 `sky_generate`, `siege_block_set`, `teamconfig_set`, `teamconfig_seed`,
 `teamconfig_class_add`, `teamconfig_class_remove`, `project_pack`, `skybox_place`,
-`brush_box`, `worldspawn_set`.
+`brush_box`, `worldspawn_set`, `overlap_resolve`.
 
 Every tool result is `{ content: [{ type: "text", text: "<envelope JSON>" }], isError }`
 where `isError` mirrors `envelope.ok`. Stdout carries protocol messages only.
