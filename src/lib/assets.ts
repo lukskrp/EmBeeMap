@@ -30,6 +30,8 @@ import starterRock from "../assets/textures/starter/rock.png";
 import starterSand from "../assets/textures/starter/sand.png";
 import starterSandWet from "../assets/textures/starter/sand_wet.png";
 import starterWater from "../assets/textures/starter/water.png";
+import starterGold from "../assets/textures/starter/gold.png";
+import starterTeal from "../assets/textures/starter/teal.png";
 import kenneyGreenWall from "../assets/textures/kenney/green_wall.png";
 import kenneyGreenFloor from "../assets/textures/kenney/green_floor.png";
 import kenneyGreenCeil from "../assets/textures/kenney/green_ceil.png";
@@ -57,6 +59,8 @@ import starterRockJpg from "../assets/textures/starter/rock.jpg";
 import starterSandJpg from "../assets/textures/starter/sand.jpg";
 import starterSandWetJpg from "../assets/textures/starter/sand_wet.jpg";
 import starterWaterJpg from "../assets/textures/starter/water.jpg";
+import starterGoldJpg from "../assets/textures/starter/gold.jpg";
+import starterTealJpg from "../assets/textures/starter/teal.jpg";
 import kenneyGreenWallJpg from "../assets/textures/kenney/green_wall.jpg";
 import kenneyGreenFloorJpg from "../assets/textures/kenney/green_floor.jpg";
 import kenneyGreenCeilJpg from "../assets/textures/kenney/green_ceil.jpg";
@@ -106,6 +110,8 @@ const BUILTIN_FILES: Record<string, string> = {
   "textures/embeemap_starter/sand.png": starterSand,
   "textures/embeemap_starter/sand_wet.png": starterSandWet,
   "textures/embeemap_starter/water.png": starterWater,
+  "textures/embeemap_starter/gold.png": starterGold,
+  "textures/embeemap_starter/teal.png": starterTeal,
   "textures/kenney/green_wall.png": kenneyGreenWall,
   "textures/kenney/green_floor.png": kenneyGreenFloor,
   "textures/kenney/green_ceil.png": kenneyGreenCeil,
@@ -131,6 +137,8 @@ const BUILTIN_FILES: Record<string, string> = {
   "textures/embeemap_starter/sand.jpg": starterSandJpg,
   "textures/embeemap_starter/sand_wet.jpg": starterSandWetJpg,
   "textures/embeemap_starter/water.jpg": starterWaterJpg,
+  "textures/embeemap_starter/gold.jpg": starterGoldJpg,
+  "textures/embeemap_starter/teal.jpg": starterTealJpg,
   "textures/kenney/green_wall.jpg": kenneyGreenWallJpg,
   "textures/kenney/green_floor.jpg": kenneyGreenFloorJpg,
   "textures/kenney/green_ceil.jpg": kenneyGreenCeilJpg,

@@ -119,8 +119,41 @@ def console(rnd):
         d.line([0, y, SIZE, y], fill="#000000")
     return img
 
+def gold(rnd):
+    from PIL import ImageDraw
+    img = canvas("#c9973f")
+    d = ImageDraw.Draw(img)
+    step = SIZE // 2
+    for x in (0, step, SIZE - 1):
+        for dx in (-SIZE, 0, SIZE):
+            d.line([x + dx, 0, x + dx, SIZE], fill="#8a6526", width=2)
+    for y in (0, step, SIZE - 1):
+        for dy in (-SIZE, 0, SIZE):
+            d.line([0, y + dy, SIZE, y + dy], fill="#8a6526", width=2)
+    for x in (16, 16 + step):
+        for y in (16, 16 + step):
+            d.ellipse([x - 3, y - 3, x + 3, y + 3], fill="#7a5620")
+    return speckle(img, rnd, ["#e0b45c", "#a87c2e"], 1500, 1, 2)
+
+def teal(rnd):
+    from PIL import ImageDraw
+    img = canvas("#0f6f6e")
+    d = ImageDraw.Draw(img)
+    # mirror sheen: bright horizontal bands with soft falloff
+    for y in range(SIZE):
+        for dy in (-SIZE, 0, SIZE):
+            yy = y + dy
+            if 0 <= yy < SIZE:
+                glow = max(0, 40 - abs(yy - 70) // 2) + max(0, 26 - abs(yy - 180) // 3)
+                if glow:
+                    d.line([0, yy, SIZE, yy], fill=(min(255, 15 + glow * 4), min(255, 111 + glow * 3), min(255, 110 + glow * 3)))
+    for x in range(0, SIZE, 4):
+        d.line([x, 0, x, SIZE], fill="#0a4a49")
+    return speckle(img, rnd, ["#12a09e", "#0a5554"], 500, 1, 2)
+
 GEN = {"grass": grass, "leaf": leaf, "dirt": dirt, "sand": sand, "sand_wet": sand_wet,
-       "rock": rock, "bark": bark, "water": water, "metal": metal, "console": console}
+       "rock": rock, "bark": bark, "water": water, "metal": metal, "console": console,
+       "gold": gold, "teal": teal}
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)

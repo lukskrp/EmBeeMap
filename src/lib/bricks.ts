@@ -57,11 +57,11 @@ export const BRICK_DEFS: BrickDef[] = [
     ]
   },
   {
-    id: "lantern", label: "Lantern", group: "props", size: [64, 64, 128], description: "solid · light-post pair: metal pole + glowing console head — drop under a light",
-    texture: "textures/embeemap_starter/metal",
+    id: "lantern", label: "Lantern", group: "props", size: [64, 64, 128], description: "solid · light-post pair: golden pole + teal mirror head — drop under a light",
+    texture: "textures/embeemap_starter/gold",
     parts: [
       { size: [16, 16, 96], offset: [0, 0, 0] },
-      { size: [64, 64, 32], offset: [0, 0, 96], texture: "textures/embeemap_starter/console" }
+      { size: [64, 64, 32], offset: [0, 0, 96], texture: "textures/embeemap_starter/teal" }
     ]
   }
 ];

@@ -37,8 +37,8 @@ describe("lego bricks", () => {
     expect(brushes).toHaveLength(2);
     expect(brushBBox(brushes[0])).toEqual({ min: [-8, -8, 0], max: [8, 8, 96] });
     expect(brushBBox(brushes[1])).toEqual({ min: [-32, -32, 96], max: [32, 32, 128] });
-    expect(new Set(brushes[0].planes.map((p) => p.texture))).toEqual(new Set(["textures/embeemap_starter/metal"]));
-    expect(new Set(brushes[1].planes.map((p) => p.texture))).toEqual(new Set(["textures/embeemap_starter/console"]));
+    expect(new Set(brushes[0].planes.map((p) => p.texture))).toEqual(new Set(["textures/embeemap_starter/gold"]));
+    expect(new Set(brushes[1].planes.map((p) => p.texture))).toEqual(new Set(["textures/embeemap_starter/teal"]));
   });
 
   it("centers the footprint on the drop, base at drop Z", () => {

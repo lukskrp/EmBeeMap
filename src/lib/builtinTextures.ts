@@ -13,6 +13,8 @@ export const BUILTIN_TEXTURE_PATHS = [
   "textures/embeemap_starter/sand.jpg",
   "textures/embeemap_starter/sand_wet.jpg",
   "textures/embeemap_starter/water.jpg",
+  "textures/embeemap_starter/gold.jpg",
+  "textures/embeemap_starter/teal.jpg",
   "textures/kenney/green_wall.jpg",
   "textures/kenney/green_floor.jpg",
   "textures/kenney/green_ceil.jpg",
