@@ -2,7 +2,7 @@
 // initialize, tools/list, and tools/call (read + write + refusal paths).
 import { describe, expect, it, beforeAll, afterAll } from "vitest";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
@@ -97,7 +97,7 @@ describe("MCP stdio server", () => {
   it("tools/list exposes all read and write tools with JSON Schema", async () => {
     const r = await client.request("tools/list");
     const tools = r.result?.tools as Array<{ name: string; description: string; inputSchema: { type: string; properties: Record<string, unknown> } }>;
-    expect(tools.length).toBe(16);
+    expect(tools.length).toBe(17);
     for (const t of tools) {
       expect(t.name).toBeTruthy();
       expect(t.description.length).toBeGreaterThan(10);
@@ -147,6 +147,50 @@ describe("MCP stdio server", () => {
     const r = await client.call("no_such_tool", {});
     expect(r.isError).toBe(true);
     expect(r.envelope.code).toBe("USAGE");
+  });
+
+  it("AGENT EXERCISE: validate -> refused kit (E3) -> add Objective2 -> kit -> validate -> exports", async () => {
+    const base = td("minimal-valid.embeemap.json");
+    const pObj = td("tmp/exercise-objective.embeemap.json");
+    const pFull = td("tmp/exercise-full.embeemap.json");
+    mkdirSync(td("tmp"), { recursive: true });
+    rmSync(pFull, { force: true });
+    rmSync(pObj, { force: true });
+
+    // 1. Baseline: clean (warnings about small spawn counts only).
+    const v0 = await client.call("project_validate", { project: base });
+    expect(v0.envelope).toMatchObject({ ok: true, data: { errorCount: 0, warningCount: 2 } });
+
+    // 2. Kit drop is gated: capture-point stamps objective 2, which doesn't exist.
+    const refused = await client.call("kit_place", { project: base, out: pFull, kit: "capture-point", at: [400, 400, 0], side: 1 });
+    expect(refused.isError).toBe(true);
+    expect(String(refused.envelope.error)).toMatch(/E3/);
+    expect(existsSync(pFull)).toBe(false);
+
+    // 3. Add Objective2 to Team 1's siege block (the missing step the skill warns about).
+    const added = await client.call("siege_objective_add", {
+      project: base, out: pObj, team: "team1", index: 2,
+      goalname: "Capture the point", final: 0,
+      message_team1: "Point captured!", message_team2: "Point lost!",
+    });
+    expect(added.isError).toBe(false);
+    expect(added.envelope.data).toMatchObject({ kind: "siege-objective-add", block: "Alpha", index: 2 });
+
+    // 4. Now the kit lands and is pre-linked with a fresh stem + group.
+    const kit = await client.call("kit_place", { project: pObj, out: pFull, kit: "capture-point", at: [400, 400, 0], side: 1 });
+    expect(kit.isError).toBe(false);
+    expect(kit.envelope.data).toMatchObject({ kind: "kit", id: "capture-point", stem: "cap" });
+    expect(readFileSync(pFull, "utf8")).toContain("trigger_capture");
+
+    // 5. Final validation is clean, and both artifacts derive from the project.
+    const v1 = await client.call("project_validate", { project: pFull });
+    expect(v1.envelope).toMatchObject({ ok: true, data: { errorCount: 0 } });
+    const map = await client.call("map_export", { project: pFull });
+    expect(map.isError).toBe(false);
+    expect(String((map.envelope.data as Record<string, unknown>).text)).toContain("trigger_capture");
+    const siege = await client.call("siege_export", { project: pFull });
+    expect(siege.isError).toBe(false);
+    expect(String((siege.envelope.data as Record<string, unknown>).text)).toContain("Objective2");
   });
 
   it("unknown JSON-RPC methods return -32601", async () => {

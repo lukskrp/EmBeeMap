@@ -60,13 +60,13 @@ node mcp/dist/cli.js place-brick --project mymap.embeemap.json --brick floor --a
 node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --plane xy --rect 576,576,768,768 --mode out --out draft.embeemap.json
 ```
 
-## MCP tools (16)
+## MCP tools (17)
 
 Read: `project_validate`, `project_inspect`, `project_read`, `map_export`,
 `siege_export`, `palette_list`, `registry_list`.
 Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `kit_place`, `entity_place`, `brush_cut`, `field_set`, `brush_move`,
-`brush_delete`, `entity_delete`.
+`brush_delete`, `entity_delete`, `siege_objective_add`.
 
 Every tool result is `{ content: [{ type: "text", text: "<envelope JSON>" }], isError }`
 where `isError` mirrors `envelope.ok`. Stdout carries protocol messages only.

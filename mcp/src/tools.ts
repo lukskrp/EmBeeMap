@@ -7,6 +7,7 @@ import { paletteOp } from "./ops/palette";
 import { registryOp } from "./ops/registry";
 import { placeBrickOp, placeGlassOp, placeKitOp, placeEntityOp } from "./ops/place";
 import { cutBrushOp, setFieldOp, moveBrushOp, deleteBrushOp, deleteEntityOp } from "./ops/modify";
+import { siegeObjectiveAddOp } from "./ops/siege";
 import { loadProjectFile } from "./project";
 import { CodedError, type Envelope } from "./envelope";
 import {
@@ -170,6 +171,20 @@ export const TOOLS: ToolDef[] = [
       targetname: s("stable targetname (exactly one of id/targetname)"),
     }, required: ["project"] },
   },
+  {
+    name: "siege_objective_add",
+    description: "Add an Objective<index> entry to a team's .siege block. Use this when an objective entity references an index that doesn't exist (E3). Mirrors SiegePanel's add-objective defaults.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      team: { type: "string", enum: ["team1", "team2"], description: "which siege block" },
+      index: { type: "integer", minimum: 1, maximum: 32 },
+      goalname: s("objective goal text (default 'ACCOMPLISH: new objective')"),
+      final: { type: "integer", enum: [-1, 0, 1], description: "-1 non-terminal (default), 0 counts toward RequiredObjectives, 1 instant round end" },
+      message_team1: s("optional in-game message to Team 1"),
+      message_team2: s("optional in-game message to Team 2"),
+      objdesc: s("optional objective description"),
+    }, required: ["project", "team", "index"] },
+  },
 ];
 
 function str(v: unknown): string | undefined {
@@ -329,6 +344,22 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
     case "entity_delete": return writeOp(args, name, (proj) => deleteEntityOp(proj, {
       id: str(args["id"]), targetname: str(args["targetname"]),
     }));
+    case "siege_objective_add": return writeOp(args, name, (proj) => {
+      const team = str(args["team"]);
+      if (team !== "team1" && team !== "team2") throw new CodedError("USAGE", "team must be team1 or team2");
+      const index = args["index"];
+      if (typeof index !== "number") throw new CodedError("USAGE", "index is required");
+      const final = args["final"];
+      return siegeObjectiveAddOp(proj, {
+        team,
+        index,
+        goalname: str(args["goalname"]),
+        final: final === -1 || final === 0 || final === 1 ? final : undefined,
+        message_team1: str(args["message_team1"]),
+        message_team2: str(args["message_team2"]),
+        objdesc: str(args["objdesc"]),
+      });
+    });
     default:
       throw new CodedError("USAGE", `unknown tool "${name}"`);
   }
