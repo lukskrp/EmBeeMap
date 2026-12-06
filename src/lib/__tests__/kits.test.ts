@@ -56,19 +56,23 @@ describe("objective kits", () => {
     expect(events).toContainEqual({ kind: "message", text: "done 1" });
   });
 
-  it("capture point: counter needs 3 caps before the objective completes", () => {
+  it("capture point: single Team capture completes, defenders recap fires the decomplete", () => {
     const events: SimEvent[] = [];
     const eng = engineFor(events);
     const { entities } = buildKit("capture-point", [0, 0, 0], { stem: "cap", side: 2 });
-    expect(entities).toHaveLength(3);
+    expect(entities).toHaveLength(4);
     const trig = entities.find((e) => e.classname === "trigger_capture")!;
     const counter = entities.find((e) => e.classname === "target_counter")!;
-    expect(trig.fields["target"]).toBe(counter.fields["targetname"]);
+    const decomp = entities.find((e) => e.classname === "info_siege_decomplete")!;
+    // Attack/defend wiring: only the owning side's captures tick the counter (target3),
+    // defender recaps fire the decomplete (target4), generic target stays empty.
+    expect(trig.fields["target3"]).toBe(counter.fields["targetname"]);
+    expect(trig.fields["target4"]).toBe(decomp.fields["targetname"]);
+    expect(trig.fields["target"] ?? "").toBe("");
+    expect(trig.fields["usetime"]).toBe("5000");
+    expect(counter.fields["count"]).toBe("1");
     const doc = docOf(entities);
     const objectives = () => events.filter((e) => e.kind === "objective");
-    eng.fireTargetname(doc, counter.fields["targetname"]!, 2);
-    eng.fireTargetname(doc, counter.fields["targetname"]!, 2);
-    expect(objectives()).toHaveLength(0);
     eng.fireTargetname(doc, counter.fields["targetname"]!, 2);
     expect(objectives()).toContainEqual({ kind: "objective", side: 2, index: 2, done: true });
   });
@@ -100,10 +104,12 @@ describe("objective kits", () => {
     }
     const names = entities.map((e) => e.fields["targetname"]).filter(Boolean);
     expect(new Set(names).size).toBe(names.length);
-    // every target resolves to a live targetname (no dangling links in kits)
+    // every target (incl. team-split capture targets) resolves to a live targetname
     const live = new Set(names);
     for (const e of entities) {
-      if (e.fields["target"]) expect(live.has(e.fields["target"]), `${e.classname} dangles`).toBe(true);
+      for (const k of ["target", "target3", "target4"]) {
+        if (e.fields[k]) expect(live.has(e.fields[k]), `${e.classname} ${k} dangles`).toBe(true);
+      }
     }
   });
 });

@@ -55,7 +55,7 @@ describe("write ops: golden round-trips", () => {
     p.file.siege.blocks["Alpha"].Objectives.push({ index: 2, goalname: "Capture", final: 0 });
     const s = placeKitOp(p, { kit: "capture-point", at: [400, 400, 0], side: 1 });
     expect(s).toMatchObject({ kind: "kit", id: "capture-point", stem: "cap", groupName: "Capture cap" });
-    expect(p.file.mapDoc.entities.length).toBe(10); // 7 fixtures + 3 kit entities
+    expect(p.file.mapDoc.entities.length).toBe(11); // 7 fixtures + 4 kit entities (trigger/counter/objective/decomplete)
     expect(p.file.editor?.groups?.at(-1)).toMatchObject({ name: "Capture cap", memberIds: (s.ids as string[]) });
     expect(validateNow(p.file).errors).toHaveLength(0);
     // Ids embed Date.now() — normalize them in the snapshot for stability.

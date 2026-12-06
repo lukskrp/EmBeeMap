@@ -268,8 +268,9 @@
           "classname": "trigger_capture",
           "origin": "400 400 0",
           "targetname": "cap_cap",
-          "target": "cap_count",
-          "usetime": "10000",
+          "target3": "cap_count",
+          "target4": "cap_decomp",
+          "usetime": "5000",
           "spawnflags": "8"
         },
         "brushes": [
@@ -430,7 +431,7 @@
           "origin": "560 400 0",
           "targetname": "cap_count",
           "target": "cap_obj",
-          "count": "3"
+          "count": "1"
         }
       },
       {
@@ -448,6 +449,22 @@
           "objective": "2",
           "side": "1",
           "icon": "gfx/mp/cap_point"
+        }
+      },
+      {
+        "id": "e_p<ID>",
+        "classname": "info_siege_decomplete",
+        "origin": [
+          240,
+          400,
+          0
+        ],
+        "fields": {
+          "classname": "info_siege_decomplete",
+          "origin": "240 400 0",
+          "targetname": "cap_decomp",
+          "objective": "2",
+          "side": "1"
         }
       }
     ]
@@ -506,6 +523,7 @@
         "id": "g_cli1",
         "name": "Capture cap",
         "memberIds": [
+          "e_p<ID>",
           "e_p<ID>",
           "e_p<ID>",
           "e_p<ID>"

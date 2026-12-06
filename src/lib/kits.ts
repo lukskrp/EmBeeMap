@@ -114,14 +114,19 @@ export function buildKit(kit: KitId, origin: V3, opts: { stem: string; side: Kit
       return { entities: [console_, trigger, objective], groupName: `Hack ${stem}` };
     }
     case "capture-point": {
+      // Attack/defend point (attacker caps once to complete): only Team S
+      // captures tick the counter (target3), Team T recaps fire the
+      // decomplete (target4) so a completed objective can be un-done.
       const trigger = brushEnt("trigger_capture", [ox, oy, oz],
-        { targetname: `${stem}_cap`, target: `${stem}_count`, usetime: "10000", spawnflags: "8" },
+        { targetname: `${stem}_cap`, target3: `${stem}_count`, target4: `${stem}_decomp`, usetime: "5000", spawnflags: "8" },
         [boxBrush([ox - 128, oy - 128, oz], [ox + 128, oy + 128, oz + 128], "system/trigger")]);
       const counter = buildPlacedEntity("target_counter", [ox + 160, oy, oz],
-        { targetname: `${stem}_count`, target: `${stem}_obj`, count: "3" });
+        { targetname: `${stem}_count`, target: `${stem}_obj`, count: "1" });
       const objective = buildPlacedEntity("info_siege_objective", [ox, oy, oz + 160],
         { targetname: `${stem}_obj`, objective: "2", side: S, icon: "gfx/mp/cap_point" });
-      return { entities: [trigger, counter, objective], groupName: `Capture ${stem}` };
+      const decomplete = buildPlacedEntity("info_siege_decomplete", [ox - 160, oy, oz],
+        { targetname: `${stem}_decomp`, objective: "2", side: S });
+      return { entities: [trigger, counter, objective, decomplete], groupName: `Capture ${stem}` };
     }
     case "payload-checkpoint": {
       const trigger = brushEnt("trigger_once", [ox, oy, oz],

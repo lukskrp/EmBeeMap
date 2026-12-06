@@ -21,6 +21,7 @@ import { placeBrickOp, placeGlassOp, placeKitOp, placeEntityOp } from "./ops/pla
 import { cutBrushOp, setFieldOp, moveBrushOp, deleteBrushOp, deleteEntityOp } from "./ops/modify";
 import { siegeObjectiveAddOp } from "./ops/siege";
 import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp } from "./ops/world";
+import { skyboxPlaceOp } from "./ops/skybox";
 import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
 import { CodedError, type Envelope } from "./envelope";
@@ -118,6 +119,7 @@ usage: embee [--json] <command> [options]
   teamconfig-class-add --project F --team team1|team2 --class NAME [--subclass NAME ...] (--out F | --in-place | --stdout)
   teamconfig-class-remove --project F --team team1|team2 --class NAME (--out F | --in-place | --stdout)
   pack-project --project F --out F.pk3 [--bsp F.bsp] [--long-name T] [--arena-type MB] [--fraglimit N] [--include-map-source]
+  skybox-place --project F --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)
   help [command] | version
 exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/IO errors`,
   validate: "usage: embee [--json] validate --project <file.embeemap.json>",
@@ -145,6 +147,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "teamconfig-class-add": "usage: embee [--json] teamconfig-class-add --project <file> --team team1|team2 --class NAME [--subclass NAME ...] (--out F | --in-place | --stdout)",
   "teamconfig-class-remove": "usage: embee [--json] teamconfig-class-remove --project <file> --team team1|team2 --class NAME (--out F | --in-place | --stdout)",
   "pack-project": "usage: embee [--json] pack-project --project <file> --out <file.pk3> [--bsp <file.bsp>] [--long-name T] [--arena-type MB] [--fraglimit N] [--include-map-source]",
+  "skybox-place": "usage: embee [--json] skybox-place --project <file> --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)",
 };
 
 function humanIssues(env: Envelope<unknown>): string[] {
@@ -559,6 +562,18 @@ async function main(): Promise<number> {
         const className = optString(opts, "class");
         if (!className) throw new CodedError("USAGE", "missing --class <name>");
         const { envelope } = runMutating(cmd, opts, (proj) => teamClassRemoveOp(proj, { team: parseTeam(optString(opts, "team")), className }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "skybox-place": {
+        checkOpts(opts, cmd, ["project", "min", "max", "lid", "sky", "out", "stdout", "in-place"]);
+        const lid = optString(opts, "lid");
+        const { envelope } = runMutating(cmd, opts, (proj) => skyboxPlaceOp(proj, {
+          min: parseVec3(optString(opts, "min"), "--min", false),
+          max: parseVec3(optString(opts, "max"), "--max", false),
+          lid: lid === undefined ? usageError("missing --lid N") : parseNumber(lid, "--lid"),
+          sky: optString(opts, "sky"),
+        }));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;
       }

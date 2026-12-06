@@ -13,6 +13,7 @@ import { serializeProject, parseProjectFile } from "../../src/lib/projectFile";
 import { STOCK_SIEGE_ROSTERS } from "../../src/lib/mbtc";
 import { CodedError } from "../src/envelope";
 import { packProjectOp } from "../src/ops/pack";
+import { skyboxPlaceOp } from "../src/ops/skybox";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -86,5 +87,25 @@ describe("world/setup ops", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("places a 5-brush skybox shell with inner sky faces and caulk elsewhere", () => {
+    const p = fixture();
+    const before = p.file.mapDoc.worldBrushes.length;
+    const s = skyboxPlaceOp(p, { min: [-160, -160, 0], max: [160, 160, 0], lid: 512 });
+    expect(s).toMatchObject({ kind: "skybox", count: 5 });
+    expect(p.file.mapDoc.worldBrushes).toHaveLength(before + 5);
+    expect(p.file.editor?.brushTint).toHaveLength(before + 5);
+    for (const b of p.file.mapDoc.worldBrushes.slice(before)) {
+      expect(b.planes).toHaveLength(6);
+      const texs = new Set(b.planes.map((pl) => pl.texture));
+      expect(texs.has("textures/skies/yavin")).toBe(true);
+      for (const t of texs) expect(["textures/skies/yavin", "system/caulk"]).toContain(t);
+    }
+    // lid bottom face is sky
+    const lid = p.file.mapDoc.worldBrushes[before + 4];
+    const bottoms = lid.planes.filter((pl) => pl.texture === "textures/skies/yavin");
+    expect(bottoms).toHaveLength(1);
+    expect(validateNow(p.file).errors).toEqual([]);
   });
 });

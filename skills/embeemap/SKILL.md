@@ -66,8 +66,9 @@ crate `64x64x64`, supply box `128x64x64` (rotates), tapered stack
 
 **Objective kits** (pre-linked entity groups, one multi-select drop):
 `hack-terminal` (USE-button 5 s trigger + console brush + objective),
-`capture-point` (capture volume + counter, 3 caps + objective, 256x256x160
-footprint), `payload-checkpoint` (touch trigger + extend-time +30 s +
+`capture-point` (Team 1 capture volume + single-fire counter + objective +
+defend decomplete, 256x256x128 footprint; defenders start holding via
+`START_TEAM_2`, attacker caps once to complete), `payload-checkpoint` (touch trigger + extend-time +30 s +
 checkpoint + objective).
 
 **Glass & breakables** (brush entities, red dot = breakable, blue = static):
@@ -175,7 +176,13 @@ the rect inside the face.
 and `objective` to an index that exists in Team 1's `.siege` block (add the
 Objective entry there first if needed) → mirror a defend entry for Team 2 if
 the design needs one → place 16–32 `info_player_siegeteam1/2` spawns →
-drop `info_player_intermission` → validate to zero errors.
+drop `info_player_intermission` → validate to zero errors. Wiring the kit
+stamps for you: attackers' captures fire `target3` → counter (single-fire,
+`count 1`) → objective; defender recaps fire `target4` → decomplete (a
+completed objective un-completes; harmless otherwise). Never point the generic
+`target` at the counter — it fires for BOTH teams and feeds defender recaps
+into the attackers' progress. `START_TEAM_2` means defenders start holding
+(first attacker capture takes ~2× `usetime`: neutralize, then own).
 
 **Selectable, deletable solids:** Select tool (`1`) → click a placed brick →
 status names it (`Floor slab · solid #N`) → `Del` removes it; `Ctrl+Z`
@@ -212,4 +219,4 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 `teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
 `pack-project` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
 `teamconfig_*`, `project_pack`).
-26 tools total.
+27 tools total.

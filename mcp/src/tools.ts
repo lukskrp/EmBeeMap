@@ -9,6 +9,7 @@ import { placeBrickOp, placeGlassOp, placeKitOp, placeEntityOp } from "./ops/pla
 import { cutBrushOp, setFieldOp, moveBrushOp, deleteBrushOp, deleteEntityOp } from "./ops/modify";
 import { siegeObjectiveAddOp } from "./ops/siege";
 import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp } from "./ops/world";
+import { skyboxPlaceOp } from "./ops/skybox";
 import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
 import { CodedError, type Envelope } from "./envelope";
@@ -50,6 +51,17 @@ export const TOOLS: ToolDef[] = [
       longName: s("arena long name"), arenaType: s("arena type, default MB"), fraglimit: { type: "integer" },
       includeMapSource: b("also pack maps/<name>.map"),
     }, required: ["project", "out"] },
+  },
+  {
+    name: "skybox_place",
+    description: "Append a 4-wall + lid skybox shell around the map (inner faces sky, outer/caulk) so the game renders sky instead of void flicker. Bounds are outer dimensions; walls run min-z..lid, lid slab lid..lid+16.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      min: vec("shell outer min corner [x,y,z]"),
+      max: vec("shell outer max corner [x,y,z]"),
+      lid: { type: "number", description: "wall top / lid bottom Z" },
+      sky: s("sky shader key (default textures/skies/yavin)"),
+    }, required: ["project", "min", "max", "lid"] },
   },
   {
     name: "project_validate",
@@ -344,6 +356,12 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
         includeMapSource: args["includeMapSource"] === true,
       });
     }
+    case "skybox_place": return writeOp(args, name, (proj) => skyboxPlaceOp(proj, {
+      min: parseVec3(vecArg(args["min"], "min"), "min", false),
+      max: parseVec3(vecArg(args["max"], "max"), "max", false),
+      lid: typeof args["lid"] === "number" ? args["lid"] : (() => { throw new CodedError("USAGE", "lid must be a number"); })(),
+      sky: str(args["sky"]),
+    }));
     case "project_validate": return validateOp(load(args));
     case "project_inspect": return inspectOp(load(args));
     case "project_read": {
