@@ -48,7 +48,7 @@ brush-box --project F --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [-
 worldspawn-set --project F --key K [--value V | --delete]
 overlap-resolve --project F [--max-rounds N] [--strict]
 paint-faces --project F --to TEX [--from TEX] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z]
-faces-query --project F [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--limit N]
+faces-query --project F [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--region x0,y0,z0,x1,y1,z1] [--group-by brush] [--limit N]
 brush-query --project F [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture TEX] [--origin BRICK] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]
 entity-query --project F [--classname C] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1] [--search Q] [--xref NAME] [--limit N]
 pack-project --project F --out F.pk3 [--bsp F.bsp] [--long-name T] [--fraglimit N]

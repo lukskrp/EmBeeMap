@@ -65,4 +65,35 @@ describe("faces-query", () => {
     expect(d.matches).toHaveLength(3);
     expect(d.truncated).toBe(true);
   });
+
+  it("rolls matches up per brush with group-by", () => {
+    const p = fixture();
+    paintFacesOp(p, { index: 0, to: "textures/embeemap_starter/sand", normal: [0, 0, 1], from: "textures/kenney/orange_floor" });
+    const d = facesQueryOp(p, { groupBy: "brush" }) as unknown as {
+      matchingFaces: number; matchingGroups: number; truncated: boolean;
+      groups: { brush: number; faces: number; factoryFaces: number; paintedFaces: number; textures: string[]; at: number[]; originBrick: null }[];
+    };
+    expect(d.matchingFaces).toBe(6);
+    expect(d.matchingGroups).toBe(1);
+    expect(d.groups).toHaveLength(1);
+    const g = d.groups[0];
+    expect(g.brush).toBe(0);
+    expect(g.faces).toBe(6);
+    expect(g.factoryFaces).toBe(5);
+    expect(g.paintedFaces).toBe(1);
+    expect(g.textures.sort()).toEqual(["textures/embeemap_starter/sand", "textures/kenney/orange_floor"]);
+    expect(g.at).toHaveLength(3);
+    expect(d.truncated).toBe(false);
+  });
+
+  it("filters by face region overlap", () => {
+    const p = fixture();
+    // Fixture brush spans [0,0,0]→[512,512,16]: a far-away region matches nothing.
+    const empty = facesQueryOp(p, { region: { min: [10000, 10000, 10000], max: [10001, 10001, 10001] } }) as unknown as { matchingFaces: number };
+    expect(empty.matchingFaces).toBe(0);
+    // A box around the top face interior keeps the top; sides/bottoms drop out.
+    const tops = facesQueryOp(p, { region: { min: [100, 100, 15], max: [200, 200, 17] } }) as unknown as { matchingFaces: number };
+    expect(tops.matchingFaces).toBe(1);
+    expect(() => facesQueryOp(p, { region: { min: [5, 0, 0], max: [0, 0, 0] } })).toThrow();
+  });
 });

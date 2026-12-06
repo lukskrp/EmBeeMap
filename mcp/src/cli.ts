@@ -128,7 +128,7 @@ usage: embee [--json] <command> [options]
   skybox-place --project F --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)
   brush-box --project F --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)
   paint-faces --project F --to TEX [--from TEX] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] (--out F | --in-place | --stdout)
-  faces-query --project F [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--limit N]
+  faces-query --project F [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--region x0,y0,z0,x1,y1,z1] [--group-by brush] [--limit N]
   brush-query --project F [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture TEX] [--origin BRICK] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]
   entity-query --project F [--classname C] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1] [--search Q] [--xref NAME] [--limit N]
   worldspawn-set --project F --key K [--value V | --delete] (--out F | --in-place | --stdout)
@@ -163,7 +163,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "skybox-place": "usage: embee [--json] skybox-place --project <file> --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)",
   "brush-box": "usage: embee [--json] brush-box --project <file> --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)",
   "paint-faces": "usage: embee [--json] paint-faces --project <file> --to <shader> [--from <shader>] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] (--out F | --in-place | --stdout)",
-  "faces-query": "usage: embee [--json] faces-query --project <file> [--from <shader>] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--limit N]",
+  "faces-query": "usage: embee [--json] faces-query --project <file> [--from <shader>] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--region x0,y0,z0,x1,y1,z1] [--group-by brush] [--limit N]",
   "brush-query": "usage: embee [--json] brush-query --project <file> [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture <shader>] [--origin <brick>] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]",
   "entity-query": "usage: embee [--json] entity-query --project <file> [--classname <substr>] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1] [--search Q] [--xref NAME] [--limit N]",
   "worldspawn-set": "usage: embee [--json] worldspawn-set --project <file> --key K [--value V | --delete] (--out F | --in-place | --stdout)",
@@ -251,14 +251,24 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
     console.log(JSON.stringify(env.data, null, 2));
     return;
   }
-  if (cmd === "faces-query") {    const d = env.data as {
+  if (cmd === "faces-query") {
+    const d = env.data as {
       totalFaces: number; matchingFaces: number; matchingBrushes: number; truncated: boolean;
       census: Record<string, number>;
       matches: { brush: number; face: number; normal: number[]; texture: string; originBrick: string | null; placeholder: string | null; area: number | null }[];
+      groups: { brush: number; at: number[] | null; originBrick: string | null; faces: number; factoryFaces: number; paintedFaces: number; textures: string[] }[] | null;
+      matchingGroups: number | null;
     };
     const entries = Object.entries(d.census).sort((a, b) => b[1] - a[1]);
     for (const [t, n] of entries) console.log(`  ${n}  ${t}`);
     console.log(`${d.matchingFaces} matching faces on ${d.matchingBrushes} brushes (of ${d.totalFaces} faces)${d.truncated ? " — truncated, raise --limit" : ""}`);
+    if (d.groups !== null) {
+      console.log(`${d.matchingGroups} brush groups:`);
+      for (const g of d.groups) {
+        const org = g.originBrick ? ` origin=${g.originBrick}` : "";
+        console.log(`  brush #${g.brush} faces=${g.faces} factory=${g.factoryFaces} painted=${g.paintedFaces}${org} at=[${g.at?.join(",") ?? "?"}] ${g.textures.join(", ")}`);
+      }
+    }
     for (const m of d.matches) {
       const org = m.originBrick ? ` origin=${m.originBrick}` : "";
       const unp = m.placeholder ? " UNPAINTED" : "";
@@ -410,15 +420,26 @@ async function main(): Promise<number> {
         return 0;
       }
       case "faces-query": {
-        checkOpts(opts, cmd, ["project", "from", "unpainted", "at", "index", "radius", "normal", "limit"]);
+        checkOpts(opts, cmd, ["project", "from", "unpainted", "at", "index", "radius", "normal", "region", "group-by", "limit"]);
         const project = optString(opts, "project");
         if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
         const atS = optString(opts, "at");
         const indexS = optString(opts, "index");
         const normalS = optString(opts, "normal");
+        const regionS = optString(opts, "region");
+        const groupByS = optString(opts, "group-by");
         const limitS = optString(opts, "limit");
         const radiusS = optString(opts, "radius");
         if (atS !== undefined && indexS !== undefined) throw new CodedError("USAGE", "use one of --at or --index, not both");
+        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+        if (regionS !== undefined) {
+          const parts = regionS.split(",").map((s) => Number(s.trim()));
+          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
+            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
+          }
+          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
+        }
+        if (groupByS !== undefined && groupByS !== "brush") throw new CodedError("USAGE", '--group-by must be brush');
         const proj = loadProjectFile(project);
         const env: Envelope<unknown> = {
           ok: true,
@@ -429,6 +450,8 @@ async function main(): Promise<number> {
             index: indexS === undefined ? undefined : parseNumber(indexS, "--index"),
             radius: radiusS === undefined ? undefined : parseNumber(radiusS, "--radius"),
             normal: normalS === undefined ? undefined : parseVec3(normalS, "--normal", false),
+            region,
+            groupBy: groupByS === undefined ? undefined : "brush",
             limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
           }),
           error: null, code: null, validation: validateNow(proj.file),

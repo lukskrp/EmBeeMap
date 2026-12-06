@@ -117,9 +117,12 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
   set (every brick/glass def default). Repainted faces never match.
 - `faces-query --project F` prints the per-texture census + every face.
   `--unpainted` keeps only factory-finish faces; `--from` / `--normal`
-  (outward, e.g. `0,0,1` for tops) / `--at` / `--index` narrow it; `--limit`
-  caps listed matches while counts stay full. Each match reports brush/face,
-  outward normal, texture, origin brick, face area, and bbox.
+  (outward, e.g. `0,0,1` for tops) / `--at` / `--index` / `--region`
+  (face-bbox overlap) narrow it; `--limit` caps listed matches while counts
+  stay full. `--group-by brush` rolls matches up per brush (faces,
+  factory-vs-painted, textures, stable `at` locator) — the to-do list form.
+  Each match reports brush/face, outward normal, texture, origin brick, face
+  area, and bbox.
 - Brush-level sibling: `brush-query --project F` inventories **objects**
   (bbox, dims, volume, face/texture census, origin brick, factory-vs-painted
   counts, `--region` overlap, `--min-size`/`--max-size`). Each match carries

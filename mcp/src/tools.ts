@@ -120,7 +120,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "faces_query",
-    description: "Read-only face query: per-texture census of all world faces, plus 'still has factory paint' search. Unpainted = face still carries the default placeholder of the object that dropped it (src-stamped brick def textures incl. composite parts, else the global placeholder set). Always reports full counts; matches carry brush/face, outward normal, origin brick, area, and bbox (capped by limit).",
+    description: "Read-only face query: per-texture census of all world faces, plus 'still has factory paint' search. Unpainted = face still carries the default placeholder of the object that dropped it (src-stamped brick def textures incl. composite parts, else the global placeholder set). Filters: shader, unpainted, brush, outward normal, region overlap; groupBy=brush rolls matches up per brush. Always reports full counts; matches carry brush/face, outward normal, origin brick, area, and bbox (capped by limit).",
     inputSchema: { type: "object", properties: {
       project: PROJECT,
       from: s("only faces with this shader"),
@@ -129,6 +129,8 @@ export const TOOLS: ToolDef[] = [
       index: { type: "integer", description: "world brush index" },
       radius: { type: "number", description: "search radius when `at` is outside (default 64)" },
       normal: vec("outward face direction, e.g. [0,0,1] for tops"),
+      region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "face-bbox overlap filter [x0,y0,z0,x1,y1,z1]" },
+      groupBy: { type: "string", enum: ["brush"], description: "roll up matches per brush (factory-vs-painted counts + stable at locator)" },
       limit: { type: "integer", minimum: 1, maximum: 5000, description: "max matches returned (default 200; counts always full)" },
     }, required: ["project"] },
   },
@@ -589,6 +591,17 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       const indexRaw = args["index"];
       const radiusRaw = args["radius"];
       const limitRaw = args["limit"];
+      const regionRaw = args["region"];
+      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+      if (regionRaw !== undefined) {
+        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
+        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
+        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
+          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
+        }
+        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
+      }
+      const groupByRaw = str(args["groupBy"]);
       const proj = load(args);
       return {
         ok: true,
@@ -599,6 +612,8 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
           index: typeof indexRaw === "number" ? indexRaw : undefined,
           radius: typeof radiusRaw === "number" ? radiusRaw : undefined,
           normal: args["normal"] === undefined ? undefined : parseVec3(vecArg(args["normal"], "normal"), "normal", false),
+          region,
+          groupBy: groupByRaw === undefined ? undefined : groupByRaw === "brush" ? "brush" : (() => { throw new CodedError("USAGE", 'groupBy must be "brush"'); })(),
           limit: typeof limitRaw === "number" ? limitRaw : undefined,
         }),
         error: null, code: null, validation: validateNow(proj.file),

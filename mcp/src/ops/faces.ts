@@ -65,6 +65,8 @@ export interface FacesQueryArgs {
   radius?: number;
   index?: number;
   normal?: V3;
+  region?: { min: V3; max: V3 };
+  groupBy?: "brush";
   limit?: number;
 }
 
@@ -96,6 +98,18 @@ export function facesQueryOp(proj: LoadedProject, a: FacesQueryArgs): Record<str
   }
   const n = a.normal !== undefined ? norm3(a.normal) : null;
   if (n && !Number.isFinite(n[0] + n[1] + n[2])) throw new CodedError("USAGE", "--normal must be three finite numbers");
+  if (a.region) {
+    const { min, max } = a.region;
+    if (!(min[0] <= max[0] && min[1] <= max[1] && min[2] <= max[2])) {
+      throw new CodedError("USAGE", "--region min must be below max in every axis");
+    }
+    for (const v of [...min, ...max]) {
+      if (!Number.isFinite(v)) throw new CodedError("USAGE", "--region must be six finite numbers");
+    }
+  }
+  if (a.groupBy !== undefined && a.groupBy !== "brush") {
+    throw new CodedError("USAGE", `--group-by must be brush (got "${a.groupBy}")`);
+  }
   const limit = a.limit ?? 200;
   if (!Number.isInteger(limit) || limit < 1 || limit > 5000) {
     throw new CodedError("USAGE", `--limit must be 1..5000 (got ${a.limit})`);
@@ -115,6 +129,13 @@ export function facesQueryOp(proj: LoadedProject, a: FacesQueryArgs): Record<str
   const matches: FaceMatch[] = [];
   let matchingFaces = 0;
   const brushSet = new Set<number>();
+  const groups = new Map<number, {
+    bbox: { min: V3; max: V3 } | null;
+    originBrick: string | null;
+    textures: Set<string>;
+    faces: number;
+    factoryFaces: number;
+  }>();
   for (const bi of targets) {
     const b = brushes[bi];
     if (!b) continue;
@@ -126,6 +147,30 @@ export function facesQueryOp(proj: LoadedProject, a: FacesQueryArgs): Record<str
       if (from !== undefined && p.texture !== from) return;
       const pl = planes[pi];
       if (n && pl.n[0] * n[0] + pl.n[1] * n[1] + pl.n[2] * n[2] < 0.999) return;
+      if (a.region) {
+        const { min, max } = a.region;
+        const poly = facePolygon(b, pi);
+        let fmin: V3, fmax: V3;
+        if (poly && poly.length >= 3) {
+          fmin = [Infinity, Infinity, Infinity];
+          fmax = [-Infinity, -Infinity, -Infinity];
+          for (const v of poly) {
+            fmin = [Math.min(fmin[0], v[0]), Math.min(fmin[1], v[1]), Math.min(fmin[2], v[2])];
+            fmax = [Math.max(fmax[0], v[0]), Math.max(fmax[1], v[1]), Math.max(fmax[2], v[2])];
+          }
+        } else if (bb) {
+          // Degenerate polygon: fall back to the brush bbox (conservative include).
+          fmin = [...bb.min] as V3;
+          fmax = [...bb.max] as V3;
+        } else {
+          return;
+        }
+        const overlaps =
+          fmin[0] <= max[0] && fmax[0] >= min[0] &&
+          fmin[1] <= max[1] && fmax[1] >= min[1] &&
+          fmin[2] <= max[2] && fmax[2] >= min[2];
+        if (!overlaps) return;
+      }
       const on: V3 = [Math.round(pl.n[0] * 100) / 100, Math.round(pl.n[1] * 100) / 100, Math.round(pl.n[2] * 100) / 100];
       let placeholder: string | null = null;
       if (a.unpainted) {
@@ -136,6 +181,22 @@ export function facesQueryOp(proj: LoadedProject, a: FacesQueryArgs): Record<str
       }
       matchingFaces++;
       brushSet.add(bi);
+      if (a.groupBy === "brush") {
+        let g = groups.get(bi);
+        if (!g) {
+          g = {
+            bbox: bb ? { min: [...bb.min] as V3, max: [...bb.max] as V3 } : null,
+            originBrick: entry?.brick ?? null,
+            textures: new Set<string>(),
+            faces: 0,
+            factoryFaces: 0,
+          };
+          groups.set(bi, g);
+        }
+        g.faces++;
+        g.textures.add(p.texture);
+        if (originSet.includes(p.texture)) g.factoryFaces++;
+      }
       if (matches.length < limit) {
         matches.push({
           brush: bi,
@@ -155,8 +216,26 @@ export function facesQueryOp(proj: LoadedProject, a: FacesQueryArgs): Record<str
     totalFaces,
     matchingFaces,
     matchingBrushes: brushSet.size,
-    truncated: matches.length < matchingFaces,
+    truncated: matches.length < matchingFaces || (a.groupBy === "brush" && groups.size > limit),
     census,
     matches,
+    groups: a.groupBy === "brush" ? [...groups.entries()]
+      .sort(([x], [y]) => x - y)
+      .slice(0, limit)
+      .map(([brush, g]) => ({
+        brush,
+        bbox: g.bbox,
+        at: g.bbox ? [
+          Math.round(((g.bbox.min[0] + g.bbox.max[0]) / 2) * 10) / 10,
+          Math.round(((g.bbox.min[1] + g.bbox.max[1]) / 2) * 10) / 10,
+          Math.round(((g.bbox.min[2] + g.bbox.max[2]) / 2) * 10) / 10,
+        ] as V3 : null,
+        originBrick: g.originBrick,
+        faces: g.faces,
+        factoryFaces: g.factoryFaces,
+        paintedFaces: g.faces - g.factoryFaces,
+        textures: [...g.textures].sort(),
+      })) : null,
+    matchingGroups: a.groupBy === "brush" ? groups.size : null,
   };
 }
