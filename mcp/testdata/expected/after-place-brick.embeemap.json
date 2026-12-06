@@ -1,0 +1,453 @@
+{
+  "app": "EmBeeMap",
+  "version": 1,
+  "savedAt": "2026-01-01T00:00:00.000Z",
+  "mapDoc": {
+    "mapName": "fixture_minimal",
+    "worldspawn": {
+      "classname": "worldspawn",
+      "message": "fixture",
+      "sky": "skies/yavin"
+    },
+    "worldBrushes": [
+      {
+        "planes": [
+          {
+            "p1": [
+              0,
+              0,
+              0
+            ],
+            "p2": [
+              0,
+              512,
+              0
+            ],
+            "p3": [
+              0,
+              512,
+              16
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              512,
+              0,
+              0
+            ],
+            "p2": [
+              512,
+              512,
+              16
+            ],
+            "p3": [
+              512,
+              512,
+              0
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              0,
+              0,
+              0
+            ],
+            "p2": [
+              0,
+              0,
+              16
+            ],
+            "p3": [
+              512,
+              0,
+              16
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              0,
+              512,
+              0
+            ],
+            "p2": [
+              512,
+              512,
+              0
+            ],
+            "p3": [
+              512,
+              512,
+              16
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              0,
+              0,
+              0
+            ],
+            "p2": [
+              512,
+              0,
+              0
+            ],
+            "p3": [
+              512,
+              512,
+              0
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              0,
+              0,
+              16
+            ],
+            "p2": [
+              0,
+              512,
+              16
+            ],
+            "p3": [
+              512,
+              512,
+              16
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          }
+        ]
+      },
+      {
+        "planes": [
+          {
+            "p1": [
+              344,
+              344,
+              16
+            ],
+            "p2": [
+              344,
+              856,
+              16
+            ],
+            "p3": [
+              344,
+              856,
+              32
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              856,
+              344,
+              16
+            ],
+            "p2": [
+              856,
+              856,
+              32
+            ],
+            "p3": [
+              856,
+              856,
+              16
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              344,
+              344,
+              16
+            ],
+            "p2": [
+              344,
+              344,
+              32
+            ],
+            "p3": [
+              856,
+              344,
+              32
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              344,
+              856,
+              16
+            ],
+            "p2": [
+              856,
+              856,
+              16
+            ],
+            "p3": [
+              856,
+              856,
+              32
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              344,
+              344,
+              16
+            ],
+            "p2": [
+              856,
+              344,
+              16
+            ],
+            "p3": [
+              856,
+              856,
+              16
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              344,
+              344,
+              32
+            ],
+            "p2": [
+              344,
+              856,
+              32
+            ],
+            "p3": [
+              856,
+              856,
+              32
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          }
+        ]
+      }
+    ],
+    "entities": [
+      {
+        "id": "inter_1",
+        "classname": "info_player_intermission",
+        "origin": [
+          0,
+          -400,
+          64
+        ],
+        "fields": {
+          "classname": "info_player_intermission",
+          "origin": "0 -400 64",
+          "targetname": "inter_target"
+        }
+      },
+      {
+        "id": "t1a",
+        "classname": "info_player_siegeteam1",
+        "origin": [
+          -300,
+          -350,
+          8
+        ],
+        "fields": {
+          "classname": "info_player_siegeteam1",
+          "origin": "-300 -350 8",
+          "targetname": "t1spawn_a"
+        }
+      },
+      {
+        "id": "t1b",
+        "classname": "info_player_siegeteam1",
+        "origin": [
+          300,
+          -350,
+          8
+        ],
+        "fields": {
+          "classname": "info_player_siegeteam1",
+          "origin": "300 -350 8",
+          "targetname": "t1spawn_b"
+        }
+      },
+      {
+        "id": "t2a",
+        "classname": "info_player_siegeteam2",
+        "origin": [
+          -300,
+          350,
+          8
+        ],
+        "fields": {
+          "classname": "info_player_siegeteam2",
+          "origin": "-300 350 8",
+          "targetname": "t2spawn_a"
+        }
+      },
+      {
+        "id": "t2b",
+        "classname": "info_player_siegeteam2",
+        "origin": [
+          300,
+          350,
+          8
+        ],
+        "fields": {
+          "classname": "info_player_siegeteam2",
+          "origin": "300 350 8",
+          "targetname": "t2spawn_b"
+        }
+      },
+      {
+        "id": "obj_1",
+        "classname": "info_siege_objective",
+        "origin": [
+          0,
+          0,
+          140
+        ],
+        "fields": {
+          "classname": "info_siege_objective",
+          "origin": "0 0 140",
+          "targetname": "obj1",
+          "objective": "1",
+          "side": "1"
+        }
+      },
+      {
+        "id": "decomp_1",
+        "classname": "info_siege_decomplete",
+        "origin": [
+          0,
+          380,
+          64
+        ],
+        "fields": {
+          "classname": "info_siege_decomplete",
+          "origin": "0 380 64",
+          "targetname": "obj1_defend",
+          "objective": "1",
+          "side": "2"
+        }
+      }
+    ]
+  },
+  "siege": {
+    "mapName": "fixture_minimal",
+    "teams": {
+      "team1": "Alpha",
+      "team2": "Beta"
+    },
+    "blocks": {
+      "Alpha": {
+        "name": "Alpha",
+        "RequiredObjectives": 1,
+        "Timed": null,
+        "UseTeam": "Alpha_Team",
+        "Objectives": [
+          {
+            "index": 1,
+            "goalname": "Take it",
+            "final": 0
+          }
+        ]
+      },
+      "Beta": {
+        "name": "Beta",
+        "RequiredObjectives": 1,
+        "Timed": null,
+        "UseTeam": "Beta_Team",
+        "Objectives": [
+          {
+            "index": 1,
+            "goalname": "Hold it",
+            "final": 0
+          }
+        ]
+      }
+    }
+  },
+  "teamConfigs": {},
+  "icarusScripts": [],
+  "editor": {
+    "brushTint": [
+      null,
+      null
+    ],
+    "brushSrc": [
+      null,
+      {
+        "brick": "floor",
+        "yaw": 0
+      }
+    ]
+  }
+}

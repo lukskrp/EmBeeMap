@@ -1,0 +1,516 @@
+{
+  "app": "EmBeeMap",
+  "version": 1,
+  "savedAt": "2026-01-01T00:00:00.000Z",
+  "mapDoc": {
+    "mapName": "fixture_minimal",
+    "worldspawn": {
+      "classname": "worldspawn",
+      "message": "fixture",
+      "sky": "skies/yavin"
+    },
+    "worldBrushes": [
+      {
+        "planes": [
+          {
+            "p1": [
+              0,
+              0,
+              0
+            ],
+            "p2": [
+              0,
+              512,
+              0
+            ],
+            "p3": [
+              0,
+              512,
+              16
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              512,
+              0,
+              0
+            ],
+            "p2": [
+              512,
+              512,
+              16
+            ],
+            "p3": [
+              512,
+              512,
+              0
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              0,
+              0,
+              0
+            ],
+            "p2": [
+              0,
+              0,
+              16
+            ],
+            "p3": [
+              512,
+              0,
+              16
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              0,
+              512,
+              0
+            ],
+            "p2": [
+              512,
+              512,
+              0
+            ],
+            "p3": [
+              512,
+              512,
+              16
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              0,
+              0,
+              0
+            ],
+            "p2": [
+              512,
+              0,
+              0
+            ],
+            "p3": [
+              512,
+              512,
+              0
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          },
+          {
+            "p1": [
+              0,
+              0,
+              16
+            ],
+            "p2": [
+              0,
+              512,
+              16
+            ],
+            "p3": [
+              512,
+              512,
+              16
+            ],
+            "texture": "textures/kenney/orange_floor",
+            "xOff": 0,
+            "yOff": 0,
+            "rotation": 0,
+            "xScale": 1,
+            "yScale": 1
+          }
+        ]
+      }
+    ],
+    "entities": [
+      {
+        "id": "inter_1",
+        "classname": "info_player_intermission",
+        "origin": [
+          0,
+          -400,
+          64
+        ],
+        "fields": {
+          "classname": "info_player_intermission",
+          "origin": "0 -400 64",
+          "targetname": "inter_target"
+        }
+      },
+      {
+        "id": "t1a",
+        "classname": "info_player_siegeteam1",
+        "origin": [
+          -300,
+          -350,
+          8
+        ],
+        "fields": {
+          "classname": "info_player_siegeteam1",
+          "origin": "-300 -350 8",
+          "targetname": "t1spawn_a"
+        }
+      },
+      {
+        "id": "t1b",
+        "classname": "info_player_siegeteam1",
+        "origin": [
+          300,
+          -350,
+          8
+        ],
+        "fields": {
+          "classname": "info_player_siegeteam1",
+          "origin": "300 -350 8",
+          "targetname": "t1spawn_b"
+        }
+      },
+      {
+        "id": "t2a",
+        "classname": "info_player_siegeteam2",
+        "origin": [
+          -300,
+          350,
+          8
+        ],
+        "fields": {
+          "classname": "info_player_siegeteam2",
+          "origin": "-300 350 8",
+          "targetname": "t2spawn_a"
+        }
+      },
+      {
+        "id": "t2b",
+        "classname": "info_player_siegeteam2",
+        "origin": [
+          300,
+          350,
+          8
+        ],
+        "fields": {
+          "classname": "info_player_siegeteam2",
+          "origin": "300 350 8",
+          "targetname": "t2spawn_b"
+        }
+      },
+      {
+        "id": "obj_1",
+        "classname": "info_siege_objective",
+        "origin": [
+          0,
+          0,
+          140
+        ],
+        "fields": {
+          "classname": "info_siege_objective",
+          "origin": "0 0 140",
+          "targetname": "obj1",
+          "objective": "1",
+          "side": "1"
+        }
+      },
+      {
+        "id": "decomp_1",
+        "classname": "info_siege_decomplete",
+        "origin": [
+          0,
+          380,
+          64
+        ],
+        "fields": {
+          "classname": "info_siege_decomplete",
+          "origin": "0 380 64",
+          "targetname": "obj1_defend",
+          "objective": "1",
+          "side": "2"
+        }
+      },
+      {
+        "id": "e_p<ID>",
+        "classname": "trigger_capture",
+        "origin": [
+          400,
+          400,
+          0
+        ],
+        "fields": {
+          "classname": "trigger_capture",
+          "origin": "400 400 0",
+          "targetname": "cap_cap",
+          "target": "cap_count",
+          "usetime": "10000",
+          "spawnflags": "8"
+        },
+        "brushes": [
+          {
+            "planes": [
+              {
+                "p1": [
+                  272,
+                  272,
+                  0
+                ],
+                "p2": [
+                  272,
+                  528,
+                  0
+                ],
+                "p3": [
+                  272,
+                  528,
+                  128
+                ],
+                "texture": "system/trigger",
+                "xOff": 0,
+                "yOff": 0,
+                "rotation": 0,
+                "xScale": 1,
+                "yScale": 1
+              },
+              {
+                "p1": [
+                  528,
+                  272,
+                  0
+                ],
+                "p2": [
+                  528,
+                  528,
+                  128
+                ],
+                "p3": [
+                  528,
+                  528,
+                  0
+                ],
+                "texture": "system/trigger",
+                "xOff": 0,
+                "yOff": 0,
+                "rotation": 0,
+                "xScale": 1,
+                "yScale": 1
+              },
+              {
+                "p1": [
+                  272,
+                  272,
+                  0
+                ],
+                "p2": [
+                  272,
+                  272,
+                  128
+                ],
+                "p3": [
+                  528,
+                  272,
+                  128
+                ],
+                "texture": "system/trigger",
+                "xOff": 0,
+                "yOff": 0,
+                "rotation": 0,
+                "xScale": 1,
+                "yScale": 1
+              },
+              {
+                "p1": [
+                  272,
+                  528,
+                  0
+                ],
+                "p2": [
+                  528,
+                  528,
+                  0
+                ],
+                "p3": [
+                  528,
+                  528,
+                  128
+                ],
+                "texture": "system/trigger",
+                "xOff": 0,
+                "yOff": 0,
+                "rotation": 0,
+                "xScale": 1,
+                "yScale": 1
+              },
+              {
+                "p1": [
+                  272,
+                  272,
+                  0
+                ],
+                "p2": [
+                  528,
+                  272,
+                  0
+                ],
+                "p3": [
+                  528,
+                  528,
+                  0
+                ],
+                "texture": "system/trigger",
+                "xOff": 0,
+                "yOff": 0,
+                "rotation": 0,
+                "xScale": 1,
+                "yScale": 1
+              },
+              {
+                "p1": [
+                  272,
+                  272,
+                  128
+                ],
+                "p2": [
+                  272,
+                  528,
+                  128
+                ],
+                "p3": [
+                  528,
+                  528,
+                  128
+                ],
+                "texture": "system/trigger",
+                "xOff": 0,
+                "yOff": 0,
+                "rotation": 0,
+                "xScale": 1,
+                "yScale": 1
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "e_p<ID>",
+        "classname": "target_counter",
+        "origin": [
+          560,
+          400,
+          0
+        ],
+        "fields": {
+          "classname": "target_counter",
+          "origin": "560 400 0",
+          "targetname": "cap_count",
+          "target": "cap_obj",
+          "count": "3"
+        }
+      },
+      {
+        "id": "e_p<ID>",
+        "classname": "info_siege_objective",
+        "origin": [
+          400,
+          400,
+          160
+        ],
+        "fields": {
+          "classname": "info_siege_objective",
+          "origin": "400 400 160",
+          "targetname": "cap_obj",
+          "objective": "2",
+          "side": "1",
+          "icon": "gfx/mp/cap_point"
+        }
+      }
+    ]
+  },
+  "siege": {
+    "mapName": "fixture_minimal",
+    "teams": {
+      "team1": "Alpha",
+      "team2": "Beta"
+    },
+    "blocks": {
+      "Alpha": {
+        "name": "Alpha",
+        "RequiredObjectives": 1,
+        "Timed": null,
+        "UseTeam": "Alpha_Team",
+        "Objectives": [
+          {
+            "index": 1,
+            "goalname": "Take it",
+            "final": 0
+          },
+          {
+            "index": 2,
+            "goalname": "Capture",
+            "final": 0
+          }
+        ]
+      },
+      "Beta": {
+        "name": "Beta",
+        "RequiredObjectives": 1,
+        "Timed": null,
+        "UseTeam": "Beta_Team",
+        "Objectives": [
+          {
+            "index": 1,
+            "goalname": "Hold it",
+            "final": 0
+          }
+        ]
+      }
+    }
+  },
+  "teamConfigs": {},
+  "icarusScripts": [],
+  "editor": {
+    "brushTint": [
+      null
+    ],
+    "brushSrc": [
+      null
+    ],
+    "groups": [
+      {
+        "id": "g_cli1",
+        "name": "Capture cap",
+        "memberIds": [
+          "e_p<ID>",
+          "e_p<ID>",
+          "e_p<ID>"
+        ]
+      }
+    ]
+  }
+}

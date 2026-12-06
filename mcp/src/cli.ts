@@ -17,19 +17,30 @@ import { inspectOp } from "./ops/inspect";
 import { exportMapOp, exportSiegeOp } from "./ops/export";
 import { paletteOp } from "./ops/palette";
 import { registryOp } from "./ops/registry";
+import { placeBrickOp, placeGlassOp, placeKitOp, placeEntityOp } from "./ops/place";
+import { cutBrushOp, setFieldOp, moveBrushOp, deleteBrushOp, deleteEntityOp } from "./ops/modify";
 import { loadProjectFile } from "./project";
 import { CodedError, type Envelope } from "./envelope";
+import { commitChange, normalizeEditorArrays, parseNumber, parseSide, parseVec3, resolveWriteTarget, validateNow } from "./ops/common";
+import { serializeProject } from "../../src/lib/projectFile";
+import type { LoadedProject } from "./project";
 import appPkg from "../../package.json";
 
 const VERSION = (appPkg as { version?: string }).version ?? "0.1.0";
 
 type GlobalFlags = { json: boolean; help: boolean };
 
-function parseArgs(argv: string[]): { cmd: string; rest: string[]; flags: GlobalFlags; opts: Record<string, string | true> } {
+function parseArgs(argv: string[]): { cmd: string; rest: string[]; flags: GlobalFlags; opts: Record<string, string | true | string[]> } {
   const rest: string[] = [];
-  const opts: Record<string, string | true> = {};
+  const opts: Record<string, string | true | string[]> = {};
   let json = false;
   let help = false;
+  const setOpt = (key: string, value: string | true) => {
+    const cur = opts[key];
+    if (cur === undefined) opts[key] = value;
+    else if (Array.isArray(cur)) cur.push(value as string);
+    else opts[key] = [cur as string, value as string];
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") { json = true; continue; }
@@ -37,12 +48,12 @@ function parseArgs(argv: string[]): { cmd: string; rest: string[]; flags: Global
     if (a.startsWith("--")) {
       const eq = a.indexOf("=");
       if (eq >= 0) {
-        opts[a.slice(2, eq)] = a.slice(eq + 1);
+        setOpt(a.slice(2, eq), a.slice(eq + 1));
       } else {
         const key = a.slice(2);
         const next = argv[i + 1];
-        if (next !== undefined && !next.startsWith("--")) { opts[key] = next; i++; }
-        else opts[key] = true;
+        if (next !== undefined && !next.startsWith("--")) { setOpt(key, next); i++; }
+        else setOpt(key, true);
       }
       continue;
     }
@@ -52,9 +63,24 @@ function parseArgs(argv: string[]): { cmd: string; rest: string[]; flags: Global
   return { cmd: cmd ?? "", rest: tail, flags: { json, help }, opts };
 }
 
-function optString(opts: Record<string, string | true>, name: string): string | undefined {
+function optString(opts: Record<string, unknown>, name: string): string | undefined {
   const v = opts[name];
-  return typeof v === "string" ? v : undefined;
+  if (typeof v === "string") return v;
+  if (Array.isArray(v)) return typeof v[v.length - 1] === "string" ? (v[v.length - 1] as string) : undefined;
+  return undefined;
+}
+
+function optList(opts: Record<string, unknown>, name: string): string[] {
+  const v = opts[name];
+  if (typeof v === "string") return [v];
+  if (Array.isArray(v)) return v.filter((x): x is string => typeof x === "string");
+  return [];
+}
+
+function optFlag(opts: Record<string, unknown>, name: string): boolean | undefined {
+  const v = opts[name];
+  if (v === undefined) return undefined;
+  return v === true || v === "true";
 }
 
 function usageError(message: string): never {
@@ -70,14 +96,32 @@ usage: embee [--json] <command> [options]
   export-siege --project F (--out F | --stdout)
   palette [--search q]              droppable entities + NPCs
   registry [--classname C]          entity definitions
+  place-brick --project F --brick ID --at x,y,z [--texture T] [--yaw N] [--allow-overlaps] (--out F | --in-place | --stdout)
+  place-glass --project F --glass ID --at x,y,z [--texture T] [--yaw N] [--allow-overlaps] (--out F | --in-place | --stdout)
+  place-kit --project F --kit ID --at x,y,z [--side 1|2] (--out F | --in-place | --stdout)
+  place-entity --project F --class C --at x,y,z [--set k=v ...] [--side 1|2] [--npc-behavior B] (--out F | --in-place | --stdout)
+  cut-brush --project F --at x,y,z [--radius R] --plane xy|xz|yz --rect u0,v0,u1,v1 --mode in|out (--out F | --in-place | --stdout)
+  set-field --project F (--id ID | --targetname T) --key K [--value V | --delete] (--out F | --in-place | --stdout)
+  move-brush --project F --at x,y,z [--radius R] --by dx,dy,dz (--out F | --in-place | --stdout)
+  delete-brush --project F --at x,y,z [--radius R] (--out F | --in-place | --stdout)
+  delete-entity --project F (--id ID | --targetname T) (--out F | --in-place | --stdout)
   help [command] | version
-exit codes: 0 ok · 1 validation errors · 2 usage/IO errors`,
+exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/IO errors`,
   validate: "usage: embee [--json] validate --project <file.embeemap.json>",
   inspect: "usage: embee [--json] inspect --project <file.embeemap.json>",
   "export-map": "usage: embee export-map --project <file> (--out <file.map> | --stdout)",
   "export-siege": "usage: embee export-siege --project <file> (--out <file.siege> | --stdout)",
   palette: "usage: embee [--json] palette [--search <query>]",
   registry: "usage: embee [--json] registry [--classname <classname>]",
+  "place-brick": "usage: embee [--json] place-brick --project <file> --brick <id> --at x,y,z [--texture T] [--yaw N] [--allow-overlaps] (--out F | --in-place | --stdout)",
+  "place-glass": "usage: embee [--json] place-glass --project <file> --glass <id> --at x,y,z [--texture T] [--yaw N] [--allow-overlaps] (--out F | --in-place | --stdout)",
+  "place-kit": "usage: embee [--json] place-kit --project <file> --kit <id> --at x,y,z [--side 1|2] (--out F | --in-place | --stdout)",
+  "place-entity": "usage: embee [--json] place-entity --project <file> --class <classname> --at x,y,z [--set k=v ...] [--side 1|2] [--npc-behavior guard|patrol|wander] (--out F | --in-place | --stdout)",
+  "cut-brush": "usage: embee [--json] cut-brush --project <file> --at x,y,z [--radius R] --plane xy|xz|yz --rect u0,v0,u1,v1 --mode in|out (--out F | --in-place | --stdout)",
+  "set-field": "usage: embee [--json] set-field --project <file> (--id ID | --targetname T) --key K [--value V | --delete] (--out F | --in-place | --stdout)",
+  "move-brush": "usage: embee [--json] move-brush --project <file> --at x,y,z [--radius R] --by dx,dy,dz (--out F | --in-place | --stdout)",
+  "delete-brush": "usage: embee [--json] delete-brush --project <file> --at x,y,z [--radius R] (--out F | --in-place | --stdout)",
+  "delete-entity": "usage: embee [--json] delete-entity --project <file> (--id ID | --targetname T) (--out F | --in-place | --stdout)",
 };
 
 function humanIssues(env: Envelope<unknown>): string[] {
@@ -85,6 +129,43 @@ function humanIssues(env: Envelope<unknown>): string[] {
   for (const e of env.validation.errors) lines.push(`${e.code} [error] ${e.message}`);
   for (const w of env.validation.warnings) lines.push(`${w.code} [${w.severity}] ${w.message}`);
   return lines;
+}
+
+function printMutating(env: Envelope<Record<string, unknown>>, raw: boolean): void {
+  for (const l of humanIssues(env)) (raw ? console.error : console.log)(l);
+  if (!env.ok) {
+    if (env.error) console.log(env.error);
+    return;
+  }
+  const d = (env.data ?? {}) as Record<string, unknown>;
+  if (raw && typeof d["text"] === "string") {
+    const t = d["text"];
+    process.stdout.write(t.endsWith("\n") ? t : t + "\n");
+    return;
+  }
+  if (typeof d["path"] === "string") console.log(`wrote ${d["path"]}`);
+  else if (typeof d["text"] === "string") console.log(d["text"]);
+  else console.log("ok");
+}
+
+function parseRectArg(raw: string | undefined): [number, number, number, number] {
+  if (typeof raw !== "string") throw new CodedError("USAGE", 'missing --rect "u0,v0,u1,v1"');
+  const parts = raw.split(",").map((s) => Number(s.trim()));
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) {
+    throw new CodedError("USAGE", `rect must be four finite numbers "u0,v0,u1,v1", got "${raw}"`);
+  }
+  return [parts[0], parts[1], parts[2], parts[3]];
+}
+
+function checkOpts(opts: Record<string, unknown>, cmd: string, allowed: string[]): void {
+  for (const k of Object.keys(opts)) {
+    if (!allowed.includes(k)) throw new CodedError("USAGE", `--${k} does not apply to ${cmd} (see: embee help ${cmd})`);
+  }
+}
+
+function finishMutating(env: Envelope<Record<string, unknown>>, json: boolean, raw: boolean): void {
+  if (json) console.log(JSON.stringify(env));
+  else printMutating(env, raw);
 }
 
 function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }): void {
@@ -119,6 +200,37 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
     console.log(JSON.stringify(env.data, null, 2));
     return;
   }
+}
+
+function runMutating(
+  cmd: string,
+  opts: Record<string, unknown>,
+  mutate: (proj: LoadedProject) => Record<string, unknown>
+): { code: number; envelope: Envelope<Record<string, unknown>> } {
+  const project = optString(opts, "project");
+  if (!project) throw new CodedError("USAGE", `missing --project <file> (${HELP[cmd] ?? cmd})`);
+  if ("out" in opts && typeof opts["out"] !== "string") throw new CodedError("USAGE", "--out needs a file path");
+  const target = resolveWriteTarget(
+    { out: optString(opts, "out"), inPlace: optFlag(opts, "in-place"), stdout: optFlag(opts, "stdout") },
+    cmd
+  );
+  const proj = loadProjectFile(project);
+  normalizeEditorArrays(proj.file);
+  const before = validateNow(proj.file).errors;
+  let summary: Record<string, unknown>;
+  try {
+    summary = mutate(proj);
+  } catch (e) {
+    if (e instanceof CodedError) {
+      return {
+        code: e.code === "VALIDATION" ? 1 : 2,
+        envelope: { ok: false, data: null, error: e.message, code: e.code, validation: validateNow(proj.file) },
+      };
+    }
+    throw e;
+  }
+  const env = commitChange(proj, before, target, summary, serializeProject);
+  return { code: env.ok ? 0 : 1, envelope: env };
 }
 
 async function main(): Promise<number> {
@@ -187,6 +299,124 @@ async function main(): Promise<number> {
         }
         printHuman(cmd, env, {});
         return 0;
+      }
+      case "place-brick": {
+        checkOpts(opts, cmd, ["project", "brick", "at", "texture", "yaw", "allow-overlaps", "out", "stdout", "in-place"]);
+        const brick = optString(opts, "brick");
+        if (!brick) throw new CodedError("USAGE", "missing --brick <id>");
+        const at = parseVec3(optString(opts, "at"), "--at", true);
+        const yawS = optString(opts, "yaw");
+        const { envelope } = runMutating(cmd, opts, (proj) =>
+          placeBrickOp(proj, {
+            brick, at,
+            texture: optString(opts, "texture"),
+            yaw: yawS === undefined ? undefined : parseNumber(yawS, "--yaw"),
+            allowOverlap: optFlag(opts, "allow-overlaps") === true,
+          })
+        );
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "place-glass": {
+        checkOpts(opts, cmd, ["project", "glass", "at", "texture", "yaw", "allow-overlaps", "out", "stdout", "in-place"]);
+        const glass = optString(opts, "glass");
+        if (!glass) throw new CodedError("USAGE", "missing --glass <id>");
+        const at = parseVec3(optString(opts, "at"), "--at", true);
+        const yawS = optString(opts, "yaw");
+        const { envelope } = runMutating(cmd, opts, (proj) =>
+          placeGlassOp(proj, {
+            glass, at,
+            texture: optString(opts, "texture"),
+            yaw: yawS === undefined ? undefined : parseNumber(yawS, "--yaw"),
+            allowOverlap: optFlag(opts, "allow-overlaps") === true,
+          })
+        );
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "place-kit": {
+        checkOpts(opts, cmd, ["project", "kit", "at", "side", "out", "stdout", "in-place"]);
+        const kit = optString(opts, "kit");
+        if (!kit) throw new CodedError("USAGE", "missing --kit <id>");
+        const at = parseVec3(optString(opts, "at"), "--at", true);
+        const side = parseSide(optString(opts, "side"));
+        const { envelope } = runMutating(cmd, opts, (proj) => placeKitOp(proj, { kit, at, side }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "place-entity": {
+        checkOpts(opts, cmd, ["project", "class", "at", "set", "side", "npc-behavior", "out", "stdout", "in-place"]);
+        const classname = optString(opts, "class");
+        if (!classname) throw new CodedError("USAGE", "missing --class <classname>");
+        const at = parseVec3(optString(opts, "at"), "--at", true);
+        const set: Record<string, string> = {};
+        for (const s of optList(opts, "set")) {
+          const eq = s.indexOf("=");
+          if (eq < 1) throw new CodedError("USAGE", `--set entries must be key=value, got "${s}"`);
+          set[s.slice(0, eq)] = s.slice(eq + 1);
+        }
+        const side = parseSide(optString(opts, "side"));
+        const npcBehavior = optString(opts, "npc-behavior") ?? "guard";
+        const { envelope } = runMutating(cmd, opts, (proj) => placeEntityOp(proj, { classname, at, set, side, npcBehavior }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "cut-brush": {
+        checkOpts(opts, cmd, ["project", "at", "radius", "plane", "rect", "mode", "out", "stdout", "in-place"]);
+        const at = parseVec3(optString(opts, "at"), "--at", true);
+        const plane = optString(opts, "plane");
+        if (!plane) throw new CodedError("USAGE", "missing --plane xy|xz|yz");
+        const mode = optString(opts, "mode");
+        if (!mode) throw new CodedError("USAGE", "missing --mode in|out");
+        const rect = parseRectArg(optString(opts, "rect"));
+        const radiusS = optString(opts, "radius");
+        const { envelope } = runMutating(cmd, opts, (proj) => cutBrushOp(proj, {
+          at, plane, mode, rect,
+          radius: radiusS === undefined ? undefined : parseNumber(radiusS, "--radius"),
+        }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "set-field": {
+        checkOpts(opts, cmd, ["project", "id", "targetname", "key", "value", "delete", "out", "stdout", "in-place"]);
+        const key = optString(opts, "key");
+        if (!key) throw new CodedError("USAGE", "missing --key");
+        const del = optFlag(opts, "delete");
+        const value = optString(opts, "value");
+        const { envelope } = runMutating(cmd, opts, (proj) => setFieldOp(proj, {
+          id: optString(opts, "id"), targetname: optString(opts, "targetname"), key, value, remove: del,
+        }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "move-brush": {
+        checkOpts(opts, cmd, ["project", "at", "radius", "by", "out", "stdout", "in-place"]);
+        const at = parseVec3(optString(opts, "at"), "--at", true);
+        const byRaw = parseVec3(optString(opts, "by"), "--by", false);
+        const radiusS = optString(opts, "radius");
+        const { envelope } = runMutating(cmd, opts, (proj) => moveBrushOp(proj, {
+          at, by: [byRaw[0], byRaw[1], byRaw[2]],
+          radius: radiusS === undefined ? undefined : parseNumber(radiusS, "--radius"),
+        }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "delete-brush": {
+        checkOpts(opts, cmd, ["project", "at", "radius", "out", "stdout", "in-place"]);
+        const at = parseVec3(optString(opts, "at"), "--at", true);
+        const radiusS = optString(opts, "radius");
+        const { envelope } = runMutating(cmd, opts, (proj) => deleteBrushOp(proj, {
+          at, radius: radiusS === undefined ? undefined : parseNumber(radiusS, "--radius"),
+        }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "delete-entity": {
+        checkOpts(opts, cmd, ["project", "id", "targetname", "out", "stdout", "in-place"]);
+        const id = optString(opts, "id"), targetname = optString(opts, "targetname");
+        const { envelope } = runMutating(cmd, opts, (proj) => deleteEntityOp(proj, { id, targetname }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
       }
       default:
         return usageError(`unknown command "${cmd}". ${HELP[""]}`);

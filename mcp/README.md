@@ -25,12 +25,28 @@ export-map --project map.embeemap.json (--out out.map | --stdout)
 export-siege --project map.embeemap.json (--out out.siege | --stdout)
 palette [--search query]                        # droppable entities + NPCs
 registry [--classname X]                        # entity definitions (spec JSON)
+place-brick --project F --brick ID --at x,y,z   # + --out F | --in-place | --stdout
+place-glass --project F --glass ID --at x,y,z
+place-kit --project F --kit ID --at x,y,z [--side 1|2]
+place-entity --project F --class C --at x,y,z [--set k=v ...]
+cut-brush --project F --at x,y,z --plane xy|xz|yz --rect u0,v0,u1,v1 --mode in|out
+set-field --project F (--id ID | --targetname T) --key K (--value V | --delete)
+move-brush --project F --at x,y,z --by dx,dy,dz
+delete-brush --project F --at x,y,z
+delete-entity --project F (--id ID | --targetname T)
 help [command] | version
 ```
 
-Exit codes: `0` ok (warnings allowed) · `1` validation errors · `2` usage/IO errors.
+Every write op ends with `--out <file>` (new file), `--in-place` (explicit
+overwrite), or `--stdout`. Choose exactly one. Add `--allow-overlaps` to
+brick/glass drops to bypass the default snap/no-overlap rule. Brush targets
+are resolved per call from `--at x,y,z` (+ optional `--radius`) — there are
+no durable brush indices. Entity targets use stable `--id` or `--targetname`.
+
+Exit codes: `0` ok (warnings allowed) · `1` validation errors **or refusals** · `2` usage/IO errors.
 `--json` prints one envelope object: `{ok, data, error, code, validation:{errors[], warnings[]}}`
-(except `--stdout` raw artifacts, which cannot share stdout with JSON).
+(except `--stdout`, which emits the artifact/project text; with `--json` the
+envelope carries that text in `data.text`).
 
 Examples:
 
@@ -40,6 +56,8 @@ node mcp/dist/cli.js validate --project mymap.embeemap.json --json
 node mcp/dist/cli.js inspect --project mymap.embeemap.json --json
 node mcp/dist/cli.js export-map --project mymap.embeemap.json --out mymap.map
 node mcp/dist/cli.js export-siege --project mymap.embeemap.json --stdout
+node mcp/dist/cli.js place-brick --project mymap.embeemap.json --brick floor --at 600,600,16 --out draft.embeemap.json --json
+node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --plane xy --rect 576,576,768,768 --mode out --out draft.embeemap.json
 ```
 
 ## Wire into an agent
@@ -71,7 +89,8 @@ claude mcp add --transport stdio embeemap -- node /abs/path/to/EmBeeMap/mcp/dist
 ## Rules (enforced by `mcp/__tests__/cli.test.ts`)
 
 - **Bytes in, bytes out.** Ops never mutate the input file. No `--in-place` until Phase 2.
-- **Headless-only imports.** `mcp/src` may import app `lib/` pure modules only.
+- **Validate-delta gate.** Every mutating op validates the result and refuses to write (exit 1) if it introduced NEW errors vs the input — so an agent can iterate on an already-imperfect map. A real example in the fixtures: `place-kit capture-point` stamps `objective: 2`; with no `Objective2` in the siege block the gate refuses with `E3`.
+- **No brush indices cross calls.** Ops resolve targets per call from position (`--at`), never return index handles; tests verify a stale position reference resolves safely after deletion.
   Blocked: the zustand store, `assets` (Vite PNG imports), `tga`, `tauriActions`,
   hotkeys with window listeners, `three`, `react`, `zustand`, any `components/`
   or `hooks/`. A test greps every `mcp/src` import line for these.

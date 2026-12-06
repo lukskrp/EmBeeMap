@@ -27,8 +27,8 @@ export function fail<T>(code: ErrorCode, error: string, validation?: ValidationR
 
 /** Thrown for usage/IO problems; mapped to exit code 2. */
 export class CodedError extends Error {
-  readonly code: Exclude<ErrorCode, "VALIDATION">;
-  constructor(code: Exclude<ErrorCode, "VALIDATION">, message: string) {
+  readonly code: ErrorCode;
+  constructor(code: ErrorCode, message: string) {
     super(message);
     this.code = code;
   }
