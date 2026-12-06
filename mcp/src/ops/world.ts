@@ -11,6 +11,18 @@ import type { TeamConfig } from "../../../src/types/teamconfig";
 import type { LoadedProject } from "../project";
 import { CodedError } from "../envelope";
 
+export interface WorldspawnSetArgs { key: string; value?: string; remove?: boolean }
+
+export function worldspawnSetOp(proj: LoadedProject, a: WorldspawnSetArgs): Record<string, unknown> {
+  const key = a.key.trim();
+  if (!key) throw new CodedError("USAGE", "key is required (e.g. ambient, sky, message)");
+  if (key === "classname") throw new CodedError("USAGE", "classname is fixed");
+  if (a.remove) delete proj.file.mapDoc.worldspawn[key];
+  else if (a.value === undefined) throw new CodedError("USAGE", "value is required (or --delete)");
+  else proj.file.mapDoc.worldspawn[key] = a.value;
+  return { kind: "worldspawn-set", key, value: a.remove ? null : (a.value as string) };
+}
+
 export interface TeamTarget { team: "team1" | "team2" }
 
 function teamBlock(proj: LoadedProject, team: "team1" | "team2"): { blockName: string; block: SiegeBlock } {

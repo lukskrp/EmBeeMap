@@ -28,11 +28,14 @@ function plane(p1: V3, p2: V3, p3: V3, texture: string): BrushPlane {
   return { p1, p2, p3, texture, xOff: 0, yOff: 0, rotation: 0, xScale: 1, yScale: 1 };
 }
 
+/** One texture per outward face direction. */
+export interface FaceTextures { px: string; nx: string; py: string; ny: string; pz: string; nz: string }
+
 /**
  * Axis-aligned box with one texture per outward direction. Point orders are
  * identical to sample.ts boxBrush (whose maps render with correct facing).
  */
-function dirBox(min: V3, max: V3, t: { px: string; nx: string; py: string; ny: string; pz: string; nz: string }): Brush {
+export function dirBox(min: V3, max: V3, t: FaceTextures): Brush {
   const [x0, y0, z0] = min, [x1, y1, z1] = max;
   return {
     planes: [

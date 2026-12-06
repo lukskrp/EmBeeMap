@@ -8,8 +8,9 @@ import { registryOp } from "./ops/registry";
 import { placeBrickOp, placeGlassOp, placeKitOp, placeEntityOp } from "./ops/place";
 import { cutBrushOp, setFieldOp, moveBrushOp, deleteBrushOp, deleteEntityOp } from "./ops/modify";
 import { siegeObjectiveAddOp } from "./ops/siege";
-import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp } from "./ops/world";
+import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp, worldspawnSetOp } from "./ops/world";
 import { skyboxPlaceOp } from "./ops/skybox";
+import { brushBoxOp } from "./ops/box";
 import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
 import { CodedError, type Envelope } from "./envelope";
@@ -62,6 +63,31 @@ export const TOOLS: ToolDef[] = [
       lid: { type: "number", description: "wall top / lid bottom Z" },
       sky: s("sky shader key (default textures/skies/yavin)"),
     }, required: ["project", "min", "max", "lid"] },
+  },
+  {
+    name: "brush_box",
+    description: "Append one axis-aligned box: world brush, or brush-entity wrapper (trigger_hurt kill volumes, func_ statics). Faces default to one texture with per-direction overrides. Exact bounds (grid-snapped).",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      min: vec("box min corner [x,y,z]"),
+      max: vec("box max corner [x,y,z]"),
+      texture: s("face texture for all faces (e.g. textures/embeemap_starter/rock)"),
+      faces: { type: "object", description: "per-direction overrides {px,nx,py,ny,pz,nz}", additionalProperties: { type: "string" } },
+      entity: s("optional brush-entity classname (e.g. trigger_hurt)"),
+      set: { type: "object", additionalProperties: { type: "string" }, description: "entity field name -> string value" },
+      targetname: s("optional entity targetname"),
+      allowOverlaps: b("skip overlap block for solid boxes (triggers never block)"),
+    }, required: ["project", "min", "max", "texture"] },
+  },
+  {
+    name: "worldspawn_set",
+    description: "Set or delete one worldspawn key (ambient fill light, sky, message, music...). Exported to .map verbatim.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      key: s("worldspawn key (e.g. ambient)"),
+      value: s("new string value (mutually exclusive with remove)"),
+      remove: b("delete the key instead"),
+    }, required: ["project", "key"] },
   },
   {
     name: "project_validate",
@@ -362,6 +388,39 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       lid: typeof args["lid"] === "number" ? args["lid"] : (() => { throw new CodedError("USAGE", "lid must be a number"); })(),
       sky: str(args["sky"]),
     }));
+    case "brush_box": return writeOp(args, name, (proj) => {
+      const setRaw = args["set"];
+      const set: Record<string, string> = {};
+      if (setRaw && typeof setRaw === "object" && !Array.isArray(setRaw)) {
+        for (const [k, v] of Object.entries(setRaw)) {
+          if (typeof v === "string" || typeof v === "number") set[k] = String(v);
+          else throw new CodedError("USAGE", `set["${k}"] must be a string`);
+        }
+      }
+      const facesRaw = args["faces"];
+      const faces: Record<string, string> = {};
+      if (facesRaw && typeof facesRaw === "object" && !Array.isArray(facesRaw)) {
+        for (const [k, v] of Object.entries(facesRaw)) {
+          if (typeof v !== "string") throw new CodedError("USAGE", `faces["${k}"] must be a string`);
+          if (!["px", "nx", "py", "ny", "pz", "nz"].includes(k)) throw new CodedError("USAGE", `faces key must be one of px,nx,py,ny,pz,nz (got "${k}")`);
+          faces[k] = v;
+        }
+      }
+      const texture = str(args["texture"]);
+      if (!texture) throw new CodedError("USAGE", "texture is required");
+      return brushBoxOp(proj, {
+        min: parseVec3(vecArg(args["min"], "min"), "min", true),
+        max: parseVec3(vecArg(args["max"], "max"), "max", true),
+        texture, faces,
+        entity: str(args["entity"]), set, targetname: str(args["targetname"]),
+        allowOverlap: args["allowOverlaps"] === true,
+      });
+    });
+    case "worldspawn_set": return writeOp(args, name, (proj) => {
+      const key = str(args["key"]);
+      if (!key) throw new CodedError("USAGE", "key is required");
+      return worldspawnSetOp(proj, { key, value: str(args["value"]), remove: args["remove"] === true });
+    });
     case "project_validate": return validateOp(load(args));
     case "project_inspect": return inspectOp(load(args));
     case "project_read": {

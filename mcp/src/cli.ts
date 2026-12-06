@@ -20,8 +20,9 @@ import { registryOp } from "./ops/registry";
 import { placeBrickOp, placeGlassOp, placeKitOp, placeEntityOp } from "./ops/place";
 import { cutBrushOp, setFieldOp, moveBrushOp, deleteBrushOp, deleteEntityOp } from "./ops/modify";
 import { siegeObjectiveAddOp } from "./ops/siege";
-import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp } from "./ops/world";
+import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp, worldspawnSetOp } from "./ops/world";
 import { skyboxPlaceOp } from "./ops/skybox";
+import { brushBoxOp } from "./ops/box";
 import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
 import { CodedError, type Envelope } from "./envelope";
@@ -120,6 +121,8 @@ usage: embee [--json] <command> [options]
   teamconfig-class-remove --project F --team team1|team2 --class NAME (--out F | --in-place | --stdout)
   pack-project --project F --out F.pk3 [--bsp F.bsp] [--long-name T] [--arena-type MB] [--fraglimit N] [--include-map-source]
   skybox-place --project F --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)
+  brush-box --project F --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)
+  worldspawn-set --project F --key K [--value V | --delete] (--out F | --in-place | --stdout)
   help [command] | version
 exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/IO errors`,
   validate: "usage: embee [--json] validate --project <file.embeemap.json>",
@@ -148,6 +151,8 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "teamconfig-class-remove": "usage: embee [--json] teamconfig-class-remove --project <file> --team team1|team2 --class NAME (--out F | --in-place | --stdout)",
   "pack-project": "usage: embee [--json] pack-project --project <file> --out <file.pk3> [--bsp <file.bsp>] [--long-name T] [--arena-type MB] [--fraglimit N] [--include-map-source]",
   "skybox-place": "usage: embee [--json] skybox-place --project <file> --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)",
+  "brush-box": "usage: embee [--json] brush-box --project <file> --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)",
+  "worldspawn-set": "usage: embee [--json] worldspawn-set --project <file> --key K [--value V | --delete] (--out F | --in-place | --stdout)",
 };
 
 function humanIssues(env: Envelope<unknown>): string[] {
@@ -573,6 +578,46 @@ async function main(): Promise<number> {
           max: parseVec3(optString(opts, "max"), "--max", false),
           lid: lid === undefined ? usageError("missing --lid N") : parseNumber(lid, "--lid"),
           sky: optString(opts, "sky"),
+        }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "brush-box": {
+        checkOpts(opts, cmd, [
+          "project", "min", "max", "texture", "face", "entity", "set", "targetname", "allow-overlaps",
+          "out", "stdout", "in-place",
+        ]);
+        const texture = optString(opts, "texture");
+        if (!texture) throw new CodedError("USAGE", "missing --texture <shader>");
+        const faces: Record<string, string> = {};
+        for (const f of optList(opts, "face")) {
+          const eq = f.indexOf("=");
+          if (eq < 1) throw new CodedError("USAGE", `--face entries must be AXIS=texture, got "${f}"`);
+          faces[f.slice(0, eq)] = f.slice(eq + 1);
+        }
+        const set: Record<string, string> = {};
+        for (const s of optList(opts, "set")) {
+          const eq = s.indexOf("=");
+          if (eq < 1) throw new CodedError("USAGE", `--set entries must be key=value, got "${s}"`);
+          set[s.slice(0, eq)] = s.slice(eq + 1);
+        }
+        const { envelope } = runMutating(cmd, opts, (proj) => brushBoxOp(proj, {
+          min: parseVec3(optString(opts, "min"), "--min", true),
+          max: parseVec3(optString(opts, "max"), "--max", true),
+          texture, faces,
+          entity: optString(opts, "entity"), set,
+          targetname: optString(opts, "targetname"),
+          allowOverlap: optFlag(opts, "allow-overlaps") === true,
+        }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "worldspawn-set": {
+        checkOpts(opts, cmd, ["project", "key", "value", "delete", "out", "stdout", "in-place"]);
+        const key = optString(opts, "key");
+        if (!key) throw new CodedError("USAGE", "missing --key");
+        const { envelope } = runMutating(cmd, opts, (proj) => worldspawnSetOp(proj, {
+          key, value: optString(opts, "value"), remove: optFlag(opts, "delete"),
         }));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;

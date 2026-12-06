@@ -7,12 +7,13 @@ import { loadProjectFile } from "../src/project";
 import { validateNow } from "../src/ops/common";
 import {
   siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp,
-  teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp,
+  teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp, worldspawnSetOp,
 } from "../src/ops/world";
 import { serializeProject, parseProjectFile } from "../../src/lib/projectFile";
 import { STOCK_SIEGE_ROSTERS } from "../../src/lib/mbtc";
 import { CodedError } from "../src/envelope";
 import { packProjectOp } from "../src/ops/pack";
+import { brushBoxOp } from "../src/ops/box";
 import { skyboxPlaceOp } from "../src/ops/skybox";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -106,6 +107,40 @@ describe("world/setup ops", () => {
     const lid = p.file.mapDoc.worldBrushes[before + 4];
     const bottoms = lid.planes.filter((pl) => pl.texture === "textures/skies/yavin");
     expect(bottoms).toHaveLength(1);
+    expect(validateNow(p.file).errors).toEqual([]);
+  });
+
+  it("places a free box and a trigger_hurt brush entity", () => {
+    const p = fixture();
+    const beforeBrushes = p.file.mapDoc.worldBrushes.length;
+    const beforeEntities = p.file.mapDoc.entities.length;
+    const s = brushBoxOp(p, {
+      min: [-160, -160, -528], max: [160, 160, -512],
+      texture: "system/caulk", faces: { pz: "textures/embeemap_starter/rock" },
+    });
+    expect(s).toMatchObject({ kind: "brush-box", count: 1 });
+    expect(p.file.mapDoc.worldBrushes).toHaveLength(beforeBrushes + 1);
+    const slab = p.file.mapDoc.worldBrushes[beforeBrushes];
+    const tops = slab.planes.filter((pl) => pl.texture === "textures/embeemap_starter/rock");
+    expect(tops).toHaveLength(1);
+    const h = brushBoxOp(p, {
+      min: [-160, -160, -448], max: [160, 160, -64],
+      texture: "system/trigger", entity: "trigger_hurt",
+      set: { dmg: "1000", spawnflags: "8" }, targetname: "pit_kill",
+    });
+    expect(h).toMatchObject({ kind: "brush-box-entity", classname: "trigger_hurt" });
+    expect(p.file.mapDoc.entities).toHaveLength(beforeEntities + 1);
+    const hurt = p.file.mapDoc.entities.find((e) => e.id === h["id"])!;
+    expect(hurt.fields).toMatchObject({ targetname: "pit_kill", dmg: "1000", spawnflags: "8" });
+    expect(hurt.brushes).toHaveLength(1);
+    expect(validateNow(p.file).errors).toEqual([]);
+  });
+
+  it("sets worldspawn keys like ambient", () => {
+    const p = fixture();
+    const s = worldspawnSetOp(p, { key: "ambient", value: "50" });
+    expect(s).toMatchObject({ kind: "worldspawn-set", key: "ambient", value: "50" });
+    expect(parseProjectFile(serializeProject(p.file)).mapDoc.worldspawn["ambient"]).toBe("50");
     expect(validateNow(p.file).errors).toEqual([]);
   });
 });
