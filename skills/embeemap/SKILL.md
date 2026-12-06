@@ -114,6 +114,17 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
 
 ## Compile pipeline (first test draft)
 
+q3map2 comes from the official open-source NetRadiant-custom Windows release
+(`Garux/netradiant-custom` GitHub releases, `-game ja` supported). Copy
+`q3map2.exe`, the root DLLs, and `gamepacks/` beside `embeemap.exe`. The editor
+stages the current `.map` to `<GameData>/maps/<map>.map` and compiles with that
+directory as the working dir; the resulting `.bsp` is auto-attached to the Pack
+job. Headless packaging: `embee pack-project --project F --out F.pk3 --bsp F.bsp`
+(siege + arena + teamconfigs + bundled CC0 textures + generated skies).
+For a local MBII server: install the pk3 into `GameData/MBII/`, then
+`mbiided.x86.exe +set fs_game MBII +set g_gametype 7 +map <map>` (UDP 29070);
+client: `connect 127.0.0.1:29070`. Quick listen server: `devmap <map>`.
+
 1. Fix errors until validation is clean (warnings OK for a draft; keep E2
    spawns ≥16/side if playtesting).
 2. **Save .map + .siege**, then **Compile (q3map2)** (meta/vis/light) → `.bsp`
@@ -193,6 +204,7 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 `{ok, data|error, validation:{errors[], warnings[]}}`, exit codes
 0 ok / 1 validation errors / 2 usage-IO errors. Shipped additions:
 `sky-set`, `sky-generate`, `sky-list`, `siege-block-set`, `teamconfig-set`,
-`teamconfig-seed`, `teamconfig-class-add`, `teamconfig-class-remove` (MCP:
-`sky_set`, `sky_generate`, `sky_list`, `siege_block_set`, `teamconfig_*`).
-25 tools total.
+`teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
+`pack-project` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
+`teamconfig_*`, `project_pack`).
+26 tools total.

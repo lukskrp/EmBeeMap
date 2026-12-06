@@ -33,16 +33,32 @@ export async function saveProject(mapDoc: MapDoc, siege: SiegeDef): Promise<stri
   return `saved to ${dir}`;
 }
 
-export async function compileCurrentMap(_mapText: string, mapName: string, profile: string, onLog: (line: string) => void): Promise<string> {
+/**
+ * Compile through the q3map2 sidecar. The binary reads `maps/<name>.map`
+ * relative to its working directory, so stage the CURRENT document there
+ * (instead of trusting a file the user saved to an arbitrary dialog folder).
+ * With a linked GameData dir, that is `<gameDir>/maps/<name>.map` and the
+ * compiled BSP lands next to it as a loose file — immediately devmap-able.
+ */
+export async function compileCurrentMap(
+  mapText: string,
+  mapName: string,
+  profile: string,
+  onLog: (line: string) => void,
+  gameDir?: string | null,
+): Promise<string> {
   if (!isTauri()) return "Compile needs the Tauri shell (q3map2 sidecar). Use Save instead in web preview.";
+  const root = gameDir?.trim() || ".";
+  const mapPath = `${root.replace(/[\\/]+$/, "")}/maps/${mapName}.map`;
+  const { mkdir, writeTextFile } = await import("@tauri-apps/plugin-fs");
+  await mkdir(`${root.replace(/[\\/]+$/, "")}/maps`, { recursive: true });
+  await writeTextFile(mapPath, mapText);
   const { invoke } = await import("@tauri-apps/api/core");
   const { listen } = await import("@tauri-apps/api/event");
   const un = await listen<string>("q3map2-log", (e) => onLog(e.payload));
   try {
-    // v1: backend compile_map takes a saved .map path. The Save button writes it;
-    // here we pass through the expected filename so the sidecar call stays honest.
-    // (Temp-file staging lands with the q3map2 log-parser task.)
-    return await invoke<string>("compile_map", { map_path: `${mapName}.map`, profile });
+    await invoke<string>("compile_map", { map_path: mapPath, profile, cwd: root });
+    return `${root.replace(/[\\/]+$/, "")}/maps/${mapName}.bsp`;
   } finally {
     un();
   }

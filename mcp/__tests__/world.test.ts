@@ -12,6 +12,9 @@ import {
 import { serializeProject, parseProjectFile } from "../../src/lib/projectFile";
 import { STOCK_SIEGE_ROSTERS } from "../../src/lib/mbtc";
 import { CodedError } from "../src/envelope";
+import { packProjectOp } from "../src/ops/pack";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = () => loadProjectFile(join(here, "..", "testdata", "minimal-valid.embeemap.json"));
@@ -60,5 +63,27 @@ describe("world/setup ops", () => {
     teamClassRemoveOp(p, { team: "team1", className: "Siege_Extra" });
     expect(p.file.teamConfigs["Alpha_Team"].classes).toHaveLength(6);
     expect(() => teamConfigSetOp(p, { team: "team2", classes: [] })).toThrow(CodedError);
+  });
+
+  it("packs a GameData-ready pk3 with bundled textures", () => {
+    const p = fixture();
+    teamConfigSeedOp(p, { team: "team1" });
+    teamConfigSeedOp(p, { team: "team2" });
+    const dir = mkdtempSync(join(tmpdir(), "embee-pack-"));
+    const out = join(dir, "fixture.pk3");
+    try {
+      const env = packProjectOp(p, { out });
+      expect(env.ok).toBe(true);
+      expect(env.data?.["bytes"]).toBeGreaterThan(1000);
+      const names = env.data?.["entries"] as string[];
+      expect(names).toContain("maps/fixture_minimal.siege");
+      expect(names).toContain("scripts/fixture_minimal.arena");
+      expect(names).toContain("ext_data/mb2/teamconfig/Alpha_Team.mbtc");
+      expect(names).toContain("textures/kenney/orange_floor.png");
+      expect(names).toContain("textures/embeemap_starter/metal.png");
+      expect(readFileSync(out).length).toBeGreaterThan(1000);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

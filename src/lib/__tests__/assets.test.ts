@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { zipSync } from "fflate";
 import CREDITS from "../../../CREDITS.md?raw";
-import { addWebPk3s, assetIndex, findTextureRefs, removeAssetRoot, searchTextures } from "../assets";
+import { addWebPk3s, assetIndex, BUILTIN_PACK_TEXTURES, findTextureRefs, removeAssetRoot, searchTextures } from "../assets";
 import { kashyyykPresets } from "../../types/presets";
 
 function testPk3(): File {
@@ -54,6 +54,18 @@ describe("assets index", () => {
       }
     }
     expect(searchTextures("textures/kenney").length).toBe(15);
+  });
+
+  it("auto-packs every bundled CC0 texture, including Kenney + starter metal", () => {
+    for (const t of [
+      "textures/kenney/orange_floor.png",
+      "textures/kenney/orange_wall.png",
+      "textures/kenney/green_wall.png",
+      "textures/embeemap_starter/metal.png",
+    ]) {
+      expect(BUILTIN_PACK_TEXTURES, t).toContain(t);
+      expect(findTextureRefs(t), t).not.toHaveLength(0);
+    }
   });
 
   it("CREDITS.md credits Kenney as CC0 with provenance", () => {

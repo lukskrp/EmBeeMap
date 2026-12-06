@@ -9,6 +9,7 @@ import { placeBrickOp, placeGlassOp, placeKitOp, placeEntityOp } from "./ops/pla
 import { cutBrushOp, setFieldOp, moveBrushOp, deleteBrushOp, deleteEntityOp } from "./ops/modify";
 import { siegeObjectiveAddOp } from "./ops/siege";
 import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp } from "./ops/world";
+import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
 import { CodedError, type Envelope } from "./envelope";
 import {
@@ -41,6 +42,15 @@ const WRITE = {
 };
 
 export const TOOLS: ToolDef[] = [
+  {
+    name: "project_pack",
+    description: "Build a GameData-ready .pk3 from the project (siege + arena + both teamconfigs + bundled CC0 textures + generated skies). Pass the compiled BSP path to include maps/<name>.bsp. Refuses on validation errors.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, out: s("output .pk3 path"), bsp: s("optional compiled .bsp to attach"),
+      longName: s("arena long name"), arenaType: s("arena type, default MB"), fraglimit: { type: "integer" },
+      includeMapSource: b("also pack maps/<name>.map"),
+    }, required: ["project", "out"] },
+  },
   {
     name: "project_validate",
     description: "Run the app's full E1-E16+W107 validator over a project file. Returns an envelope with counts and every issue.",
@@ -321,6 +331,19 @@ function writeOp(
 /** Dispatch one tool call. Always returns the shared envelope. */
 export function callTool(name: string, args: Record<string, unknown>): Envelope<unknown> {
   switch (name) {
+    case "project_pack": {
+      const out = str(args["out"]);
+      if (!out) throw new CodedError("USAGE", "out is required");
+      const frag = args["fraglimit"];
+      return packProjectOp(load(args), {
+        out,
+        bsp: str(args["bsp"]),
+        longName: str(args["longName"]),
+        arenaType: str(args["arenaType"]),
+        fraglimit: typeof frag === "number" ? frag : undefined,
+        includeMapSource: args["includeMapSource"] === true,
+      });
+    }
     case "project_validate": return validateOp(load(args));
     case "project_inspect": return inspectOp(load(args));
     case "project_read": {

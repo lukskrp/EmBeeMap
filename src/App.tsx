@@ -315,8 +315,18 @@ export default function App() {
             setDrawerTab("console");
             setDrawerOpen(true);
             setLog((l) => [...l, `$ q3map2 -game ja -meta -vis -light -fast ${mapDoc.mapName}.map`]);
-            const r = await compileCurrentMap(serializeMap(mapDoc), mapDoc.mapName, "full", (line) => setLog((l) => [...l, line]));
+            const gd = useProject.getState().gameDir;
+            const r = await compileCurrentMap(serializeMap(mapDoc), mapDoc.mapName, "full", (line) => setLog((l) => [...l, line]), gd);
             setStatus(r);
+            // Auto-attach the compiled BSP so the Pack tab is ready without a manual pick.
+            if (gd) {
+              try {
+                const { readFile } = await import("@tauri-apps/plugin-fs");
+                const data = await readFile(r);
+                useProject.getState().setPackJob({ bsp: { fileName: `${mapDoc.mapName}.bsp`, data } });
+                setLog((l) => [...l, `attached ${mapDoc.mapName}.bsp to pack job`]);
+              } catch (e) { setLog((l) => [...l, `bsp attach skipped: ${String(e)}`]); }
+            }
           } catch (e) { setStatus(String(e)); }
           finally { compilingRef.current = false; setCompiling(false); }
         }}>{compiling ? "Compiling…" : "Compile (q3map2)"}</button>

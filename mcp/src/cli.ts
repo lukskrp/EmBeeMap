@@ -21,6 +21,7 @@ import { placeBrickOp, placeGlassOp, placeKitOp, placeEntityOp } from "./ops/pla
 import { cutBrushOp, setFieldOp, moveBrushOp, deleteBrushOp, deleteEntityOp } from "./ops/modify";
 import { siegeObjectiveAddOp } from "./ops/siege";
 import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp } from "./ops/world";
+import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
 import { CodedError, type Envelope } from "./envelope";
 import { commitChange, normalizeEditorArrays, parseNumber, parseSide, parseVec3, resolveWriteTarget, validateNow } from "./ops/common";
@@ -116,6 +117,7 @@ usage: embee [--json] <command> [options]
   teamconfig-seed --project F --team team1|team2 (--out F | --in-place | --stdout)
   teamconfig-class-add --project F --team team1|team2 --class NAME [--subclass NAME ...] (--out F | --in-place | --stdout)
   teamconfig-class-remove --project F --team team1|team2 --class NAME (--out F | --in-place | --stdout)
+  pack-project --project F --out F.pk3 [--bsp F.bsp] [--long-name T] [--arena-type MB] [--fraglimit N] [--include-map-source]
   help [command] | version
 exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/IO errors`,
   validate: "usage: embee [--json] validate --project <file.embeemap.json>",
@@ -142,6 +144,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "teamconfig-seed": "usage: embee [--json] teamconfig-seed --project <file> --team team1|team2 (--out F | --in-place | --stdout)",
   "teamconfig-class-add": "usage: embee [--json] teamconfig-class-add --project <file> --team team1|team2 --class NAME [--subclass NAME ...] (--out F | --in-place | --stdout)",
   "teamconfig-class-remove": "usage: embee [--json] teamconfig-class-remove --project <file> --team team1|team2 --class NAME (--out F | --in-place | --stdout)",
+  "pack-project": "usage: embee [--json] pack-project --project <file> --out <file.pk3> [--bsp <file.bsp>] [--long-name T] [--arena-type MB] [--fraglimit N] [--include-map-source]",
 };
 
 function humanIssues(env: Envelope<unknown>): string[] {
@@ -558,6 +561,32 @@ async function main(): Promise<number> {
         const { envelope } = runMutating(cmd, opts, (proj) => teamClassRemoveOp(proj, { team: parseTeam(optString(opts, "team")), className }));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;
+      }
+      case "pack-project": {
+        checkOpts(opts, cmd, [
+          "project", "out", "bsp", "long-name", "arena-type", "fraglimit", "include-map-source",
+        ]);
+        const project = optString(opts, "project");
+        if (!project) throw new CodedError("USAGE", "missing --project <file>");
+        const out = optString(opts, "out");
+        if (!out) throw new CodedError("USAGE", "missing --out <file.pk3>");
+        const frag = optString(opts, "fraglimit");
+        const env = packProjectOp(loadProjectFile(project), {
+          out,
+          bsp: optString(opts, "bsp"),
+          longName: optString(opts, "long-name"),
+          arenaType: optString(opts, "arena-type"),
+          fraglimit: frag === undefined ? undefined : parseNumber(frag, "--fraglimit"),
+          includeMapSource: optFlag(opts, "include-map-source") === true,
+        });
+        if (flags.json) console.log(JSON.stringify(env));
+        else if (!env.ok) console.error(env.error);
+        else {
+          const d = env.data!;
+          console.log(`wrote ${d["path"]} (${d["bytes"]} bytes, ${(d["entries"] as string[]).length} files)`);
+          for (const l of humanIssues(env)) console.log(l);
+        }
+        return env.ok ? 0 : 1;
       }
       default:
         return usageError(`unknown command "${cmd}". ${HELP[""]}`);

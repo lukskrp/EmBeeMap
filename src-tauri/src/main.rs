@@ -33,6 +33,7 @@ async fn compile_map(
     app: tauri::AppHandle,
     map_path: String,
     profile: String,
+    cwd: Option<String>,
 ) -> Result<String, String> {
     let q3map2 = resolve_q3map2(&app);
 
@@ -57,8 +58,15 @@ async fn compile_map(
         ],
     };
 
-    let mut child = Command::new(&q3map2)
-        .args(&args)
+    let mut command = Command::new(&q3map2);
+    command.args(&args);
+    // q3map2 resolves -game ja assets and writes maps/<name>.bsp relative to cwd.
+    if let Some(dir) = cwd {
+        if !dir.trim().is_empty() {
+            command.current_dir(dir);
+        }
+    }
+    let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
