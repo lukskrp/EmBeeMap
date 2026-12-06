@@ -6,6 +6,7 @@ import type { SiegeDef } from "../types/siege";
 import type { TeamConfig } from "../types/teamconfig";
 import type { IcarusScript } from "../types/icarus";
 import type { Preset } from "../types/presets";
+import type { GeneratedSky } from "../types/sky";
 import type { LayerId } from "./layers";
 
 export const PROJECT_FILE_VERSION = 1;
@@ -34,6 +35,8 @@ export interface ProjectFile {
   teamConfigs: Record<string, TeamConfig>;
   icarusScripts: IcarusScript[];
   presets?: Preset[];
+  /** AI/procedural skybox recipes (bytes derived at pack time). Optional for back-compat. */
+  generatedSkies?: GeneratedSky[];
   /** Editor-only state (never exported to game files). Optional for back-compat. */
   editor?: EditorState;
 }
@@ -44,6 +47,7 @@ export interface ProjectSnapshot {
   teamConfigs: Record<string, TeamConfig>;
   icarusScripts: IcarusScript[];
   presets?: Preset[];
+  generatedSkies?: GeneratedSky[];
   editor?: EditorState;
 }
 
@@ -79,6 +83,15 @@ export function parseProjectFile(text: string): ProjectFile {
   }
   if (p["presets"] !== undefined && !Array.isArray(p["presets"])) {
     throw new Error('project file has malformed "presets" section');
+  }
+  if (p["generatedSkies"] !== undefined) {
+    if (!Array.isArray(p["generatedSkies"])) throw new Error('project file has malformed "generatedSkies" section');
+    for (const s of p["generatedSkies"] as unknown[]) {
+      const g = s as Record<string, unknown>;
+      if (typeof g["name"] !== "string" || typeof g["description"] !== "string" || !g["palette"] || typeof g["seed"] !== "number") {
+        throw new Error('project file has malformed "generatedSkies" entry');
+      }
+    }
   }
   if (p["editor"] !== undefined) {
     const ed = p["editor"] as Record<string, unknown>;

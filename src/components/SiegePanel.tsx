@@ -14,6 +14,17 @@ export default function SiegePanel() {
 
   return (
     <div>
+      <fieldset style={{ marginBottom: 12 }}>
+        <legend>Global siege keys</legend>
+        <label>missionname <input value={siege.missionname ?? ""} onChange={(e) => setSiege({ ...siege, missionname: e.target.value })} /></label>
+        <label>MBModeOverride (2 = Full Authentic)
+          <input value={siege.MBModeOverride === undefined ? "" : String(siege.MBModeOverride)}
+            onChange={(e) => setSiege({ ...siege, MBModeOverride: e.target.value === "" ? undefined : e.target.value })} />
+        </label>
+        <label>MBModesAllowed (e.g. "0 2" for open + Full Authentic)
+          <input value={siege.MBModesAllowed ?? ""} onChange={(e) => setSiege({ ...siege, MBModesAllowed: e.target.value })} />
+        </label>
+      </fieldset>
       {[siege.teams.team1, siege.teams.team2].map((bn, i) => {
         const b = siege.blocks[bn];
         if (!b) return null;

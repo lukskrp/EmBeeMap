@@ -16,6 +16,9 @@ import { serializeMbtc } from "./mbtc";
 import { serializeMap } from "./mapParser";
 import type { IcarusScript } from "../types/icarus";
 import { exportBlueprint, exportGuide } from "./icarus";
+import { skyPackFiles } from "./sky";
+import { safeSkyName } from "../types/sky";
+import type { GeneratedSky } from "../types/sky";
 
 export interface PackExtra {
   /** GameData-relative path, e.g. "scripts/myscript.ibi" or "gfx/mp/mplevels/mymap/layout.jpg" */
@@ -34,6 +37,8 @@ export interface PackOptions {
   icarus?: IcarusScript[];
   /** Preset texture bytes resolved from the asset index (auto-added, listed separately). */
   presetFiles?: PackExtra[];
+  /** AI/procedural skies: shader + cubemap TGA are derived from their recipes. */
+  generatedSkies?: GeneratedSky[];
 }
 
 export interface PackManifestItem {
@@ -94,6 +99,14 @@ export function buildPack(
     errors.push(...res.errors);
     warnings.push(...res.warnings);
     put(`ext_data/mb2/teamconfig/${ut}.mbtc`, res.text, "generated");
+  }
+
+  for (const sky of opts.generatedSkies ?? []) {
+    if (!safeSkyName(sky.name)) {
+      errors.push(`generated sky "${sky.name}": bad shader name`);
+      continue;
+    }
+    for (const f of skyPackFiles(sky)) put(f.path, f.data, "generated", `AI sky: ${sky.description}`);
   }
 
   for (const s of opts.icarus ?? []) {

@@ -5,10 +5,13 @@ import type { IcarusScript } from "../types/icarus";
 import type { Preset } from "../types/presets";
 import { validateScriptRefs } from "./icarus";
 import { assetIndex, normalizeTexKey } from "./assetIndex";
+import { skyShaderName } from "../types/sky";
+import type { GeneratedSky } from "../types/sky";
+import { isKnownSky } from "./sky";
 
 export interface Issue { code: string; severity: "error" | "warn" | "confirm"; message: string }
 
-export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScript[] = [], presets: Preset[] = []): Issue[] {
+export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScript[] = [], presets: Preset[] = [], generatedSkies: GeneratedSky[] = []): Issue[] {
   const issues: Issue[] = [];
   const byClass = (c: string) => doc.entities.filter((e) => e.classname === c);
 
@@ -17,7 +20,8 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
     issues.push({ code: "E1", severity: "error", message: "Missing info_player_intermission (need >=1)." });
   }
   // E2 spawns
-  const t1 = byClass("info_player_siegeteam1").length, t2 = byClass("info_player_siegeteam2").length;
+  const t1 = byClass("info_player_siegeteam1").length + byClass("info_player_siegeteam1_authentic").length;
+  const t2 = byClass("info_player_siegeteam2").length + byClass("info_player_siegeteam2_authentic").length;
   if (t1 === 0) issues.push({ code: "E2", severity: "error", message: "No info_player_siegeteam1 spawns." });
   else if (t1 < 16) issues.push({ code: "E2", severity: "warn", message: `Only ${t1} Team1 spawns (recommend 32, min 16).` });
   if (t2 === 0) issues.push({ code: "E2", severity: "error", message: "No info_player_siegeteam2 spawns." });
@@ -121,6 +125,14 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
         }
       }
     }
+  }
+  // E17 skybox: unset/unknown sky renders as a void. Warning (a draft still compiles).
+  const sky = doc.worldspawn.sky;
+  if (!sky) {
+    issues.push({ code: "E17", severity: "warn", message: "No worldspawn.sky — the skybox will be empty. Set it in Map Setup → World (or CLI sky_set)." });
+  } else if (!isKnownSky(sky, generatedSkies, assetIndex.shaders)) {
+    const known = generatedSkies.length ? `generated skies: ${generatedSkies.map((s) => skyShaderName(s)).join(", ")}` : "scanned/base skies";
+    issues.push({ code: "E17", severity: "warn", message: `worldspawn.sky "${sky}" is not in ${known} — pick another sky or generate one (CLI sky_generate).` });
   }
   return issues;
 }

@@ -86,6 +86,36 @@
       "validation": { "minPerMap": 16, "recommended": 32 }
     },
     {
+      "classname": "info_player_siegeteam1_authentic",
+      "category": "Spawns/Team1",
+      "color": [1, 0.4, 0],
+      "kind": "point",
+      "bbox": [[-16, -16, -24], [16, 16, 32]],
+      "description": "Team 1 Full Authentic spawn (g_saga.c). Counts toward E2 with the standard spawn; use when the map supports MBmode 2 (Full Authentic).",
+      "side": 1,
+      "keys": [
+        { "name": "startoff", "type": "boolInt", "default": 0 },
+        { "name": "idealclass", "type": "string", "description": "Class name from the Full Authentic teamconfig" }
+      ],
+      "graph": { "node": false },
+      "validation": { "recommended": 32 }
+    },
+    {
+      "classname": "info_player_siegeteam2_authentic",
+      "category": "Spawns/Team2",
+      "color": [0, 0.5, 1],
+      "kind": "point",
+      "bbox": [[-16, -16, -24], [16, 16, 32]],
+      "description": "Team 2 Full Authentic spawn (g_saga.c). Counts toward E2 with the standard spawn; use when the map supports MBmode 2 (Full Authentic).",
+      "side": 2,
+      "keys": [
+        { "name": "startoff", "type": "boolInt", "default": 0 },
+        { "name": "idealclass", "type": "string" }
+      ],
+      "graph": { "node": false },
+      "validation": { "recommended": 32 }
+    },
+    {
       "classname": "info_player_intermission",
       "category": "Spawns/System",
       "color": [1, 0, 1],

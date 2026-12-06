@@ -1,7 +1,7 @@
 // Team config (.mbtc) editor — one config per side, keyed by the .siege UseTeam value.
 // Writes ext_data/mb2/teamconfig/<UseTeam>.mbtc (engine cap 4096 bytes, name + >=1 class required).
 import { useProject } from "../store";
-import { TIME_PERIODS, serializeMbtc } from "../lib/mbtc";
+import { TIME_PERIODS, serializeMbtc, applyStockRoster } from "../lib/mbtc";
 
 export default function TeamConfigPanel() {
   const siege = useProject((s) => s.siege);
@@ -24,7 +24,7 @@ export default function TeamConfigPanel() {
                 onChange={(e) => {
                   const v = e.target.value.replace(/[^A-Za-z0-9_-]/g, "");
                   setSiege({ ...siege, blocks: { ...siege.blocks, [bn]: { ...siege.blocks[bn], UseTeam: v } } });
-                  if (v) ensureTeamConfig(v, bn);
+                  if (v) ensureTeamConfig(v, bn, i === 0 ? 1 : 2);
                 }}
               />
             </label>
@@ -76,6 +76,10 @@ export default function TeamConfigPanel() {
                     </button>
                   </div>
                 ))}
+                <button onClick={() => updateTeamConfig(useTeam, applyStockRoster(cfg, i === 0 ? 1 : 2))}
+                  title="Verified stock MBAssets3 Siege classes (6 per side); the game must already own them">
+                  Seed stock MB2 roster (Side {i + 1})
+                </button>
                 <button onClick={() => updateTeamConfig(useTeam, { ...cfg, classes: [...cfg.classes, { className: "", subclasses: [] }] })}>
                   Add class
                 </button>

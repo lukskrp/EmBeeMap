@@ -8,6 +8,7 @@ import { registryOp } from "./ops/registry";
 import { placeBrickOp, placeGlassOp, placeKitOp, placeEntityOp } from "./ops/place";
 import { cutBrushOp, setFieldOp, moveBrushOp, deleteBrushOp, deleteEntityOp } from "./ops/modify";
 import { siegeObjectiveAddOp } from "./ops/siege";
+import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp } from "./ops/world";
 import { loadProjectFile } from "./project";
 import { CodedError, type Envelope } from "./envelope";
 import {
@@ -172,6 +173,79 @@ export const TOOLS: ToolDef[] = [
     }, required: ["project"] },
   },
   {
+    name: "sky_set",
+    description: "Set worldspawn.sky to a shader (e.g. skies/yavin, or a generated skies/<name>). Changes only the .map worldspawn key.",
+    inputSchema: { type: "object", properties: { project: PROJECT, ...WRITE, sky: s("sky shader name") }, required: ["project", "sky"] },
+  },
+  {
+    name: "sky_generate",
+    description: "Author a skybox from a plain-language description (deterministic). Adds a generated sky recipe to the project and selects it. Files are derived at pack time: scripts/<name>.shader + env/<name>.tga.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      description: s("e.g. 'dark stormy night with stars' or 'warm desert sunset'"),
+      name: s("optional shader base name [a-z0-9_-]{1,48}; derived from description when omitted"),
+    }, required: ["project", "description"] },
+  },
+  {
+    name: "sky_list",
+    description: "List selectable skies: base JKA names + scanned GameData shaders + generated skies in the project. Read-only.",
+    inputSchema: { type: "object", properties: { project: s("optional project file, to include its generated skies") } },
+  },
+  {
+    name: "siege_block_set",
+    description: "Configure a side's .siege block: RequiredObjectives, Timed, UseTeam, MBModeOverride/MBModesAllowed, briefing, win/lose text, roundover_target, attackers. Use this to define the side/objective entries an objective entity points at.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      team: { type: "string", enum: ["team1", "team2"] },
+      RequiredObjectives: { type: "integer", minimum: 1, maximum: 32 },
+      Timed: { type: ["number", "null"], description: "attacker round seconds; null/omit = defender" },
+      UseTeam: s("ext_data/mb2/teamconfig/<UseTeam>.mbtc base name"),
+      MBModeOverride: s("game mode override (e.g. 2 for Full Authentic)"),
+      MBModesAllowed: s("allowed MB modes list"),
+      missionname: s("global mission name"),
+      briefing: s("briefing text"), wonround: s("win text"), lostround: s("lose text"),
+      roundover_target: s('usually "siegeend" or empty'),
+      attackers: { type: "integer", enum: [0, 1], description: "bot hint: 1 attackers, 0 defenders" },
+    }, required: ["project", "team"] },
+  },
+  {
+    name: "teamconfig_set",
+    description: "Edit a side's .mbtc team config: name, TimePeriod era bitmask, EUAllowed, FriendlyShader, and the full class roster (in order). Team is resolved through the .siege UseTeam value.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      team: { type: "string", enum: ["team1", "team2"] },
+      name: s("display name (required by engine)"),
+      timePeriod: { type: "integer", description: "era bitmask, 0 = all eras" },
+      euAllowed: { type: "integer", enum: [0, 1] },
+      friendlyShader: s("optional friendly shader"),
+      classes: { type: "array", items: { type: "string" }, description: "complete ordered class list (.mbch base names)" },
+    }, required: ["project", "team"] },
+  },
+  {
+    name: "teamconfig_seed",
+    description: "Seed a side with verified stock MBAssets3 Siege classes (Siege1_Rebel / Siege1_Imperial, 6 each). Generic Team1/Team2 sides; no base assets bundled.",
+    inputSchema: { type: "object", properties: { project: PROJECT, ...WRITE, team: { type: "string", enum: ["team1", "team2"] } }, required: ["project", "team"] },
+  },
+  {
+    name: "teamconfig_class_add",
+    description: "Add one class (.mbch base name) to a side's team config, with optional subclasses.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      team: { type: "string", enum: ["team1", "team2"] },
+      className: s(".mbch base name"),
+      subclasses: { type: "array", items: { type: "string" }, description: "optional subclass .mbch names" },
+    }, required: ["project", "team", "className"] },
+  },
+  {
+    name: "teamconfig_class_remove",
+    description: "Remove one class from a side's team config (refused when it would leave zero classes).",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      team: { type: "string", enum: ["team1", "team2"] },
+      className: s(".mbch base name to remove"),
+    }, required: ["project", "team", "className"] },
+  },
+  {
     name: "siege_objective_add",
     description: "Add an Objective<index> entry to a team's .siege block. Use this when an objective entity references an index that doesn't exist (E3). Mirrors SiegePanel's add-objective defaults.",
     inputSchema: { type: "object", properties: {
@@ -206,6 +280,18 @@ function rectArg(v: unknown): [number, number, number, number] {
     throw new CodedError("USAGE", 'rect must be [u0,v0,u1,v1] or "u0,v0,u1,v1"');
   }
   return [n[0] as number, n[1] as number, n[2] as number, n[3] as number];
+}
+
+function stringListArg(v: unknown, name: string): string[] | undefined {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) && typeof v !== "string") throw new CodedError("USAGE", `${name} must be a list or comma-separated string`);
+  const parts = Array.isArray(v) ? v : (v as string).split(/[,\n]/);
+  return parts.map((p) => String(p).trim()).filter(Boolean);
+}
+
+function teamArg(v: unknown): "team1" | "team2" {
+  if (v !== "team1" && v !== "team2") throw new CodedError("USAGE", "team must be team1 or team2");
+  return v;
 }
 
 function writeTarget(args: Record<string, unknown>, name: string) {
@@ -344,6 +430,54 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
     case "entity_delete": return writeOp(args, name, (proj) => deleteEntityOp(proj, {
       id: str(args["id"]), targetname: str(args["targetname"]),
     }));
+    case "sky_set": return writeOp(args, name, (proj) => {
+      const sky = str(args["sky"]);
+      if (!sky) throw new CodedError("USAGE", "sky is required");
+      return skySetOp(proj, { sky });
+    });
+    case "sky_generate": return writeOp(args, name, (proj) => {
+      const description = str(args["description"]);
+      if (!description) throw new CodedError("USAGE", "description is required");
+      return skyGenerateOp(proj, { description, name: str(args["name"]) });
+    });
+    case "sky_list": {
+      const p = str(args["project"]);
+      return { ok: true, data: skyListOp(p ? loadProjectFile(p) : null), error: null, code: null, validation: { errors: [], warnings: [] } };
+    }
+    case "siege_block_set": return writeOp(args, name, (proj) => {
+      const patch: Parameters<typeof siegeBlockSetOp>[1] = { team: teamArg(args["team"]) };
+      const ro = args["RequiredObjectives"];
+      if (ro !== undefined) patch.RequiredObjectives = typeof ro === "number" ? ro : Number(ro);
+      const timed = args["Timed"];
+      if (timed !== undefined) patch.Timed = timed === null ? null : Number(timed);
+      const atk = args["attackers"];
+      if (atk !== undefined) patch.attackers = (atk === 0 || atk === 1 ? atk : Number(atk)) as 0 | 1;
+      const strKeys = ["UseTeam", "MBModeOverride", "MBModesAllowed", "missionname", "briefing", "wonround", "lostround", "roundover_target"] as const;
+      for (const k of strKeys) { const v = str(args[k]); if (v !== undefined) (patch as unknown as Record<string, unknown>)[k] = v; }
+      return siegeBlockSetOp(proj, patch);
+    });
+    case "teamconfig_set": return writeOp(args, name, (proj) => {
+      const eu = args["euAllowed"];
+      return teamConfigSetOp(proj, {
+        team: teamArg(args["team"]),
+        name: str(args["name"]),
+        timePeriod: typeof args["timePeriod"] === "number" ? args["timePeriod"] : undefined,
+        euAllowed: eu === 0 || eu === 1 ? eu : undefined,
+        friendlyShader: str(args["friendlyShader"]),
+        classes: stringListArg(args["classes"], "classes"),
+      });
+    });
+    case "teamconfig_seed": return writeOp(args, name, (proj) => teamConfigSeedOp(proj, { team: teamArg(args["team"]) }));
+    case "teamconfig_class_add": return writeOp(args, name, (proj) => {
+      const className = str(args["className"]);
+      if (!className) throw new CodedError("USAGE", "className is required");
+      return teamClassAddOp(proj, { team: teamArg(args["team"]), className, subclasses: stringListArg(args["subclasses"], "subclasses") });
+    });
+    case "teamconfig_class_remove": return writeOp(args, name, (proj) => {
+      const className = str(args["className"]);
+      if (!className) throw new CodedError("USAGE", "className is required");
+      return teamClassRemoveOp(proj, { team: teamArg(args["team"]), className });
+    });
     case "siege_objective_add": return writeOp(args, name, (proj) => {
       const team = str(args["team"]);
       if (team !== "team1" && team !== "team2") throw new CodedError("USAGE", "team must be team1 or team2");

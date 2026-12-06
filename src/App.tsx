@@ -109,8 +109,8 @@ export default function App() {
       mapDoc: createEmptyMap(name, preset),
       siege: siege0,
       teamConfigs: {
-        [t1]: createDefaultTeamConfig(t1, "Team 1"),
-        [t2]: createDefaultTeamConfig(t2, "Team 2")
+        [t1]: createDefaultTeamConfig(t1, "Team 1", 1),
+        [t2]: createDefaultTeamConfig(t2, "Team 2", 2)
       },
       icarusScripts: [tutorialScaleScript()],
       presets: kashyyykPresets()
@@ -123,7 +123,7 @@ export default function App() {
   const projectText = () => {
     const s = useProject.getState();
     return serializeProject({
-      mapDoc, siege, teamConfigs, icarusScripts, presets: s.presets,
+      mapDoc, siege, teamConfigs, icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
       editor: { layers, groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc }
     });
   };
@@ -202,7 +202,8 @@ export default function App() {
   };
 
   const presets = useProject((s) => s.presets);
-  const issues = useMemo(() => validateProject(mapDoc, siege, icarusScripts, presets), [mapDoc, siege, assetVersion, icarusScripts, presets]);
+  const generatedSkies = useProject((s) => s.generatedSkies);
+  const issues = useMemo(() => validateProject(mapDoc, siege, icarusScripts, presets, generatedSkies), [mapDoc, siege, assetVersion, icarusScripts, presets, generatedSkies]);
   const errs = issues.filter((i) => i.severity === "error").length;
   const warns = issues.filter((i) => i.severity !== "error").length;
 
@@ -215,7 +216,7 @@ export default function App() {
       const s = useProject.getState();
       const text = serializeProject({
         mapDoc: s.mapDoc, siege: s.siege, teamConfigs: s.teamConfigs,
-        icarusScripts: s.icarusScripts, presets: s.presets,
+        icarusScripts: s.icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
         editor: { layers: s.layers, groups: s.groups, brushTint: s.brushTint }
       });
       if (text === lastAutosaved.current) return;

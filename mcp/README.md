@@ -35,6 +35,14 @@ move-brush --project F --at x,y,z --by dx,dy,dz
 delete-brush --project F --at x,y,z
 delete-entity --project F (--id ID | --targetname T)
 siege-objective-add --project F --team team1|team2 --index N [--goalname G] [--final -1|0|1]
+sky-set --project F --sky skies/NAME
+sky-generate --project F --description "dark stormy night with stars" [--name NAME]
+sky-list [--project F]
+siege-block-set --project F --team team1|team2 [--timed 300] [--attackers 1] [--use-team NAME]
+teamconfig-seed --project F --team team1|team2
+teamconfig-set --project F --team team1|team2 [--name N] [--class NAME ...]
+teamconfig-class-add --project F --team team1|team2 --class NAME [--subclass NAME ...]
+teamconfig-class-remove --project F --team team1|team2 --class NAME
 help [command] | version
 ```
 
@@ -61,13 +69,15 @@ node mcp/dist/cli.js place-brick --project mymap.embeemap.json --brick floor --a
 node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --plane xy --rect 576,576,768,768 --mode out --out draft.embeemap.json
 ```
 
-## MCP tools (17)
+## MCP tools (25)
 
 Read: `project_validate`, `project_inspect`, `project_read`, `map_export`,
-`siege_export`, `palette_list`, `registry_list`.
+`siege_export`, `palette_list`, `registry_list`, `sky_list`.
 Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `kit_place`, `entity_place`, `brush_cut`, `field_set`, `brush_move`,
-`brush_delete`, `entity_delete`, `siege_objective_add`.
+`brush_delete`, `entity_delete`, `siege_objective_add`, `sky_set`,
+`sky_generate`, `siege_block_set`, `teamconfig_set`, `teamconfig_seed`,
+`teamconfig_class_add`, `teamconfig_class_remove`.
 
 Every tool result is `{ content: [{ type: "text", text: "<envelope JSON>" }], isError }`
 where `isError` mirrors `envelope.ok`. Stdout carries protocol messages only.

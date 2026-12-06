@@ -33,13 +33,28 @@ export const TIME_PERIODS = [
   { value: 512, label: "Post-OT" }
 ] as const;
 
-export function createDefaultTeamConfig(fileName: string, displayName: string): TeamConfig {
+/**
+ * Verified stock MBAssets3 Siege class rosters (MBII/TextAssets Siege1_Rebel /
+ * Siege1_Imperial .mbtc). These are real .mbch base names — no base assets are
+ * bundled; the game must already own them. Sides stay generic Team 1 / Team 2.
+ */
+export const STOCK_SIEGE_ROSTERS: Record<1 | 2, readonly string[]> = {
+  1: ["Siege_RebelInfantry", "Siege_Wookiee", "Siege_RebelDemo", "Siege_RebelSniper", "Siege_RebelTech", "Siege_JediGuardian"],
+  2: ["Siege_Snowtrooper", "Siege_RocketTrooper", "Siege_ImperialDemo", "Siege_ImperialSniper", "Siege_ImpTech", "Siege_DarkJediInvader"],
+};
+
+/** Replace a team config's classes with a verified stock roster (keeps other keys). */
+export function applyStockRoster(cfg: TeamConfig, side: 1 | 2): TeamConfig {
+  return { ...cfg, classes: STOCK_SIEGE_ROSTERS[side].map((className) => ({ className, subclasses: [] })) };
+}
+
+export function createDefaultTeamConfig(fileName: string, displayName: string, side: 1 | 2 = 1): TeamConfig {
   return {
     fileName,
     name: displayName,
     timePeriod: 0,
     euAllowed: 0,
-    classes: [{ className: "template_soldier", subclasses: [] }]
+    classes: STOCK_SIEGE_ROSTERS[side].slice(0, 1).map((className) => ({ className, subclasses: [] }))
   };
 }
 

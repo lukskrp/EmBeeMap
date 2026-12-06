@@ -28,10 +28,11 @@
 | E10 | `objgfx/mapgraphic/radargraphic` missing or wrong dims | warn |
 | E11 | `usetime` 1-999 ms | warn (likely seconds entered) |
 | E12 | `trigger_once` with `usetime>0` but no `USE_BUTTON` | confirm dialog |
+| E17 | `worldspawn.sky` unset/unknown (built-in, scanned, or generated) | warn |
 
 ## Open questions for you
 1. `delay`/`wait` units differ per entity (`target_delay` seconds-float vs `trigger delay` int). Registry currently exposes both; OK to normalize to **seconds-float in UI, export raw**?
-2. Include `info_player_siegeteam*_authentic` + payload/conquest spawns in v1 inspector, or hide behind MB-mode selector (`MBModeOverride`)? Currently specced as hidden unless mode needs them — confirm.
+2. ~~Include `info_player_siegeteam*_authentic` + payload/conquest spawns in v1~~ — resolved: authentic spawns are in the registry/palette and counted by E2; payload/conquest remain v2.
 3. `NPC_spawner(npc_type)` generic vs. full `NPC_*` list in v1? Kept generic for scope; say now if you need concrete Rancor/Droideka tuning v1.
 4. Accept `siege.example.siege` as canonical export style (CRLF, `//` comments stripped on export)?
 

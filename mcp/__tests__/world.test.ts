@@ -1,0 +1,64 @@
+// World/setup ops: sky selection + generation, siege block definition,
+// per-side stock roster seeding — all through the same pure project model.
+import { describe, expect, it } from "vitest";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadProjectFile } from "../src/project";
+import { validateNow } from "../src/ops/common";
+import {
+  siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp,
+  teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp,
+} from "../src/ops/world";
+import { serializeProject, parseProjectFile } from "../../src/lib/projectFile";
+import { STOCK_SIEGE_ROSTERS } from "../../src/lib/mbtc";
+import { CodedError } from "../src/envelope";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const fixture = () => loadProjectFile(join(here, "..", "testdata", "minimal-valid.embeemap.json"));
+
+describe("world/setup ops", () => {
+  it("sets the worldspawn sky and round-trips in the project file", () => {
+    const p = fixture();
+    const s = skySetOp(p, { sky: "skies/bespin" });
+    expect(s).toMatchObject({ kind: "sky-set", sky: "skies/bespin" });
+    const reparsed = parseProjectFile(serializeProject(p.file));
+    expect(reparsed.mapDoc.worldspawn.sky).toBe("skies/bespin");
+    expect(validateNow(p.file).errors).toEqual([]);
+  });
+
+  it("generates a sky recipe from a description and selects it", () => {
+    const p = fixture();
+    p.file.mapDoc.worldspawn.sky = "";
+    expect(validateNow(p.file).warnings.some((w) => w.code === "E17")).toBe(true);
+    const s = skyGenerateOp(p, { description: "dark stormy night with stars", name: "storm_night" });
+    expect(s).toMatchObject({ kind: "sky-generate", shader: "skies/storm_night", stars: true });
+    expect(p.file.generatedSkies?.[0].description).toBe("dark stormy night with stars");
+    expect(p.file.mapDoc.worldspawn.sky).toBe("skies/storm_night");
+    expect(validateNow(p.file).warnings.some((w) => w.code === "E17")).toBe(false);
+    expect(skyListOp(p).generated).toHaveLength(1);
+  });
+
+  it("defines both sides' siege blocks (attacker timed, defender defend objective)", () => {
+    const p = fixture();
+    siegeBlockSetOp(p, { team: "team1", RequiredObjectives: 1, Timed: 300, attackers: 1, MBModeOverride: "2" });
+    siegeBlockSetOp(p, { team: "team2", RequiredObjectives: 1, Timed: null, attackers: 0 });
+    expect(p.file.siege.blocks["Alpha"]).toMatchObject({ RequiredObjectives: 1, Timed: 300, attackers: 1 });
+    expect(p.file.siege.blocks["Beta"].Timed).toBeNull();
+    expect(p.file.siege.MBModeOverride).toBe("2");
+  });
+
+  it("seeds verified stock rosters and edits the class list per side", () => {
+    const p = fixture();
+    const s1 = teamConfigSeedOp(p, { team: "team1" });
+    const s2 = teamConfigSeedOp(p, { team: "team2" });
+    expect(s1.classes).toEqual([...STOCK_SIEGE_ROSTERS[1]]);
+    expect(s2.classes).toEqual([...STOCK_SIEGE_ROSTERS[2]]);
+    teamConfigSetOp(p, { team: "team1", name: "Side One", timePeriod: 0, euAllowed: 0 });
+    expect(p.file.teamConfigs["Alpha_Team"]).toMatchObject({ name: "Side One", timePeriod: 0 });
+    teamClassAddOp(p, { team: "team1", className: "Siege_Extra", subclasses: ["Siege_Variant"] });
+    expect(p.file.teamConfigs["Alpha_Team"].classes.at(-1)).toEqual({ className: "Siege_Extra", subclasses: ["Siege_Variant"] });
+    teamClassRemoveOp(p, { team: "team1", className: "Siege_Extra" });
+    expect(p.file.teamConfigs["Alpha_Team"].classes).toHaveLength(6);
+    expect(() => teamConfigSetOp(p, { team: "team2", classes: [] })).toThrow(CodedError);
+  });
+});

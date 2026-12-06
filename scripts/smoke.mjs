@@ -433,6 +433,28 @@ try {
   } catch (e) {
     errors.push(`hotkey menu failed: ${String(e).split("\n")[0]}`);
   }
+  // Map Setup: World sky generation + Teams stock roster seeding.
+  try {
+    await page.getByRole("button", { name: "Map setup", exact: true }).click();
+    await page.waitForTimeout(400);
+    if (await page.getByText("Generate a sky from a description", { exact: true }).count() === 0) errors.push("Map Setup did not open on World tab");
+    await page.getByPlaceholder(/dark stormy night with stars/).fill("night desert with stars");
+    await page.getByRole("button", { name: /Generate .* use sky/ }).click();
+    await page.waitForTimeout(400);
+    if (await page.getByText(/skies\/gen_/).count() === 0) errors.push("sky generation did not add a selectable sky");
+    await page.screenshot({ path: "scripts/smoke-world.png" });
+    await page.getByRole("button", { name: "teams", exact: true }).click();
+    await page.waitForTimeout(300);
+    await page.getByRole("button", { name: /Seed stock MB2 roster \(Side 1\)/ }).click();
+    await page.waitForTimeout(300);
+    const seeded = await page.evaluate(() => [...document.querySelectorAll("input")].some((i) => i.value === "Siege_RebelInfantry"));
+    if (!seeded) errors.push("stock roster seed did not populate Side 1 classes");
+    await page.screenshot({ path: "scripts/smoke-setup.png" });
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await page.waitForTimeout(300);
+  } catch (e) {
+    errors.push(`map setup failed: ${String(e).split("\n")[0]}`);
+  }
   // Corner handles (room resize): click the grey room shell, move tool, screenshot.
   try {
     const spots = [[400, 200], [600, 200], [500, 250]];

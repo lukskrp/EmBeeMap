@@ -20,6 +20,7 @@ import { registryOp } from "./ops/registry";
 import { placeBrickOp, placeGlassOp, placeKitOp, placeEntityOp } from "./ops/place";
 import { cutBrushOp, setFieldOp, moveBrushOp, deleteBrushOp, deleteEntityOp } from "./ops/modify";
 import { siegeObjectiveAddOp } from "./ops/siege";
+import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp } from "./ops/world";
 import { loadProjectFile } from "./project";
 import { CodedError, type Envelope } from "./envelope";
 import { commitChange, normalizeEditorArrays, parseNumber, parseSide, parseVec3, resolveWriteTarget, validateNow } from "./ops/common";
@@ -107,6 +108,14 @@ usage: embee [--json] <command> [options]
   delete-brush --project F --at x,y,z [--radius R] (--out F | --in-place | --stdout)
   delete-entity --project F (--id ID | --targetname T) (--out F | --in-place | --stdout)
   siege-objective-add --project F --team team1|team2 --index N [--goalname G] [--final -1|0|1] [--message-team1 M1] [--message-team2 M2] [--objdesc D] (--out F | --in-place | --stdout)
+  sky-set --project F --sky skies/NAME (--out F | --in-place | --stdout)
+  sky-generate --project F --description "plain-language sky" [--name NAME] (--out F | --in-place | --stdout)
+  sky-list [--project F]
+  siege-block-set --project F --team team1|team2 [--required-objectives N] [--timed N] [--use-team NAME] [--mbmode-override V] [--mbmodes-allowed V] [--briefing T] [--wonround T] [--lostround T] [--roundover-target T] [--attackers 0|1] (--out F | --in-place | --stdout)
+  teamconfig-set --project F --team team1|team2 [--name N] [--time-period N] [--eu-allowed 0|1] [--friendly-shader S] [--class NAME ...] (--out F | --in-place | --stdout)
+  teamconfig-seed --project F --team team1|team2 (--out F | --in-place | --stdout)
+  teamconfig-class-add --project F --team team1|team2 --class NAME [--subclass NAME ...] (--out F | --in-place | --stdout)
+  teamconfig-class-remove --project F --team team1|team2 --class NAME (--out F | --in-place | --stdout)
   help [command] | version
 exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/IO errors`,
   validate: "usage: embee [--json] validate --project <file.embeemap.json>",
@@ -125,6 +134,14 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "delete-brush": "usage: embee [--json] delete-brush --project <file> --at x,y,z [--radius R] (--out F | --in-place | --stdout)",
   "delete-entity": "usage: embee [--json] delete-entity --project <file> (--id ID | --targetname T) (--out F | --in-place | --stdout)",
   "siege-objective-add": "usage: embee [--json] siege-objective-add --project <file> --team team1|team2 --index 1..32 [--goalname G] [--final -1|0|1] [--message-team1 M1] [--message-team2 M2] [--objdesc D] (--out F | --in-place | --stdout)",
+  "sky-set": "usage: embee [--json] sky-set --project <file> --sky skies/NAME (--out F | --in-place | --stdout)",
+  "sky-generate": 'usage: embee [--json] sky-generate --project <file> --description "plain-language sky" [--name NAME] (--out F | --in-place | --stdout)',
+  "sky-list": "usage: embee [--json] sky-list [--project <file>]",
+  "siege-block-set": "usage: embee [--json] siege-block-set --project <file> --team team1|team2 [--required-objectives N] [--timed N] [--use-team NAME] [--mbmode-override V] [--mbmodes-allowed V] [--briefing T] [--wonround T] [--lostround T] [--roundover-target T] [--attackers 0|1] (--out F | --in-place | --stdout)",
+  "teamconfig-set": "usage: embee [--json] teamconfig-set --project <file> --team team1|team2 [--name N] [--time-period N] [--eu-allowed 0|1] [--friendly-shader S] [--class NAME ...] (--out F | --in-place | --stdout)",
+  "teamconfig-seed": "usage: embee [--json] teamconfig-seed --project <file> --team team1|team2 (--out F | --in-place | --stdout)",
+  "teamconfig-class-add": "usage: embee [--json] teamconfig-class-add --project <file> --team team1|team2 --class NAME [--subclass NAME ...] (--out F | --in-place | --stdout)",
+  "teamconfig-class-remove": "usage: embee [--json] teamconfig-class-remove --project <file> --team team1|team2 --class NAME (--out F | --in-place | --stdout)",
 };
 
 function humanIssues(env: Envelope<unknown>): string[] {
@@ -158,6 +175,11 @@ function parseRectArg(raw: string | undefined): [number, number, number, number]
     throw new CodedError("USAGE", `rect must be four finite numbers "u0,v0,u1,v1", got "${raw}"`);
   }
   return [parts[0], parts[1], parts[2], parts[3]];
+}
+
+function parseTeam(raw: string | undefined): "team1" | "team2" {
+  if (raw !== "team1" && raw !== "team2") throw new CodedError("USAGE", "--team must be team1 or team2");
+  return raw;
 }
 
 function checkOpts(opts: Record<string, unknown>, cmd: string, allowed: string[]): void {
@@ -442,6 +464,98 @@ async function main(): Promise<number> {
           message_team2: optString(opts, "message-team2"),
           objdesc: optString(opts, "objdesc"),
         }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "sky-set": {
+        checkOpts(opts, cmd, ["project", "sky", "out", "stdout", "in-place"]);
+        const sky = optString(opts, "sky");
+        if (!sky) throw new CodedError("USAGE", "missing --sky <shader>");
+        const { envelope } = runMutating(cmd, opts, (proj) => skySetOp(proj, { sky }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "sky-generate": {
+        checkOpts(opts, cmd, ["project", "description", "name", "out", "stdout", "in-place"]);
+        const description = optString(opts, "description");
+        if (!description) throw new CodedError("USAGE", "missing --description \"plain-language sky\"");
+        const { envelope } = runMutating(cmd, opts, (proj) => skyGenerateOp(proj, { description, name: optString(opts, "name") }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "sky-list": {
+        checkOpts(opts, cmd, ["project"]);
+        const project = optString(opts, "project");
+        const env = skyListOp(project ? loadProjectFile(project) : null);
+        console.log(JSON.stringify({ ok: true, data: env, error: null, code: null, validation: { errors: [], warnings: [] } }));
+        return 0;
+      }
+      case "siege-block-set": {
+        checkOpts(opts, cmd, [
+          "project", "team", "required-objectives", "timed", "use-team", "mbmode-override", "mbmodes-allowed",
+          "missionname", "briefing", "wonround", "lostround", "roundover-target", "attackers",
+          "out", "stdout", "in-place",
+        ]);
+        const team = parseTeam(optString(opts, "team"));
+        const ro = optString(opts, "required-objectives"), timed = optString(opts, "timed");
+        const atk = optString(opts, "attackers");
+        const { envelope } = runMutating(cmd, opts, (proj) => siegeBlockSetOp(proj, {
+          team,
+          RequiredObjectives: ro === undefined ? undefined : parseNumber(ro, "--required-objectives"),
+          Timed: timed === undefined ? undefined : timed === "null" ? null : parseNumber(timed, "--timed"),
+          UseTeam: optString(opts, "use-team"),
+          MBModeOverride: optString(opts, "mbmode-override"),
+          MBModesAllowed: optString(opts, "mbmodes-allowed"),
+          missionname: optString(opts, "missionname"),
+          briefing: optString(opts, "briefing"),
+          wonround: optString(opts, "wonround"),
+          lostround: optString(opts, "lostround"),
+          roundover_target: optString(opts, "roundover-target"),
+          attackers: atk === undefined ? undefined : atk === "0" ? 0 : atk === "1" ? 1 : usageError("--attackers must be 0 or 1"),
+        }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "teamconfig-set": {
+        checkOpts(opts, cmd, [
+          "project", "team", "name", "time-period", "eu-allowed", "friendly-shader", "class",
+          "out", "stdout", "in-place",
+        ]);
+        const eu = optString(opts, "eu-allowed");
+        const tp = optString(opts, "time-period");
+        const { envelope } = runMutating(cmd, opts, (proj) => teamConfigSetOp(proj, {
+          team: parseTeam(optString(opts, "team")),
+          name: optString(opts, "name"),
+          timePeriod: tp === undefined ? undefined : parseNumber(tp, "--time-period"),
+          euAllowed: eu === undefined ? undefined : eu === "0" ? 0 : eu === "1" ? 1 : usageError("--eu-allowed must be 0 or 1"),
+          friendlyShader: optString(opts, "friendly-shader"),
+          classes: optList(opts, "class").length ? optList(opts, "class") : undefined,
+        }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "teamconfig-seed": {
+        checkOpts(opts, cmd, ["project", "team", "out", "stdout", "in-place"]);
+        const { envelope } = runMutating(cmd, opts, (proj) => teamConfigSeedOp(proj, { team: parseTeam(optString(opts, "team")) }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "teamconfig-class-add": {
+        checkOpts(opts, cmd, ["project", "team", "class", "subclass", "out", "stdout", "in-place"]);
+        const className = optString(opts, "class");
+        if (!className) throw new CodedError("USAGE", "missing --class <name>");
+        const { envelope } = runMutating(cmd, opts, (proj) => teamClassAddOp(proj, {
+          team: parseTeam(optString(opts, "team")), className,
+          subclasses: optList(opts, "subclass").length ? optList(opts, "subclass") : undefined,
+        }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "teamconfig-class-remove": {
+        checkOpts(opts, cmd, ["project", "team", "class", "out", "stdout", "in-place"]);
+        const className = optString(opts, "class");
+        if (!className) throw new CodedError("USAGE", "missing --class <name>");
+        const { envelope } = runMutating(cmd, opts, (proj) => teamClassRemoveOp(proj, { team: parseTeam(optString(opts, "team")), className }));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;
       }

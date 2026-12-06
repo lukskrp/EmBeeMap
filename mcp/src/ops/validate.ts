@@ -9,8 +9,8 @@ export interface ValidateData {
 }
 
 export function validateOp(proj: LoadedProject): Envelope<ValidateData> {
-  const { mapDoc, siege, icarusScripts, presets } = proj.file;
-  const report = reportFromIssues(validateProject(mapDoc, siege, icarusScripts ?? [], presets ?? []));
+  const { mapDoc, siege, icarusScripts, presets, generatedSkies } = proj.file;
+  const report = reportFromIssues(validateProject(mapDoc, siege, icarusScripts ?? [], presets ?? [], generatedSkies ?? []));
   return {
     ok: report.errors.length === 0,
     data: { errorCount: report.errors.length, warningCount: report.warnings.length },

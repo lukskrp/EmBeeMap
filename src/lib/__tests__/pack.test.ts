@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildPack, listZip, packZip } from "../pack";
 import { buildSampleMap, buildSampleSiege } from "../sample";
 import { createDefaultTeamConfig } from "../mbtc";
+import { skyFromDescription } from "../sky";
 
 function teamConfigs() {
   const s = buildSampleSiege("samplemap");
@@ -38,6 +39,18 @@ describe("pack", () => {
       includeMapSource: false, bsp: null, arenaLongName: "M", arenaType: "MB", arenaFraglimit: 10, extras: []
     });
     expect(new TextDecoder().decode(fragBuild.entries["scripts/m.arena"])).toContain("fraglimit 10");
+  });
+
+  it("packs generated skies as shader + cubemap TGA", () => {
+    const sky = skyFromDescription("snowy hoth daylight", "ice_test");
+    const build = buildPack(buildSampleMap("samplemap"), buildSampleSiege("samplemap"), teamConfigs(), {
+      includeMapSource: false, bsp: null, arenaLongName: "Sample", arenaType: "MB", extras: [],
+      generatedSkies: [sky]
+    });
+    expect(build.errors).toEqual([]);
+    expect(build.manifest.map((m) => m.path)).toContain("env/ice_test_ft.tga");
+    expect(build.manifest.map((m) => m.path)).toContain("scripts/ice_test.shader");
+    expect(new TextDecoder().decode(build.entries["scripts/ice_test.shader"])).toContain("skyparms env/ice_test 128 -");
   });
 
   it("rejects escaping and duplicate extra paths, and errors on missing team config", () => {

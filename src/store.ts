@@ -49,6 +49,7 @@ export interface SimState {
   dirty: boolean;
 }
 import { createDefaultTeamConfig } from "./lib/mbtc";
+import type { GeneratedSky } from "./types/sky";
 import { buildSampleMap, buildSampleSiege } from "./lib/sample";
 
 /** Editor-only brick provenance per world brush (parallel to mapDoc.worldBrushes).
@@ -178,6 +179,12 @@ interface ProjectState {
   addPreset: (p: Preset) => void;
   updatePreset: (id: string, patch: Partial<Preset>) => void;
   deletePreset: (id: string) => void;
+  /** AI/procedural skybox recipes (bytes derived at pack time). */
+  generatedSkies: GeneratedSky[];
+  addGeneratedSky: (sky: GeneratedSky) => void;
+  deleteGeneratedSky: (name: string) => void;
+  /** Set a worldspawn key (sky / message) — undoable, exported to .map. */
+  setWorldSpawn: (key: string, value: string) => void;
   sim: SimState;
   simStart: (side: 1 | 2) => void;
   /** Play Here: start at an explicit origin (Alt+click a spawn), current side kept. */
@@ -235,7 +242,7 @@ interface ProjectState {
   updateWorldPlaneTexture: (brushIndex: number, planeIndex: number, texture: string) => void;
   setSiege: (s: SiegeDef) => void;
   setMapName: (name: string) => void;
-  ensureTeamConfig: (fileName: string, displayName: string) => void;
+  ensureTeamConfig: (fileName: string, displayName: string, side?: 1 | 2) => void;
   updateTeamConfig: (fileName: string, cfg: TeamConfig) => void;
   /** Undo/redo over document state (map/siege/teams/scripts/presets/groups). */
   undoDepth: number;
@@ -274,6 +281,7 @@ interface DocSnapshot {
   teamConfigs: Record<string, TeamConfig>;
   icarusScripts: IcarusScript[];
   presets: Preset[];
+  generatedSkies: GeneratedSky[];
   groups: EditorGroup[];
   brushTint: (string | null)[];
   brushSrc: (BrushSrc | null)[];
@@ -291,8 +299,8 @@ let pendingHistoryLabel: string | null = null;
 function docSnapshot(s: ProjectState): DocSnapshot {
   return {
     mapDoc: s.mapDoc, siege: s.siege, teamConfigs: s.teamConfigs,
-    icarusScripts: s.icarusScripts, presets: s.presets, groups: s.groups,
-    brushTint: s.brushTint, brushSrc: s.brushSrc
+    icarusScripts: s.icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
+    groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc
   };
 }
 
@@ -326,9 +334,9 @@ export const useProject = create<ProjectState>((set) => ({
   siege: initialSiege,
   teamConfigs: {
     [initialSiege.blocks[initialSiege.teams.team1].UseTeam]:
-      createDefaultTeamConfig(initialSiege.blocks[initialSiege.teams.team1].UseTeam, initialSiege.teams.team1),
+      createDefaultTeamConfig(initialSiege.blocks[initialSiege.teams.team1].UseTeam, initialSiege.teams.team1, 1),
     [initialSiege.blocks[initialSiege.teams.team2].UseTeam]:
-      createDefaultTeamConfig(initialSiege.blocks[initialSiege.teams.team2].UseTeam, initialSiege.teams.team2)
+      createDefaultTeamConfig(initialSiege.blocks[initialSiege.teams.team2].UseTeam, initialSiege.teams.team2, 2)
   },
   assetRoots: [],
   assetVersion: 0,
@@ -662,6 +670,19 @@ export const useProject = create<ProjectState>((set) => ({
   },
   layers: defaultLayers(),
   presets: kashyyykPresets(),
+  generatedSkies: [],
+  addGeneratedSky: (sky) =>
+    withHistoryLabel("edit-field", () => set((st) => ({
+      generatedSkies: [...st.generatedSkies.filter((s) => s.name !== sky.name), sky]
+    }))),
+  deleteGeneratedSky: (name) =>
+    withHistoryLabel("edit-field", () => set((st) => ({
+      generatedSkies: st.generatedSkies.filter((s) => s.name !== name)
+    }))),
+  setWorldSpawn: (key, value) =>
+    withHistoryLabel("edit-field", () => set((st) => ({
+      mapDoc: { ...st.mapDoc, worldspawn: { ...st.mapDoc.worldspawn, [key]: value } }
+    }))),
   setLayer: (id, patch) =>
     set((st) => ({ layers: { ...st.layers, [id]: { ...st.layers[id], ...patch } } })),
   soloLayer: (id) =>
@@ -795,6 +816,9 @@ export const useProject = create<ProjectState>((set) => ({
       teamConfigs: p.teamConfigs,
       icarusScripts: p.icarusScripts,
       presets: Array.isArray(p.presets) && p.presets.length > 0 ? p.presets as Preset[] : kashyyykPresets(),
+      generatedSkies: Array.isArray(p.generatedSkies)
+        ? (p.generatedSkies as GeneratedSky[]).filter((s) => s && typeof s.name === "string" && typeof s.description === "string")
+        : [],
       layers,
       groups: cleanGroups,
       brushTint,
@@ -1109,10 +1133,10 @@ export const useProject = create<ProjectState>((set) => ({
   setSiege: (siege) => set({ siege }),
   setMapName: (name) =>
     withHistoryLabel("edit-field", () => set((st) => ({ mapDoc: { ...st.mapDoc, mapName: name }, siege: { ...st.siege, mapName: name } }))),
-  ensureTeamConfig: (fileName, displayName) =>
+  ensureTeamConfig: (fileName, displayName, side = 1) =>
     set((st) => st.teamConfigs[fileName]
       ? st
-      : { teamConfigs: { ...st.teamConfigs, [fileName]: createDefaultTeamConfig(fileName, displayName) } }),
+      : { teamConfigs: { ...st.teamConfigs, [fileName]: createDefaultTeamConfig(fileName, displayName, side) } }),
   updateTeamConfig: (fileName, cfg) =>
     set((st) => ({ teamConfigs: { ...st.teamConfigs, [fileName]: cfg } })),
   undoDepth: 0,
@@ -1126,7 +1150,7 @@ export const useProject = create<ProjectState>((set) => ({
     set({
       mapDoc: entry.snapshot.mapDoc, siege: entry.snapshot.siege,
       teamConfigs: entry.snapshot.teamConfigs, icarusScripts: entry.snapshot.icarusScripts,
-      presets: entry.snapshot.presets, groups: entry.snapshot.groups,
+      presets: entry.snapshot.presets, generatedSkies: entry.snapshot.generatedSkies, groups: entry.snapshot.groups,
       brushTint: entry.snapshot.brushTint, brushSrc: entry.snapshot.brushSrc,
       selectedId: null, selectedIds: [], selectedWorld: [],
       undoDepth: past.length, redoDepth: future.length
@@ -1142,7 +1166,7 @@ export const useProject = create<ProjectState>((set) => ({
     set({
       mapDoc: entry.snapshot.mapDoc, siege: entry.snapshot.siege,
       teamConfigs: entry.snapshot.teamConfigs, icarusScripts: entry.snapshot.icarusScripts,
-      presets: entry.snapshot.presets, groups: entry.snapshot.groups,
+      presets: entry.snapshot.presets, generatedSkies: entry.snapshot.generatedSkies, groups: entry.snapshot.groups,
       brushTint: entry.snapshot.brushTint, brushSrc: entry.snapshot.brushSrc,
       selectedId: null, selectedIds: [], selectedWorld: [],
       undoDepth: past.length, redoDepth: future.length

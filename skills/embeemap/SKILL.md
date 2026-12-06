@@ -1,6 +1,6 @@
 ---
 name: embeemap
-description: Build and validate maps for the EmBeeMap editor (Movie Battles II / JKA Siege). Use when creating or editing .embeemap.json projects, placing bricks/entities/kits/glass, cutting brush holes, wiring objectives and spawns, or diagnosing validation errors (E1-E16, W107).
+description: Build and validate maps for the EmBeeMap editor (Movie Battles II / JKA Siege). Use when creating or editing .embeemap.json projects, placing bricks/entities/kits/glass, cutting brush holes, wiring objectives and spawns, setting skyboxes or Full Authentic class rosters, or diagnosing validation errors (E1-E17, W107).
 ---
 
 # EmBeeMap mapping skill
@@ -14,8 +14,8 @@ project file; `.map` / `.siege` / `.pk3` / `.bsp` are derived artifacts.
 
 Top-level keys: `app` (`"EmBeeMap"`), `version` (`1`), `savedAt`,
 `mapDoc`, `siege`, `teamConfigs`, `icarusScripts`, optional `presets`,
-optional `editor` (layers, groups, `brushTint`, `brushSrc` — editor-only,
-never exported).
+optional `generatedSkies` (AI/procedural skybox recipes), optional `editor`
+(layers, groups, `brushTint`, `brushSrc` — editor-only, never exported).
 
 `mapDoc`: `mapName`, `worldspawn` (`classname`, `message`, `sky`), `entities[]`,
 `worldBrushes[]`. A **brush** = `planes[]`; each plane has `p1/p2/p3`
@@ -101,7 +101,7 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
 | Code | Severity | Meaning → fix |
 |------|----------|---------------|
 | E1 | error | No `info_player_intermission` → drop one (any variant) with an overview. |
-| E2 | error/warn | 0 spawns = error; <16 per side = warn (16 min, 32 recommended). |
+| E2 | error/warn | 0 spawns = error; <16 per side = warn (16 min, 32 recommended). `info_player_siegeteam{1,2}_authentic` count toward the same per-side total (Full Authentic mode). |
 | E3 | error | `(side, objective)` has no matching `Objectives[index]` in that side's `.siege` block → set the entity's `objective` to an existing index, or add the Objective entry. |
 | E5 | error | `target` matches no `targetname` (except `siegeend` → `target_siege_end`). |
 | E6 | error | Objective/decomplete `side` must be `"1"` or `"2"` — never unset. |
@@ -109,6 +109,7 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
 | E12 | confirm | `trigger_once` + `usetime` without `USE_BUTTON` fires on touch. |
 | E13 | warn | Texture not in the asset index → scan GameData in Pack/Textures, attach via Pack Extras, or re-texture. `system/*` shaders resolve via base-game scan. |
 | E16 | warn | Preset texture not indexed → scan owning assets or re-point. Base-game paths need a license check before redistributing. |
+| E17 | warn | `worldspawn.sky` missing or not a known shader (built-in `skies/*`, scanned GameData shader, or project `generatedSkies`) → sky renders as a void. Fix in Map Setup → World or `sky_set` / `sky_generate`. |
 | W107 | warn | Trigger-volume brush has non-`system/trigger` faces → re-texture those faces. |
 
 ## Compile pipeline (first test draft)
@@ -123,6 +124,25 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
 4. Install to GameData from the Pack tab, or copy the `.pk3` over manually;
    launch with the devmap command the panel copies for you.
 5. In-game check: spawn flow, objective progress/uncapture, breakables.
+
+## Skybox & Full Authentic rosters
+
+- **Sky:** `mapDoc.worldspawn.sky` is a shader name (`skies/yavin` etc.), written
+  to `.map`. Base JKA skies are reference-only — never bundle them. Map Setup →
+  World has a picker (built-in + scanned `skies/*` shaders + project-generated)
+  and a **description → sky** generator; the same recipe is available headless
+  via `sky_generate`. Generated skies stay compact in the project and are
+  derived at pack time into `scripts/<name>.shader` + six
+  `env/<name>_{up,ft,rt,bk,lf,dn}.tga` faces (uncompressed 128x128, deterministic
+  from the description). Generation
+  is keyword-based: space/night/desert/ice/jungle/sunset/storm, else temperate.
+- **Full Authentic:** the engine uses separate spawns
+  `info_player_siegeteam{1,2}_authentic` (fork `g_saga.c`) and per-side `.mbtc`
+  rosters (`ext_data/mb2/teamconfig/<UseTeam>.mbtc`). Sides stay generic
+  Team 1 / Team 2. Map Setup → Teams has **Seed stock MB2 roster (Side N)**
+  using verified MBAssets3 `Siege1_Rebel` / `Siege1_Imperial` six-class lists
+  (real `.mbch` base names; no base assets bundled). Headless equivalents:
+  `teamconfig_seed`, `teamconfig_set`, `teamconfig_class_add`/`remove`.
 
 ## Recipes
 
@@ -171,5 +191,8 @@ Planned machine surface, same rules as above: `validate`, `inspect`,
 then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 `delete` — all auto-validating, refusing on errors, envelope
 `{ok, data|error, validation:{errors[], warnings[]}}`, exit codes
-0 ok / 1 validation errors / 2 usage-IO errors. Until it lands, everything
-in this skill applies to hand-built or script-built `.embeemap.json` alike.
+0 ok / 1 validation errors / 2 usage-IO errors. Shipped additions:
+`sky-set`, `sky-generate`, `sky-list`, `siege-block-set`, `teamconfig-set`,
+`teamconfig-seed`, `teamconfig-class-add`, `teamconfig-class-remove` (MCP:
+`sky_set`, `sky_generate`, `sky_list`, `siege_block_set`, `teamconfig_*`).
+25 tools total.

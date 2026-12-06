@@ -9,6 +9,7 @@ export function usePackBuild(): { build: PackBuild; totalBytes: number } {
   const siege = useProject((s) => s.siege);
   const teamConfigs = useProject((s) => s.teamConfigs);
   const icarusScripts = useProject((s) => s.icarusScripts);
+  const generatedSkies = useProject((s) => s.generatedSkies);
   const packJob = useProject((s) => s.packJob);
   const { files: presetFiles } = usePresetFiles();
   const { includeMapSource, bsp, extras, arenaType, fraglimit } = packJob;
@@ -17,8 +18,8 @@ export function usePackBuild(): { build: PackBuild; totalBytes: number } {
     const build = buildPack(mapDoc, siege, teamConfigs, {
       includeMapSource, bsp, extras, arenaLongName,
       arenaType, arenaFraglimit: fraglimit === "" ? undefined : Number(fraglimit),
-      icarus: icarusScripts, presetFiles
+      icarus: icarusScripts, presetFiles, generatedSkies
     });
     return { build, totalBytes: build.manifest.reduce((a, m) => a + m.bytes, 0) };
-  }, [mapDoc, siege, teamConfigs, icarusScripts, includeMapSource, bsp, extras, arenaLongName, arenaType, fraglimit, presetFiles]);
+  }, [mapDoc, siege, teamConfigs, icarusScripts, generatedSkies, includeMapSource, bsp, extras, arenaLongName, arenaType, fraglimit, presetFiles]);
 }

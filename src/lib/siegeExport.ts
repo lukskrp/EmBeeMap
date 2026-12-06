@@ -72,6 +72,7 @@ export function exportSiege(def: SiegeDef): SiegeExportResult {
   if (def.radarbottomright) L.push(`radarbottomright ${q(def.radarbottomright)}`);
   if (def.roundbegin_target !== undefined) L.push(`roundbegin_target ${q(def.roundbegin_target)}`);
   if (def.MBModeOverride !== undefined && String(def.MBModeOverride).length) L.push(`MBModeOverride ${q(String(def.MBModeOverride))}`);
+  if (def.MBModesAllowed !== undefined && String(def.MBModesAllowed).length) L.push(`MBModesAllowed ${q(String(def.MBModesAllowed))}`);
   L.push("");
   if (errors.length > 0) {
     // Block keys are unusable — don't touch def.blocks below. Return headers + errors.

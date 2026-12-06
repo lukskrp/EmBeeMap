@@ -158,7 +158,7 @@ function keyOf(i: { code: string; message: string }): string {
 export function validateNow(file: ProjectFile): ValidationReport {
   const errors: IssueRef[] = [];
   const warnings: IssueRef[] = [];
-  for (const i of validateProject(file.mapDoc, file.siege, file.icarusScripts ?? [], file.presets ?? [])) {
+  for (const i of validateProject(file.mapDoc, file.siege, file.icarusScripts ?? [], file.presets ?? [], file.generatedSkies ?? [])) {
     (i.severity === "error" ? errors : warnings).push({
       code: i.code,
       message: i.message,
