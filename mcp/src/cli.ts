@@ -23,6 +23,7 @@ import { siegeObjectiveAddOp } from "./ops/siege";
 import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp, worldspawnSetOp } from "./ops/world";
 import { skyboxPlaceOp } from "./ops/skybox";
 import { brushBoxOp } from "./ops/box";
+import { facesQueryOp } from "./ops/faces";
 import { paintFacesOp } from "./ops/paint";
 import { overlapResolveOp } from "./ops/resolve";
 import { packProjectOp } from "./ops/pack";
@@ -125,6 +126,7 @@ usage: embee [--json] <command> [options]
   skybox-place --project F --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)
   brush-box --project F --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)
   paint-faces --project F --to TEX [--from TEX] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] (--out F | --in-place | --stdout)
+  faces-query --project F [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--limit N]
   worldspawn-set --project F --key K [--value V | --delete] (--out F | --in-place | --stdout)
   overlap-resolve --project F [--max-rounds N] [--strict] (--out F | --in-place | --stdout)
   help [command] | version
@@ -157,6 +159,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "skybox-place": "usage: embee [--json] skybox-place --project <file> --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)",
   "brush-box": "usage: embee [--json] brush-box --project <file> --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)",
   "paint-faces": "usage: embee [--json] paint-faces --project <file> --to <shader> [--from <shader>] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] (--out F | --in-place | --stdout)",
+  "faces-query": "usage: embee [--json] faces-query --project <file> [--from <shader>] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--limit N]",
   "worldspawn-set": "usage: embee [--json] worldspawn-set --project <file> --key K [--value V | --delete] (--out F | --in-place | --stdout)",
   "overlap-resolve": "usage: embee [--json] overlap-resolve --project <file> [--max-rounds N] [--strict] (--out F | --in-place | --stdout)",
 };
@@ -240,6 +243,22 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
   }
   if (cmd === "registry") {
     console.log(JSON.stringify(env.data, null, 2));
+    return;
+  }
+  if (cmd === "faces-query") {
+    const d = env.data as {
+      totalFaces: number; matchingFaces: number; matchingBrushes: number; truncated: boolean;
+      census: Record<string, number>;
+      matches: { brush: number; face: number; normal: number[]; texture: string; originBrick: string | null; placeholder: string | null; area: number | null }[];
+    };
+    const entries = Object.entries(d.census).sort((a, b) => b[1] - a[1]);
+    for (const [t, n] of entries) console.log(`  ${n}  ${t}`);
+    console.log(`${d.matchingFaces} matching faces on ${d.matchingBrushes} brushes (of ${d.totalFaces} faces)${d.truncated ? " — truncated, raise --limit" : ""}`);
+    for (const m of d.matches) {
+      const org = m.originBrick ? ` origin=${m.originBrick}` : "";
+      const unp = m.placeholder ? " UNPAINTED" : "";
+      console.log(`  brush #${m.brush} face ${m.face} n=[${m.normal.join(",")}] ${m.texture}${org}${unp}${m.area === null ? "" : ` ~${m.area}u²`}`);
+    }
     return;
   }
 }
@@ -326,8 +345,7 @@ async function main(): Promise<number> {
         return failed ? 1 : 0;
       }
       case "palette":
-      case "registry": {
-        if (opts["project"] !== undefined || opts["out"] !== undefined || opts["stdout"] !== undefined) {
+      case "registry": {        if (opts["project"] !== undefined || opts["out"] !== undefined || opts["stdout"] !== undefined) {
           return usageError(`--project/--out/--stdout do not apply to ${cmd}`);
         }
         if (cmd === "palette" && opts["classname"] !== undefined) return usageError(`palette takes --search, not --classname`);
@@ -335,6 +353,37 @@ async function main(): Promise<number> {
         const env: Envelope<unknown> = cmd === "palette"
           ? paletteOp(optString(opts, "search"))
           : registryOp(optString(opts, "classname"));
+        if (flags.json) {
+          console.log(JSON.stringify(env));
+          return 0;
+        }
+        printHuman(cmd, env, {});
+        return 0;
+      }
+      case "faces-query": {
+        checkOpts(opts, cmd, ["project", "from", "unpainted", "at", "index", "radius", "normal", "limit"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const atS = optString(opts, "at");
+        const indexS = optString(opts, "index");
+        const normalS = optString(opts, "normal");
+        const limitS = optString(opts, "limit");
+        const radiusS = optString(opts, "radius");
+        if (atS !== undefined && indexS !== undefined) throw new CodedError("USAGE", "use one of --at or --index, not both");
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true,
+          data: facesQueryOp(proj, {
+            from: optString(opts, "from"),
+            unpainted: optFlag(opts, "unpainted") === true,
+            at: atS === undefined ? undefined : parseVec3(atS, "--at", true),
+            index: indexS === undefined ? undefined : parseNumber(indexS, "--index"),
+            radius: radiusS === undefined ? undefined : parseNumber(radiusS, "--radius"),
+            normal: normalS === undefined ? undefined : parseVec3(normalS, "--normal", false),
+            limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
+          }),
+          error: null, code: null, validation: validateNow(proj.file),
+        };
         if (flags.json) {
           console.log(JSON.stringify(env));
           return 0;

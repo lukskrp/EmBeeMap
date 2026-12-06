@@ -108,6 +108,20 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
   every matching face (e.g. placeholder tops → beach sand). Bulk without
   `--from` is refused; `system/` faces need an explicit `--from`.
 
+## Face query (agent: `faces-query` / `faces_query` — read-only, no write target)
+
+- Knows what "has paint" means: **unpainted = the face still carries the
+  default placeholder of the object that dropped it.** Origin comes from the
+  per-brush `brushSrc` stamp (`floor` → `orange_floor`, `lantern` → gold/teal
+  parts, ...); pre-stamp/manual geometry falls back to the global placeholder
+  set (every brick/glass def default). Repainted faces never match.
+- `faces-query --project F` prints the per-texture census + every face.
+  `--unpainted` keeps only factory-finish faces; `--from` / `--normal`
+  (outward, e.g. `0,0,1` for tops) / `--at` / `--index` narrow it; `--limit`
+  caps listed matches while counts stay full. Each match reports brush/face,
+  outward normal, texture, origin brick, face area, and bbox — feed the
+  brush index straight into `paint-faces`.
+
 ## Validation codes (errors block export; warns/confirms don't)
 
 | Code | Severity | Meaning → fix |
@@ -229,6 +243,6 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 0 ok / 1 validation errors / 2 usage-IO errors. Shipped additions:
 `sky-set`, `sky-generate`, `sky-list`, `siege-block-set`, `teamconfig-set`,
 `teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
-`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
-`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`).
-31 tools total.
+`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
+`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`).
+32 tools total.

@@ -11,6 +11,7 @@ import { siegeObjectiveAddOp } from "./ops/siege";
 import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp, worldspawnSetOp } from "./ops/world";
 import { skyboxPlaceOp } from "./ops/skybox";
 import { brushBoxOp } from "./ops/box";
+import { facesQueryOp } from "./ops/faces";
 import { paintFacesOp } from "./ops/paint";
 import { overlapResolveOp } from "./ops/resolve";
 import { packProjectOp } from "./ops/pack";
@@ -22,6 +23,7 @@ import {
   parseSide,
   parseVec3,
   resolveWriteTarget,
+  validateNow,
 } from "./ops/common";
 
 export interface ToolDef {
@@ -81,6 +83,20 @@ export const TOOLS: ToolDef[] = [
       targetname: s("optional entity targetname"),
       allowOverlaps: b("skip overlap block for solid boxes (triggers never block)"),
     }, required: ["project", "min", "max", "texture"] },
+  },
+  {
+    name: "faces_query",
+    description: "Read-only face query: per-texture census of all world faces, plus 'still has factory paint' search. Unpainted = face still carries the default placeholder of the object that dropped it (src-stamped brick def textures incl. composite parts, else the global placeholder set). Always reports full counts; matches carry brush/face, outward normal, origin brick, area, and bbox (capped by limit).",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT,
+      from: s("only faces with this shader"),
+      unpainted: b("only faces still carrying their origin default placeholder"),
+      at: vec("point identifying one brush [x,y,z]"),
+      index: { type: "integer", description: "world brush index" },
+      radius: { type: "number", description: "search radius when `at` is outside (default 64)" },
+      normal: vec("outward face direction, e.g. [0,0,1] for tops"),
+      limit: { type: "integer", minimum: 1, maximum: 5000, description: "max matches returned (default 200; counts always full)" },
+    }, required: ["project"] },
   },
   {
     name: "paint_faces",
@@ -473,6 +489,25 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       });
     });
     case "project_validate": return validateOp(load(args));
+    case "faces_query": {
+      const indexRaw = args["index"];
+      const radiusRaw = args["radius"];
+      const limitRaw = args["limit"];
+      const proj = load(args);
+      return {
+        ok: true,
+        data: facesQueryOp(proj, {
+          from: str(args["from"]),
+          unpainted: args["unpainted"] === true,
+          at: args["at"] === undefined ? undefined : parseVec3(vecArg(args["at"], "at"), "at", true),
+          index: typeof indexRaw === "number" ? indexRaw : undefined,
+          radius: typeof radiusRaw === "number" ? radiusRaw : undefined,
+          normal: args["normal"] === undefined ? undefined : parseVec3(vecArg(args["normal"], "normal"), "normal", false),
+          limit: typeof limitRaw === "number" ? limitRaw : undefined,
+        }),
+        error: null, code: null, validation: validateNow(proj.file),
+      } as Envelope<unknown>;
+    }
     case "project_inspect": return inspectOp(load(args));
     case "project_read": {
       const proj = load(args);
