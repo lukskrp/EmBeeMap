@@ -11,6 +11,7 @@ import { siegeObjectiveAddOp } from "./ops/siege";
 import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp, worldspawnSetOp } from "./ops/world";
 import { skyboxPlaceOp } from "./ops/skybox";
 import { brushBoxOp } from "./ops/box";
+import { paintFacesOp } from "./ops/paint";
 import { overlapResolveOp } from "./ops/resolve";
 import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
@@ -74,11 +75,26 @@ export const TOOLS: ToolDef[] = [
       max: vec("box max corner [x,y,z]"),
       texture: s("face texture for all faces (e.g. textures/embeemap_starter/rock)"),
       faces: { type: "object", description: "per-direction overrides {px,nx,py,ny,pz,nz}", additionalProperties: { type: "string" } },
+      yaw: { type: "number", description: "optional yaw degrees about the box center (octagon segments, diamond dressing)" },
       entity: s("optional brush-entity classname (e.g. trigger_hurt)"),
       set: { type: "object", additionalProperties: { type: "string" }, description: "entity field name -> string value" },
       targetname: s("optional entity targetname"),
       allowOverlaps: b("skip overlap block for solid boxes (triggers never block)"),
     }, required: ["project", "min", "max", "texture"] },
+  },
+  {
+    name: "paint_faces",
+    description: "Repaint brush-face textures: single brush (--at point or --index, optionally one --face plane or one --normal direction) or bulk (no selector + --from matches every face with that shader). World brushes only; triggers/system faces need an explicit --from.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      to: s("new shader key (e.g. textures/embeemap_starter/sand)"),
+      from: s("only repaint faces with this shader (required for bulk)"),
+      at: vec("point identifying one brush [x,y,z]"),
+      index: { type: "integer", description: "world brush index" },
+      radius: { type: "number", description: "search radius when `at` is outside (default 64)" },
+      face: { type: "integer", description: "single plane index within the brush" },
+      normal: vec("outward face direction, e.g. [0,0,1] for tops"),
+    }, required: ["project", "to"] },
   },
   {
     name: "worldspawn_set",
@@ -418,10 +434,12 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       }
       const texture = str(args["texture"]);
       if (!texture) throw new CodedError("USAGE", "texture is required");
+      const yawRaw = args["yaw"];
       return brushBoxOp(proj, {
         min: parseVec3(vecArg(args["min"], "min"), "min", true),
         max: parseVec3(vecArg(args["max"], "max"), "max", true),
         texture, faces,
+        yaw: typeof yawRaw === "number" ? yawRaw : undefined,
         entity: str(args["entity"]), set, targetname: str(args["targetname"]),
         allowOverlap: args["allowOverlaps"] === true,
       });
@@ -436,6 +454,22 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       return overlapResolveOp(proj, {
         maxRounds: mr === undefined ? undefined : typeof mr === "number" ? mr : (() => { throw new CodedError("USAGE", "maxRounds must be a number"); })(),
         strict: args["strict"] === true,
+      });
+    });
+    case "paint_faces": return writeOp(args, name, (proj) => {
+      const to = str(args["to"]);
+      if (!to) throw new CodedError("USAGE", "to is required");
+      const indexRaw = args["index"];
+      const radiusRaw = args["radius"];
+      const faceRaw = args["face"];
+      return paintFacesOp(proj, {
+        to,
+        from: str(args["from"]),
+        at: args["at"] === undefined ? undefined : parseVec3(vecArg(args["at"], "at"), "at", true),
+        index: typeof indexRaw === "number" ? indexRaw : undefined,
+        radius: typeof radiusRaw === "number" ? radiusRaw : undefined,
+        face: typeof faceRaw === "number" ? faceRaw : undefined,
+        normal: args["normal"] === undefined ? undefined : parseVec3(vecArg(args["normal"], "normal"), "normal", false),
       });
     });
     case "project_validate": return validateOp(load(args));
@@ -530,8 +564,7 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
     }));
     case "brush_move": return writeOp(args, name, (proj) => {
       const radiusRaw = args["radius"];
-      const by = parseVec3(vecArg(args["by"], "by"), "by", false);
-      return moveBrushOp(proj, {
+      const by = parseVec3(vecArg(args["by"], "by"), "by", false);      return moveBrushOp(proj, {
         at: parseVec3(vecArg(args["at"], "at"), "at", true),
         by: [by[0], by[1], by[2]],
         radius: typeof radiusRaw === "number" ? radiusRaw : undefined,

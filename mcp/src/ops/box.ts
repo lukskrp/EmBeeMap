@@ -4,6 +4,7 @@
 import type { Brush } from "../../../src/types/entities";
 import { brushesOverlap } from "../../../src/lib/overlap";
 import { buildPlacedEntity } from "../../../src/lib/palette";
+import { rotateBrushYaw } from "../../../src/lib/gizmo";
 import type { LoadedProject } from "../project";
 import { CodedError } from "../envelope";
 import { normalizeEditorArrays } from "./common";
@@ -14,6 +15,7 @@ export interface BoxArgs {
   max: [number, number, number];
   texture: string;
   faces?: Record<string, string>;
+  yaw?: number;
   /** Brush-entity wrapper, e.g. trigger_hurt. Omit for a world brush. */
   entity?: string;
   set?: Record<string, string>;
@@ -38,7 +40,11 @@ export function brushBoxOp(proj: LoadedProject, a: BoxArgs): Record<string, unkn
     pz: a.faces?.["pz"] ?? a.texture,
     nz: a.faces?.["nz"] ?? a.texture,
   };
-  const box: Brush = dirBox([x0, y0, z0], [x1, y1, z1], t);
+  const box0: Brush = dirBox([x0, y0, z0], [x1, y1, z1], t);
+  // Optional yaw about the box center (octagon segments, diamond dressing).
+  // Yaw keeps planes planar; overlap/contact math downstream is yaw-aware.
+  const yaw = a.yaw === undefined ? 0 : ((Math.round(a.yaw / 1) % 360) + 360) % 360;
+  const box = yaw === 0 ? box0 : rotateBrushYaw(box0, [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], yaw);
   const isTrigger = (a.entity ?? "").startsWith("trigger_");
   if (!a.entity || !isTrigger) {
     if (!a.allowOverlap) {

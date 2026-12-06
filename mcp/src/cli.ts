@@ -23,6 +23,7 @@ import { siegeObjectiveAddOp } from "./ops/siege";
 import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp, worldspawnSetOp } from "./ops/world";
 import { skyboxPlaceOp } from "./ops/skybox";
 import { brushBoxOp } from "./ops/box";
+import { paintFacesOp } from "./ops/paint";
 import { overlapResolveOp } from "./ops/resolve";
 import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
@@ -122,7 +123,8 @@ usage: embee [--json] <command> [options]
   teamconfig-class-remove --project F --team team1|team2 --class NAME (--out F | --in-place | --stdout)
   pack-project --project F --out F.pk3 [--bsp F.bsp] [--long-name T] [--arena-type MB] [--fraglimit N] [--include-map-source]
   skybox-place --project F --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)
-  brush-box --project F --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)
+  brush-box --project F --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)
+  paint-faces --project F --to TEX [--from TEX] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] (--out F | --in-place | --stdout)
   worldspawn-set --project F --key K [--value V | --delete] (--out F | --in-place | --stdout)
   overlap-resolve --project F [--max-rounds N] [--strict] (--out F | --in-place | --stdout)
   help [command] | version
@@ -153,7 +155,8 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "teamconfig-class-remove": "usage: embee [--json] teamconfig-class-remove --project <file> --team team1|team2 --class NAME (--out F | --in-place | --stdout)",
   "pack-project": "usage: embee [--json] pack-project --project <file> --out <file.pk3> [--bsp <file.bsp>] [--long-name T] [--arena-type MB] [--fraglimit N] [--include-map-source]",
   "skybox-place": "usage: embee [--json] skybox-place --project <file> --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)",
-  "brush-box": "usage: embee [--json] brush-box --project <file> --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)",
+  "brush-box": "usage: embee [--json] brush-box --project <file> --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)",
+  "paint-faces": "usage: embee [--json] paint-faces --project <file> --to <shader> [--from <shader>] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] (--out F | --in-place | --stdout)",
   "worldspawn-set": "usage: embee [--json] worldspawn-set --project <file> --key K [--value V | --delete] (--out F | --in-place | --stdout)",
   "overlap-resolve": "usage: embee [--json] overlap-resolve --project <file> [--max-rounds N] [--strict] (--out F | --in-place | --stdout)",
 };
@@ -587,7 +590,7 @@ async function main(): Promise<number> {
       }
       case "brush-box": {
         checkOpts(opts, cmd, [
-          "project", "min", "max", "texture", "face", "entity", "set", "targetname", "allow-overlaps",
+          "project", "min", "max", "texture", "face", "yaw", "entity", "set", "targetname", "allow-overlaps",
           "out", "stdout", "in-place",
         ]);
         const texture = optString(opts, "texture");
@@ -604,10 +607,12 @@ async function main(): Promise<number> {
           if (eq < 1) throw new CodedError("USAGE", `--set entries must be key=value, got "${s}"`);
           set[s.slice(0, eq)] = s.slice(eq + 1);
         }
+        const yawS = optString(opts, "yaw");
         const { envelope } = runMutating(cmd, opts, (proj) => brushBoxOp(proj, {
           min: parseVec3(optString(opts, "min"), "--min", true),
           max: parseVec3(optString(opts, "max"), "--max", true),
           texture, faces,
+          yaw: yawS === undefined ? undefined : parseNumber(yawS, "--yaw"),
           entity: optString(opts, "entity"), set,
           targetname: optString(opts, "targetname"),
           allowOverlap: optFlag(opts, "allow-overlaps") === true,
@@ -631,6 +636,29 @@ async function main(): Promise<number> {
         const { envelope } = runMutating(cmd, opts, (proj) => overlapResolveOp(proj, {
           maxRounds: mr === undefined ? undefined : parseNumber(mr, "--max-rounds"),
           strict: optFlag(opts, "strict") === true,
+        }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "paint-faces": {
+        checkOpts(opts, cmd, ["project", "to", "from", "at", "index", "radius", "face", "normal", "out", "stdout", "in-place"]);
+        const to = optString(opts, "to");
+        if (!to) throw new CodedError("USAGE", "missing --to <shader>");
+        const indexS = optString(opts, "index");
+        const faceS = optString(opts, "face");
+        const radiusS = optString(opts, "radius");
+        const atS = optString(opts, "at");
+        const normalS = optString(opts, "normal");
+        if (atS !== undefined && indexS !== undefined) throw new CodedError("USAGE", "use one of --at or --index, not both");
+        if (faceS !== undefined && normalS !== undefined) throw new CodedError("USAGE", "use one of --face or --normal, not both");
+        const { envelope } = runMutating(cmd, opts, (proj) => paintFacesOp(proj, {
+          to,
+          from: optString(opts, "from"),
+          at: atS === undefined ? undefined : parseVec3(atS, "--at", true),
+          index: indexS === undefined ? undefined : parseNumber(indexS, "--index"),
+          radius: radiusS === undefined ? undefined : parseNumber(radiusS, "--radius"),
+          face: faceS === undefined ? undefined : parseNumber(faceS, "--face"),
+          normal: normalS === undefined ? undefined : parseVec3(normalS, "--normal", false),
         }));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;

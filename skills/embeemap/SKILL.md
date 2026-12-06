@@ -99,6 +99,15 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
   Textures follow outward normals (`common/caulk` never leaks unless the
   source was caulk). Yawed brushes are blocked — axis-aligned only in v1.
 
+## Face painting (agent: `paint-faces` / `paint_faces`)
+
+- Single brush: `--at x,y,z` (or `--index N`) + `--to <shader>` repaints the
+  whole brush; add `--face N` (one plane) or `--normal x,y,z` (e.g. `0,0,1`
+  for tops only) to narrow it.
+- Bulk: omit the selector, pass `--from <shader> --to <shader>` to repaint
+  every matching face (e.g. placeholder tops → beach sand). Bulk without
+  `--from` is refused; `system/` faces need an explicit `--from`.
+
 ## Validation codes (errors block export; warns/confirms don't)
 
 | Code | Severity | Meaning → fix |
@@ -220,6 +229,6 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 0 ok / 1 validation errors / 2 usage-IO errors. Shipped additions:
 `sky-set`, `sky-generate`, `sky-list`, `siege-block-set`, `teamconfig-set`,
 `teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
-`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
-`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`).
-30 tools total.
+`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
+`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`).
+31 tools total.
