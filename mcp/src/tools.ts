@@ -13,6 +13,7 @@ import { skyboxPlaceOp } from "./ops/skybox";
 import { brushBoxOp } from "./ops/box";
 import { brushQueryOp } from "./ops/brushes";
 import { entityQueryOp } from "./ops/entities";
+import { supportScanOp } from "./ops/support";
 import { facesQueryOp } from "./ops/faces";
 import { paintFacesOp } from "./ops/paint";
 import { overlapResolveOp } from "./ops/resolve";
@@ -101,6 +102,16 @@ export const TOOLS: ToolDef[] = [
       minSize: vec("only brushes with all dims >= [dx,dy,dz]"),
       maxSize: vec("only brushes with all dims <= [dx,dy,dz]"),
       limit: { type: "integer", minimum: 1, maximum: 5000, description: "max matches returned (default 200; counts always full)" },
+    }, required: ["project"] },
+  },
+  {
+    name: "support_scan",
+    description: "Read-only floor/support audit: spawns + NPC markers vs walkable surface below, trigger volumes vs floor under their footprint, world-brush bottoms vs support (foundation level exempt). Statuses ok/far/unsupported/buried; drop allowance configurable. Catches holes like a floorless capture house before compile.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT,
+      drop: { type: "number", description: "allowed float above support in units (default 64)" },
+      region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "only sample points inside [x0,y0,z0,x1,y1,z1]" },
+      limit: { type: "integer", minimum: 1, maximum: 5000, description: "max listed findings (default 200; counts always full)" },
     }, required: ["project"] },
   },
   {
@@ -525,6 +536,30 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       });
     });
     case "project_validate": return validateOp(load(args));
+    case "support_scan": {
+      const proj = load(args);
+      const dropRaw = args["drop"];
+      const regionRaw = args["region"];
+      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+      if (regionRaw !== undefined) {
+        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
+        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
+        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
+          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
+        }
+        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
+      }
+      const limitRaw = args["limit"];
+      return {
+        ok: true,
+        data: supportScanOp(proj, {
+          drop: typeof dropRaw === "number" ? dropRaw : undefined,
+          region,
+          limit: typeof limitRaw === "number" ? limitRaw : undefined,
+        }),
+        error: null, code: null, validation: validateNow(proj.file),
+      } as Envelope<unknown>;
+    }
     case "entity_query": {
       const proj = load(args);
       const sideRaw = args["side"];

@@ -26,6 +26,7 @@ import { brushBoxOp } from "./ops/box";
 import { brushQueryOp } from "./ops/brushes";
 import { entityQueryOp } from "./ops/entities";
 import { facesQueryOp } from "./ops/faces";
+import { supportScanOp } from "./ops/support";
 import { paintFacesOp } from "./ops/paint";
 import { overlapResolveOp } from "./ops/resolve";
 import { packProjectOp } from "./ops/pack";
@@ -131,6 +132,7 @@ usage: embee [--json] <command> [options]
   faces-query --project F [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--region x0,y0,z0,x1,y1,z1] [--group-by brush] [--limit N]
   brush-query --project F [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture TEX] [--origin BRICK] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]
   entity-query --project F [--classname C] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1] [--search Q] [--xref NAME] [--limit N]
+  support-scan --project F [--drop N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
   worldspawn-set --project F --key K [--value V | --delete] (--out F | --in-place | --stdout)
   overlap-resolve --project F [--max-rounds N] [--strict] (--out F | --in-place | --stdout)
   help [command] | version
@@ -166,6 +168,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "faces-query": "usage: embee [--json] faces-query --project <file> [--from <shader>] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--region x0,y0,z0,x1,y1,z1] [--group-by brush] [--limit N]",
   "brush-query": "usage: embee [--json] brush-query --project <file> [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture <shader>] [--origin <brick>] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]",
   "entity-query": "usage: embee [--json] entity-query --project <file> [--classname <substr>] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1] [--search Q] [--xref NAME] [--limit N]",
+  "support-scan": "usage: embee [--json] support-scan --project <file> [--drop N] [--region x0,y0,z0,x1,y1,z1] [--limit N]",
   "worldspawn-set": "usage: embee [--json] worldspawn-set --project <file> --key K [--value V | --delete] (--out F | --in-place | --stdout)",
   "overlap-resolve": "usage: embee [--json] overlap-resolve --project <file> [--max-rounds N] [--strict] (--out F | --in-place | --stdout)",
 };
@@ -273,6 +276,21 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
       const org = m.originBrick ? ` origin=${m.originBrick}` : "";
       const unp = m.placeholder ? " UNPAINTED" : "";
       console.log(`  brush #${m.brush} face ${m.face} n=[${m.normal.join(",")}] ${m.texture}${org}${unp}${m.area === null ? "" : ` ~${m.area}u²`}`);
+    }
+    return;
+  }
+  if (cmd === "support-scan") {
+    const d = env.data as {
+      drop: number; checked: { stands: number; volumes: number; brushes: number }; ok: number;
+      issues: number; counts: { far: number; unsupported: number; buried: number }; truncated: boolean;
+      findings: { kind: string; id: string; classname: string; at: number[]; supportZ: number | null; drop: number | null; supportBrush: number | null; status: string; detail: string }[];
+    };
+    console.log(`checked stands=${d.checked.stands} volumes=${d.checked.volumes} brushes=${d.checked.brushes} ok=${d.ok} (drop allowance ${d.drop}u)`);
+    console.log(`${d.issues} findings (far=${d.counts.far} unsupported=${d.counts.unsupported} buried=${d.counts.buried})${d.truncated ? " — truncated, raise --limit" : ""}`);
+    for (const f of d.findings) {
+      const sup = f.supportZ === null ? "no support" : `support z=${f.supportZ}${f.supportBrush === null ? "" : ` brush #${f.supportBrush}`}`;
+      const drop = f.drop === null ? "" : ` drop=${f.drop}u`;
+      console.log(`  [${f.status}] ${f.kind} ${f.id} ${f.classname} [${f.at.join(",")}] — ${sup}${drop} — ${f.detail}`);
     }
     return;
   }
@@ -534,6 +552,38 @@ async function main(): Promise<number> {
             region,
             search: optString(opts, "search"),
             xref: optString(opts, "xref"),
+            limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
+          }),
+          error: null, code: null, validation: validateNow(proj.file),
+        };
+        if (flags.json) {
+          console.log(JSON.stringify(env));
+          return 0;
+        }
+        printHuman(cmd, env, {});
+        return 0;
+      }
+      case "support-scan": {
+        checkOpts(opts, cmd, ["project", "drop", "region", "limit"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const dropS = optString(opts, "drop");
+        const regionS = optString(opts, "region");
+        const limitS = optString(opts, "limit");
+        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+        if (regionS !== undefined) {
+          const parts = regionS.split(",").map((s) => Number(s.trim()));
+          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
+            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
+          }
+          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
+        }
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true,
+          data: supportScanOp(proj, {
+            drop: dropS === undefined ? undefined : parseNumber(dropS, "--drop"),
+            region,
             limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
           }),
           error: null, code: null, validation: validateNow(proj.file),

@@ -135,6 +135,13 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
   Brush entities at the world origin are judged by their brush bbox, never by
   `0,0,0`. Bare `--xref` focuses bearers + incoming.
 
+- Support scan: `support-scan --project F` checks what floats over a hole —
+  spawns + NPC markers vs walkable surface below, `trigger_*` volumes vs
+  floor under their footprint (bottom center + corners), world-brush bottoms
+  vs support (foundation level exempt). `--drop N` sets the float allowance
+  (default 64u); `--region` scopes the samples. Statuses: ok / far (with the
+  distance and supporting brush) / unsupported / buried.
+
 ## Validation codes (errors block export; warns/confirms don't)
 
 | Code | Severity | Meaning → fix |
@@ -256,6 +263,6 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 0 ok / 1 validation errors / 2 usage-IO errors. Shipped additions:
 `sky-set`, `sky-generate`, `sky-list`, `siege-block-set`, `teamconfig-set`,
 `teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
-`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query`, `entity-query` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
-`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`).
-34 tools total.
+`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query`, `entity-query`, `support-scan` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
+`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`, `support_scan`).
+35 tools total.
