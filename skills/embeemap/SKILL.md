@@ -185,6 +185,13 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
   stable id with field diffs, texture census delta, worldspawn key diff,
   siege block changes.
 
+- Capture zone: `capture-zone --project F --at x,y,z` builds a working
+  objective area in one call — stock capture-point kit, hologram beacon
+  (`target2`), glowing floor octagon, optional overhead light, and the
+  missing Objective2 siege entries both sides need. Requires walkable floor
+  under the drop point; everything created is declared; `--dry-run`
+  previews.
+
 ## Validation codes (errors block export; warns/confirms don't)
 
 | Code | Severity | Meaning → fix |
@@ -306,6 +313,6 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 0 ok / 1 validation errors / 2 usage-IO errors. Shipped additions:
 `sky-set`, `sky-generate`, `sky-list`, `siege-block-set`, `teamconfig-set`,
 `teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
-`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query`, `entity-query`, `support-scan`, `enclosure-scan`, `light-scan`, `dressing-follow`, `align-brushes`, `distribute-brushes`, `array-place`, `pack-readiness`, `project-diff` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
-`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`, `dressing_follow`, `align_brushes`, `distribute_brushes`, `array_place`, `pack_readiness`, `project_diff`).
-43 tools total.
+`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query`, `entity-query`, `support-scan`, `enclosure-scan`, `light-scan`, `dressing-follow`, `align-brushes`, `distribute-brushes`, `array-place`, `pack-readiness`, `project-diff`, `capture-zone` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
+`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`, `dressing_follow`, `align_brushes`, `distribute_brushes`, `array_place`, `pack_readiness`, `project_diff`, `capture_zone`).
+44 tools total.

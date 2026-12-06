@@ -29,6 +29,7 @@ import { enclosureScanOp } from "./ops/enclosure";
 import { lightScanOp } from "./ops/light";
 import { readinessOp } from "./ops/readiness";
 import { projectDiffOp } from "./ops/diff";
+import { captureZoneOp } from "./ops/zone";
 import { dressingFollowOp } from "./ops/follow";
 import { alignBrushesOp, distributeBrushesOp } from "./ops/layout";
 import { arrayPlaceOp } from "./ops/array";
@@ -144,6 +145,7 @@ usage: embee [--json] <command> [options]
   light-scan --project F [--spacing N] [--eye N] [--dark N] [--min-area N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
   pack-readiness --project F [--limit N]
   project-diff --project NEW --against OLD [--limit N]
+  capture-zone --project F --at x,y,z [--side 1|2] [--stem NAME] [--size N] [--height N] [--radius N] [--usetime N] [--spawnflags N] [--texture T] [--light N] [--allow-overlaps] [--dry-run] (--out F | --in-place | --stdout)
   dressing-follow --project F --brick ID [--anchor SUBSTR] [--region ...] [--offset dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
   align-brushes --project F --axis x|y --edge min|max|center [--to N] [--region ... | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)
   distribute-brushes --project F --axis x|y --mode center|edge [--region ... | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)
@@ -188,6 +190,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "light-scan": "usage: embee [--json] light-scan --project <file> [--spacing N] [--eye N] [--dark N] [--min-area N] [--region x0,y0,z0,x1,y1,z1] [--limit N]",
   "pack-readiness": "usage: embee [--json] pack-readiness --project <file> [--limit N]",
   "project-diff": "usage: embee [--json] project-diff --project <new file> --against <old file> [--limit N]",
+  "capture-zone": "usage: embee [--json] capture-zone --project <file> --at x,y,z [--side 1|2] [--stem NAME] [--size N] [--height N] [--radius N] [--usetime N] [--spawnflags N] [--texture T] [--light N] [--allow-overlaps] [--dry-run] (--out F | --in-place | --stdout)",
   "dressing-follow": "usage: embee [--json] dressing-follow --project <file> --brick <id> [--anchor <substr>] [--region x0,y0,z0,x1,y1,z1] [--offset dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)",
   "align-brushes": "usage: embee [--json] align-brushes --project <file> --axis x|y --edge min|max|center [--to N] [--region ... | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)",
   "distribute-brushes": "usage: embee [--json] distribute-brushes --project <file> --axis x|y --mode center|edge [--region ... | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)",
@@ -386,6 +389,22 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
     for (const k of d.siege.changedBlocks) console.log(`  ~ siege block ${k}`);
     if (d.siege.missionChanged) console.log(`  ~ siege missionname`);
     if (d.truncated) console.log(`  (detail lists truncated, raise --limit)`);
+    return;
+  }
+  if (cmd === "capture-zone") {
+    const d = env.data as {
+      stem: string; side: number; floorZ: number; dryRun?: boolean; group: string;
+      trigger: { id: string; targetname: string; bbox: { min: number[]; max: number[] } | null };
+      entities: { id: string; classname: string; targetname: string | null }[];
+      ring: { bars: number; radius: number; texture: string };
+      light: string | null;
+      siegePatched: string[];
+    };
+    console.log(`capture zone "${d.stem}" (side ${d.side}) on floor z=${d.floorZ}${d.dryRun ? " (dry run — no write)" : ""}`);
+    console.log(`  trigger ${d.trigger.targetname} [${d.trigger.bbox ? `${d.trigger.bbox.min.join(",")} → ${d.trigger.bbox.max.join(",")}` : "?"}]`);
+    for (const e of d.entities) console.log(`  entity ${e.id} ${e.classname}${e.targetname ? ` targetname=${e.targetname}` : ""}`);
+    console.log(`  ring: ${d.ring.bars} bars R=${d.ring.radius} ${d.ring.texture}${d.light ? ` + light ${d.light}` : ""}`);
+    console.log(`  siege: ${d.siegePatched.length ? `patched ${d.siegePatched.join(", ")}` : "Objective2 entries already present"} · group ${d.group}`);
     return;
   }
   if (cmd === "dressing-follow" || cmd === "array-place") {
@@ -1190,6 +1209,37 @@ async function main(): Promise<number> {
           return env.ok ? 0 : 1;
         }
         const { envelope } = runMutating(cmd, opts, (proj) => paintFacesOp(proj, buildArgs()));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "capture-zone": {
+        checkOpts(opts, cmd, ["project", "at", "side", "stem", "size", "height", "radius", "usetime", "spawnflags", "texture", "light", "allow-overlaps", "dry-run", "out", "stdout", "in-place"]);
+        const atS = optString(opts, "at");
+        if (!atS) throw new CodedError("USAGE", "missing --at x,y,z");
+        const sideS = optString(opts, "side");
+        const side = sideS === undefined ? undefined : sideS === "1" ? 1 : sideS === "2" ? 2 : usageError("--side must be 1 or 2") as 1 | 2;
+        const intOpt = (name: string): number | undefined => {
+          const s = optString(opts, name);
+          return s === undefined ? undefined : parseNumber(s, `--${name}`);
+        };
+        const buildArgs = () => ({
+          at: parseVec3(atS, "--at", true),
+          side,
+          stem: optString(opts, "stem"),
+          size: intOpt("size"),
+          height: intOpt("height"),
+          radius: intOpt("radius"),
+          usetime: intOpt("usetime"),
+          spawnflags: intOpt("spawnflags"),
+          texture: optString(opts, "texture"),
+          light: intOpt("light"),
+          allowOverlap: optFlag(opts, "allow-overlaps") === true,
+        });
+        if (optFlag(opts, "dry-run") === true) {
+          const { code, envelope } = runPreview(cmd, opts, (proj) => captureZoneOp(proj, buildArgs()));
+          return finishPreview({ code, envelope }, flags.json, cmd);
+        }
+        const { envelope } = runMutating(cmd, opts, (proj) => captureZoneOp(proj, buildArgs()));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;
       }

@@ -56,6 +56,7 @@ enclosure-scan --project F [--region x0,y0,z0,x1,y1,z1] [--depth N] [--min-area 
 light-scan --project F [--spacing N] [--eye N] [--dark N] [--min-area N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
 pack-readiness --project F [--limit N]
 project-diff --project NEW --against OLD [--limit N]
+capture-zone --project F --at x,y,z [--side 1|2] [--stem NAME] [--size N] [--height N] [--radius N] [--usetime N] [--spawnflags N] [--texture T] [--light N] [--allow-overlaps] [--dry-run] (--out F | --in-place | --stdout)
 dressing-follow --project F --brick ID [--anchor SUBSTR] [--region x0,y0,z0,x1,y1,z1] [--offset dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
 align-brushes --project F --axis x|y --edge min|max|center [--to N] [--region x0,y0,z0,x1,y1,z1 | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)
 distribute-brushes --project F --axis x|y --mode center|edge [--region x0,y0,z0,x1,y1,z1 | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)
@@ -87,12 +88,12 @@ node mcp/dist/cli.js place-brick --project mymap.embeemap.json --brick floor --a
 node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --plane xy --rect 576,576,768,768 --mode out --out draft.embeemap.json
 ```
 
-## MCP tools (43)
+## MCP tools (44)
 
 Read: `project_validate`, `project_inspect`, `project_read`, `map_export`,
 `siege_export`, `palette_list`, `registry_list`, `sky_list`, `faces_query`,
 `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`,
-`pack_readiness`, `project_diff`.
+`pack_readiness`, `project_diff`, `capture_zone`.
 Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `kit_place`, `entity_place`, `brush_cut`, `field_set`, `brush_move`,
 `brush_delete`, `entity_delete`, `siege_objective_add`, `sky_set`,

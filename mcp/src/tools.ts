@@ -17,6 +17,7 @@ import { enclosureScanOp } from "./ops/enclosure";
 import { lightScanOp } from "./ops/light";
 import { readinessOp } from "./ops/readiness";
 import { projectDiffOp } from "./ops/diff";
+import { captureZoneOp } from "./ops/zone";
 import { dressingFollowOp } from "./ops/follow";
 import { alignBrushesOp, distributeBrushesOp } from "./ops/layout";
 import { arrayPlaceOp } from "./ops/array";
@@ -162,6 +163,25 @@ export const TOOLS: ToolDef[] = [
       region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "only sample points inside [x0,y0,z0,x1,y1,z1]" },
       limit: { type: "integer", minimum: 1, maximum: 5000, description: "max listed findings (default 200; counts always full)" },
     }, required: ["project"] },
+  },
+  {
+    name: "capture_zone",
+    description: "One-shot objective area: stock capture-point kit (trigger + counter + objective + decomplete, pre-linked) plus the hologram beacon the kit lacks, a glowing floor octagon marking the area, optional overhead light, and the missing Objective2 siege entries both sides need (attacker final 0, defender final -1). Requires walkable floor under the drop point. Everything created is declared in the summary; dryRun previews without writing.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      at: vec("ground drop point [x,y,z]; floor is resolved below it"),
+      side: { type: "integer", enum: [1, 2], description: "attacking side (default 1)" },
+      stem: s("targetname stem (default first free cap, cap2, ...)"),
+      size: { type: "number", description: "trigger footprint edge (default 256)" },
+      height: { type: "number", description: "trigger height (default 128)" },
+      radius: { type: "number", description: "floor-ring circumradius (default 112)" },
+      usetime: { type: "integer", description: "hold-to-capture ms (default 5000)" },
+      spawnflags: { type: "integer", description: "trigger spawnflags (default 8: defenders start holding)" },
+      texture: s("ring texture (default textures/kenney/light_floor)"),
+      light: { type: "integer", description: "overhead light intensity (default 0 = none)" },
+      allowOverlaps: b("skip overlap block for the ring bars"),
+      dryRun: b("preview the full wiring without writing; mutually exclusive with out/inPlace"),
+    }, required: ["project", "at"] },
   },
   {
     name: "entity_query",
@@ -897,6 +917,38 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
         }),
         error: null, code: null, validation: validateNow(proj.file),
       } as Envelope<unknown>;
+    }
+    case "capture_zone": {
+      if (args["dryRun"] === true && (args["out"] !== undefined || args["inPlace"] === true)) {
+        throw new CodedError("USAGE", "capture_zone: dryRun takes no write target (drop out/inPlace)");
+      }
+      const sideRaw = args["side"];
+      if (sideRaw !== undefined && sideRaw !== 1 && sideRaw !== 2) {
+        throw new CodedError("USAGE", "side must be 1 or 2");
+      }
+      const usetimeRaw = args["usetime"];
+      const spawnflagsRaw = args["spawnflags"];
+      const lightRaw = args["light"];
+      const atRaw = args["at"];
+      if (atRaw === undefined) throw new CodedError("USAGE", "at is required");
+      const buildArgs = () => ({
+        at: parseVec3(vecArg(atRaw, "at"), "at", true),
+        side: sideRaw as 1 | 2 | undefined,
+        stem: str(args["stem"]),
+        size: typeof args["size"] === "number" ? args["size"] : undefined,
+        height: typeof args["height"] === "number" ? args["height"] : undefined,
+        radius: typeof args["radius"] === "number" ? args["radius"] : undefined,
+        usetime: typeof usetimeRaw === "number" ? usetimeRaw : undefined,
+        spawnflags: typeof spawnflagsRaw === "number" ? spawnflagsRaw : undefined,
+        texture: str(args["texture"]),
+        light: typeof lightRaw === "number" ? lightRaw : undefined,
+        allowOverlap: args["allowOverlaps"] === true,
+      });
+      if (args["dryRun"] === true) {
+        const proj = load(args);
+        return previewOp(proj, (p) => captureZoneOp(p, buildArgs()));
+      }
+      return writeOp(args, name, (proj) => captureZoneOp(proj, buildArgs()));
     }
     case "support_scan": {
       const proj = load(args);
