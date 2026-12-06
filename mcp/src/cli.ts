@@ -24,6 +24,7 @@ import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, te
 import { skyboxPlaceOp } from "./ops/skybox";
 import { brushBoxOp } from "./ops/box";
 import { brushQueryOp } from "./ops/brushes";
+import { entityQueryOp } from "./ops/entities";
 import { facesQueryOp } from "./ops/faces";
 import { paintFacesOp } from "./ops/paint";
 import { overlapResolveOp } from "./ops/resolve";
@@ -129,6 +130,7 @@ usage: embee [--json] <command> [options]
   paint-faces --project F --to TEX [--from TEX] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] (--out F | --in-place | --stdout)
   faces-query --project F [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--limit N]
   brush-query --project F [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture TEX] [--origin BRICK] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]
+  entity-query --project F [--classname C] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1] [--search Q] [--xref NAME] [--limit N]
   worldspawn-set --project F --key K [--value V | --delete] (--out F | --in-place | --stdout)
   overlap-resolve --project F [--max-rounds N] [--strict] (--out F | --in-place | --stdout)
   help [command] | version
@@ -163,6 +165,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "paint-faces": "usage: embee [--json] paint-faces --project <file> --to <shader> [--from <shader>] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] (--out F | --in-place | --stdout)",
   "faces-query": "usage: embee [--json] faces-query --project <file> [--from <shader>] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--limit N]",
   "brush-query": "usage: embee [--json] brush-query --project <file> [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture <shader>] [--origin <brick>] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]",
+  "entity-query": "usage: embee [--json] entity-query --project <file> [--classname <substr>] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1] [--search Q] [--xref NAME] [--limit N]",
   "worldspawn-set": "usage: embee [--json] worldspawn-set --project <file> --key K [--value V | --delete] (--out F | --in-place | --stdout)",
   "overlap-resolve": "usage: embee [--json] overlap-resolve --project <file> [--max-rounds N] [--strict] (--out F | --in-place | --stdout)",
 };
@@ -274,6 +277,36 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
       console.log(`  brush #${m.brush} dims=[${m.dims.join(",")}] vol=${m.volume} faces=${m.faces} factory=${m.factoryFaces} painted=${m.paintedFaces}${org} at=[${m.at.join(",")}]`);
       console.log(`    bbox [${m.bbox.min.join(",")}] → [${m.bbox.max.join(",")}]`);
       console.log(`    textures: ${m.textures.join(", ")}`);
+    }
+    return;
+  }
+  if (cmd === "entity-query") {
+    const d = env.data as {
+      totalEntities: number; matchingEntities: number; truncated: boolean;
+      census: Record<string, number>;
+      matches: { id: string; classname: string; origin: number[]; side: number | null; targetname: string | null; targets: { key: string; value: string; resolvedId: string | null }[]; hasBrushes: boolean }[];
+      xref: {
+        name: string; truncated: boolean;
+        bearers: { id: string; classname: string; origin: number[] }[];
+        incoming: { id: string; classname: string; origin: number[]; via: string[] }[];
+        outgoing: { fromId: string; key: string; value: string; resolvedId: string | null }[];
+      } | null;
+    };
+    const entries = Object.entries(d.census).sort((a, b) => b[1] - a[1]);
+    for (const [c, n] of entries) console.log(`  ${n}  ${c}`);
+    console.log(`${d.matchingEntities} matching entities (of ${d.totalEntities})${d.truncated ? " — truncated, raise --limit" : ""}`);
+    for (const m of d.matches) {
+      const tn = m.targetname ? ` targetname=${m.targetname}` : "";
+      const side = m.side === null ? "" : ` side=${m.side}`;
+      const links = m.targets.length ? ` -> ${m.targets.map((t) => `${t.key}=${t.value}${t.resolvedId ? "" : " (dangling)"}`).join(", ")}` : "";
+      console.log(`  ${m.id} ${m.classname} [${m.origin.join(",")}]${tn}${side}${m.hasBrushes ? " +brushes" : ""}${links}`);
+    }
+    if (d.xref) {
+      const x = d.xref;
+      console.log(`xref ${x.name}${x.truncated ? " (truncated, raise --limit)" : ""}:`);
+      for (const b of x.bearers) console.log(`  bears: ${b.id} ${b.classname} [${b.origin.join(",")}]`);
+      for (const i of x.incoming) console.log(`  in: ${i.id} ${i.classname} via ${i.via.join(",")}`);
+      for (const o of x.outgoing) console.log(`  out: ${o.fromId} ${o.key}=${o.value}${o.resolvedId ? ` -> ${o.resolvedId}` : " (dangling)"}`);
     }
     return;
   }
@@ -440,6 +473,44 @@ async function main(): Promise<number> {
             unpainted: optFlag(opts, "unpainted") === true,
             minSize: minSizeS === undefined ? undefined : parseVec3(minSizeS, "--min-size", false),
             maxSize: maxSizeS === undefined ? undefined : parseVec3(maxSizeS, "--max-size", false),
+            limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
+          }),
+          error: null, code: null, validation: validateNow(proj.file),
+        };
+        if (flags.json) {
+          console.log(JSON.stringify(env));
+          return 0;
+        }
+        printHuman(cmd, env, {});
+        return 0;
+      }
+      case "entity-query": {
+        checkOpts(opts, cmd, ["project", "classname", "targetname", "id", "side", "region", "search", "xref", "limit"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const sideS = optString(opts, "side");
+        const side = sideS === undefined ? undefined : sideS === "1" ? 1 : sideS === "2" ? 2 : usageError("--side must be 1 or 2") as 1 | 2;
+        const regionS = optString(opts, "region");
+        const limitS = optString(opts, "limit");
+        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+        if (regionS !== undefined) {
+          const parts = regionS.split(",").map((s) => Number(s.trim()));
+          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
+            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
+          }
+          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
+        }
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true,
+          data: entityQueryOp(proj, {
+            classname: optString(opts, "classname"),
+            targetname: optString(opts, "targetname"),
+            id: optString(opts, "id"),
+            side,
+            region,
+            search: optString(opts, "search"),
+            xref: optString(opts, "xref"),
             limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
           }),
           error: null, code: null, validation: validateNow(proj.file),

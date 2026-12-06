@@ -125,6 +125,12 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
   counts, `--region` overlap, `--min-size`/`--max-size`). Each match carries
   a stable `at` locator (bbox center) — pass it back as `--at` for follow-up
   calls instead of raw indices, which shift on edit.
+- Entity wiring: `entity-query --project F` searches entities (`--classname`
+  substring, `--targetname`, `--id`, `--side 1|2`, `--region`, `--search`)
+  and traces the targetname graph with `--xref NAME`: bearers, incoming links
+  (with `via` keys), outgoing links with resolution (`null` = dangling).
+  Brush entities at the world origin are judged by their brush bbox, never by
+  `0,0,0`. Bare `--xref` focuses bearers + incoming.
 
 ## Validation codes (errors block export; warns/confirms don't)
 
@@ -247,6 +253,6 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 0 ok / 1 validation errors / 2 usage-IO errors. Shipped additions:
 `sky-set`, `sky-generate`, `sky-list`, `siege-block-set`, `teamconfig-set`,
 `teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
-`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
-`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`).
-33 tools total.
+`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query`, `entity-query` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
+`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`).
+34 tools total.

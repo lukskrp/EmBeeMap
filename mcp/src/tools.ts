@@ -12,6 +12,7 @@ import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, te
 import { skyboxPlaceOp } from "./ops/skybox";
 import { brushBoxOp } from "./ops/box";
 import { brushQueryOp } from "./ops/brushes";
+import { entityQueryOp } from "./ops/entities";
 import { facesQueryOp } from "./ops/faces";
 import { paintFacesOp } from "./ops/paint";
 import { overlapResolveOp } from "./ops/resolve";
@@ -100,6 +101,21 @@ export const TOOLS: ToolDef[] = [
       minSize: vec("only brushes with all dims >= [dx,dy,dz]"),
       maxSize: vec("only brushes with all dims <= [dx,dy,dz]"),
       limit: { type: "integer", minimum: 1, maximum: 5000, description: "max matches returned (default 200; counts always full)" },
+    }, required: ["project"] },
+  },
+  {
+    name: "entity_query",
+    description: "Read-only entity search + target cross-reference. Filters: classname substring, targetname, id, side (1|2 from siegeteam/side/sim_side), region (origin or brush bbox — brush entities at 0,0,0 judge by brushes), free-text search. --xref NAME traces a targetname/id both ways: bearers, incoming links (with via keys), outgoing links with resolution (null = dangling). Counts always full; lists capped by limit.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT,
+      classname: s("classname substring filter"),
+      targetname: s("exact targetname filter"),
+      id: s("exact entity id filter"),
+      side: { type: "integer", enum: [1, 2], description: "team side filter" },
+      region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "origin/brush-bbox overlap filter [x0,y0,z0,x1,y1,z1]" },
+      search: s("free-text substring over id/classname/targetname/fields"),
+      xref: s("targetname or id to trace both ways (bare xref focuses bearers + incoming)"),
+      limit: { type: "integer", minimum: 1, maximum: 5000, description: "max listed matches (default 200; counts always full)" },
     }, required: ["project"] },
   },
   {
@@ -507,6 +523,34 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       });
     });
     case "project_validate": return validateOp(load(args));
+    case "entity_query": {
+      const proj = load(args);
+      const sideRaw = args["side"];
+      const regionRaw = args["region"];
+      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+      if (regionRaw !== undefined) {
+        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
+        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
+        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
+          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
+        }
+        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
+      }
+      const limitRaw = args["limit"];
+      return {
+        ok: true,
+        data: entityQueryOp(proj, {          classname: str(args["classname"]),
+          targetname: str(args["targetname"]),
+          id: str(args["id"]),
+          side: sideRaw === 1 || sideRaw === 2 ? sideRaw : sideRaw === undefined ? undefined : (() => { throw new CodedError("USAGE", "side must be 1 or 2"); })(),
+          region,
+          search: str(args["search"]),
+          xref: str(args["xref"]),
+          limit: typeof limitRaw === "number" ? limitRaw : undefined,
+        }),
+        error: null, code: null, validation: validateNow(proj.file),
+      } as Envelope<unknown>;
+    }
     case "brush_query": {
       const indexRaw = args["index"];
       const radiusRaw = args["radius"];
