@@ -84,12 +84,16 @@ export function buildGlassBrush(origin: V3, def: GlassDef, texture: string, yawD
   return rotateBrushYaw(b, origin, yawDeg);
 }
 
-/** Full brush entity for the drop (fields carry health for breakables). */
+/** Full brush entity for the drop (fields carry health for breakables).
+ * Origin stays at the world origin: see kits.ts brushEnt (this build offsets
+ * brushes by +origin at compile and the game adds origin again). */
 export function buildGlassEntity(origin: V3, def: GlassDef, texture: string, yawDeg = 0): EntityInstance {
   const brush = buildGlassBrush(origin, def, texture, yawDeg);
   const fields: Record<string, string> = {};
   if (def.breakable) fields["health"] = String(def.health);
   if (def.classname === "func_glass") fields["maxshards"] = "8";
-  const inst = buildPlacedEntity(def.classname, origin, fields);
+  const inst = buildPlacedEntity(def.classname, [0, 0, 0], fields);
+  inst.origin = [0, 0, 0];
+  inst.fields["origin"] = "0 0 0";
   return { ...inst, brushes: [brush] };
 }

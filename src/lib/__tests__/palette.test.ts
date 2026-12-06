@@ -49,11 +49,21 @@ describe("toolbox palette", () => {
 
   it("builds placed entities with synced origin string", () => {
     const e = buildPlacedEntity("NPC_Stormtrooper", [11.6, -3.2, 64], npcDropFields(2, "guard"));
-    expect(e.origin).toEqual([12, -3, 64]);
-    expect(e.fields["origin"]).toBe("12 -3 64");
+    expect(e.origin).toEqual([12, -3, 88]); // +24 NPC ground lift
+    expect(e.fields["origin"]).toBe("12 -3 88");
     expect(e.fields["sim_side"]).toBe("2");
     expect(e.fields["classname"]).toBe("NPC_Stormtrooper");
     expect(e.id).toMatch(/^e_p/);
+  });
+
+  it("lifts NPC spawn markers 24u so feet land on the drop surface", () => {
+    const npc = buildPlacedEntity("NPC_Stormtrooper", [0, 0, 16], {});
+    expect(npc.origin).toEqual([0, 0, 40]);
+    expect(npc.fields["origin"]).toBe("0 0 40");
+    const spawner = buildPlacedEntity("NPC_spawner", [8, 8, 8], {});
+    expect(spawner.origin).toEqual([8, 8, 32]);
+    const lamp = buildPlacedEntity("light", [0, 0, 16], {});
+    expect(lamp.origin).toEqual([0, 0, 16]);
   });
 
   it("recognizes NPC classnames", () => {

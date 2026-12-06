@@ -3,10 +3,10 @@ import { BRICK_DEFS, brickDef, brickIdFromRef, buildBrickBrush, buildBrickBrushe
 import { brushBBox, brushHasVolume } from "../gizmo";
 
 describe("lego bricks", () => {
-  it("defines the 8-brick set in two place-tab groups, all on-grid", () => {
-    expect(BRICK_DEFS.map((b) => b.id)).toEqual(["floor", "wall", "cube", "step", "doorway", "crate", "supply", "barrel"]);
+  it("defines the 9-brick set in two place-tab groups, all on-grid", () => {
+    expect(BRICK_DEFS.map((b) => b.id)).toEqual(["floor", "wall", "cube", "step", "doorway", "crate", "supply", "barrel", "lantern"]);
     expect(BRICK_DEFS.filter((b) => b.group === "structures").map((b) => b.id)).toEqual(["floor", "wall", "cube", "step", "doorway"]);
-    expect(BRICK_DEFS.filter((b) => b.group === "props").map((b) => b.id)).toEqual(["crate", "supply", "barrel"]);
+    expect(BRICK_DEFS.filter((b) => b.group === "props").map((b) => b.id)).toEqual(["crate", "supply", "barrel", "lantern"]);
     expect(BRICK_DEFS.find((b) => b.id === "floor")?.size).toEqual([512, 512, 16]);
     expect(BRICK_DEFS.find((b) => b.id === "wall")?.size).toEqual([512, 16, 256]);
     expect(BRICK_DEFS.find((b) => b.id === "cube")?.size).toEqual([128, 128, 128]);
@@ -28,6 +28,17 @@ describe("lego bricks", () => {
     expect(brickIdFromRef("light")).toBeNull();
     expect(brickIdFromRef(null)).toBeNull();
     expect(() => brickDef("nope")).toThrow();
+  });
+
+  it("lantern: pole + glowing head with per-part textures", () => {
+    const def = brickDef("lantern");
+    expect(def.size).toEqual([64, 64, 128]);
+    const brushes = buildBrickBrushes([0, 0, 0], def, def.texture);
+    expect(brushes).toHaveLength(2);
+    expect(brushBBox(brushes[0])).toEqual({ min: [-8, -8, 0], max: [8, 8, 96] });
+    expect(brushBBox(brushes[1])).toEqual({ min: [-32, -32, 96], max: [32, 32, 128] });
+    expect(new Set(brushes[0].planes.map((p) => p.texture))).toEqual(new Set(["textures/embeemap_starter/metal"]));
+    expect(new Set(brushes[1].planes.map((p) => p.texture))).toEqual(new Set(["textures/embeemap_starter/console"]));
   });
 
   it("centers the footprint on the drop, base at drop Z", () => {

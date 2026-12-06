@@ -86,11 +86,17 @@ export interface KitBuild {
 
 function brushEnt(
   classname: string,
-  origin: V3,
+  _origin: V3,
   fields: Record<string, string>,
   brushes: Brush[]
 ): EntityInstance {
-  const e = buildPlacedEntity(classname, origin, fields);
+  // Brush-entity origins stay at the world origin: this q3map2 build offsets
+  // brushes by +origin at compile and the game adds origin again at runtime,
+  // so any nonzero origin displaces the entity (2x origin). Point entities
+  // are unaffected (no brushes to offset).
+  const e = buildPlacedEntity(classname, [0, 0, 0], fields);
+  e.origin = [0, 0, 0];
+  e.fields["origin"] = "0 0 0";
   return { ...e, brushes };
 }
 

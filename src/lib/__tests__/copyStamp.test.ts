@@ -109,9 +109,10 @@ describe("copy stamp tool", () => {
     const after = useProject.getState();
     const clone = after.mapDoc.entities[after.mapDoc.entities.length - 1];
     // anchor was the origin itself → stays, facing turns with the arrangement
-    expect(clone.origin).toEqual([200, 0, 64]);
+    // (+24 NPC ground lift rides along through the copy)
+    expect(clone.origin).toEqual([200, 0, 88]);
     expect(clone.fields["angle"]).toBe("90");
-    expect(clone.fields["origin"]).toBe("200 0 64");
+    expect(clone.fields["origin"]).toBe("200 0 88");
     after.undo();
     S().deleteEntity(id);
     reset();

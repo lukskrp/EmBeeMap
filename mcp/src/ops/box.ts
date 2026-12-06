@@ -47,6 +47,9 @@ export function brushBoxOp(proj: LoadedProject, a: BoxArgs): Record<string, unkn
       }
     }
   }
+  if ((a.set ?? {})["origin"] !== undefined) {
+    throw new CodedError("USAGE", "brush-entity origins are fixed at 0 0 0 for this q3map2 build (see kits.ts brushEnt)");
+  }
   if (!a.entity) {
     const { tint, src } = normalizeEditorArrays(proj.file);
     proj.file.mapDoc.worldBrushes.push(box);
@@ -54,11 +57,15 @@ export function brushBoxOp(proj: LoadedProject, a: BoxArgs): Record<string, unkn
     src.push(null);
     return { kind: "brush-box", count: 1 };
   }
-  const cx = Math.round((x0 + x1) / 2), cy = Math.round((y0 + y1) / 2), cz = Math.round((z0 + z1) / 2);
-  const inst = buildPlacedEntity(a.entity, [cx, cy, cz], {
+  // Brush-entity origin stays at the world origin: this q3map2 build offsets
+  // brushes by +origin at compile and the game adds origin again at runtime,
+  // so any nonzero origin displaces the entity (see kits.ts brushEnt).
+  const inst = buildPlacedEntity(a.entity, [0, 0, 0], {
     ...(a.targetname ? { targetname: a.targetname } : {}),
     ...(a.set ?? {}),
   });
+  inst.origin = [0, 0, 0];
+  inst.fields["origin"] = "0 0 0";
   inst.brushes = [box];
   proj.file.mapDoc.entities.push(inst);
   return { kind: "brush-box-entity", id: inst.id, classname: a.entity };

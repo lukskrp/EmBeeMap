@@ -64,6 +64,10 @@ export function npcDropFields(side: 1 | 2 | 0, behavior: string): Record<string,
 
 let n = 0;
 
+/** NPC spawn-marker floor offset: JKA NPC origins sit ~24u above their feet,
+ * so a ground-level drop must be raised or they spawn clipped into the floor. */
+export const NPC_GROUND_LIFT = 24;
+
 /** Pure entity construction for a palette drop (store commits the result). */
 export function buildPlacedEntity(
   classname: string,
@@ -72,7 +76,8 @@ export function buildPlacedEntity(
 ): EntityInstance {
   n += 1;
   const id = `e_p${Date.now().toString(36)}${n.toString(36)}`;
-  const o: V3 = [Math.round(origin[0]), Math.round(origin[1]), Math.round(origin[2])];
+  const lift = isNpcClassname(classname) ? NPC_GROUND_LIFT : 0;
+  const o: V3 = [Math.round(origin[0]), Math.round(origin[1]), Math.round(origin[2] + lift)];
   return {
     id,
     classname,

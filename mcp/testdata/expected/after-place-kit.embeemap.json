@@ -260,13 +260,13 @@
         "id": "e_p<ID>",
         "classname": "trigger_capture",
         "origin": [
-          400,
-          400,
+          0,
+          0,
           0
         ],
         "fields": {
           "classname": "trigger_capture",
-          "origin": "400 400 0",
+          "origin": "0 0 0",
           "targetname": "cap_cap",
           "target3": "cap_count",
           "target4": "cap_decomp",

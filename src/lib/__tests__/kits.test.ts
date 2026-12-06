@@ -56,8 +56,7 @@ describe("objective kits", () => {
     expect(events).toContainEqual({ kind: "message", text: "done 1" });
   });
 
-  it("capture point: single Team capture completes, defenders recap fires the decomplete", () => {
-    const events: SimEvent[] = [];
+  it("capture point: single Team capture completes, defenders recap fires the decomplete", () => {    const events: SimEvent[] = [];
     const eng = engineFor(events);
     const { entities } = buildKit("capture-point", [0, 0, 0], { stem: "cap", side: 2 });
     expect(entities).toHaveLength(4);
@@ -75,6 +74,18 @@ describe("objective kits", () => {
     const objectives = () => events.filter((e) => e.kind === "objective");
     eng.fireTargetname(doc, counter.fields["targetname"]!, 2);
     expect(objectives()).toContainEqual({ kind: "objective", side: 2, index: 2, done: true });
+  });
+
+  it("kit brush entities carry world-origin origins (this q3map2 build offsets by +origin)", () => {
+    for (const kit of ["hack-terminal", "capture-point", "payload-checkpoint"] as const) {
+      const { entities } = buildKit(kit, [100, 200, 8], { stem: "o", side: 1 });
+      for (const e of entities) {
+        if (e.brushes?.length) {
+          expect(e.origin).toEqual([0, 0, 0]);
+          expect(e.fields["origin"]).toBe("0 0 0");
+        }
+      }
+    }
   });
 
   it("payload checkpoint: trigger extends time and completes the objective", () => {

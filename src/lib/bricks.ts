@@ -23,9 +23,11 @@ export interface BrickDef {
   /**
    * Composite bricks (doorways): convex parts, each [size, offset] where the
    * offset is from the drop center (x/y) and above the drop Z. Omit for the
-   * normal single-brick case (one part = the whole footprint).
+   * normal single-brick case (one part = the whole footprint). A part may
+   * carry its own texture (e.g. lantern head); otherwise the drop texture
+   * (or the def default) applies.
    */
-  parts?: { size: V3; offset: V3 }[];
+  parts?: { size: V3; offset: V3; texture?: string }[];
 }
 
 export const BRICK_DEFS: BrickDef[] = [
@@ -52,6 +54,14 @@ export const BRICK_DEFS: BrickDef[] = [
       { size: [48, 48, 32], offset: [0, 0, 0] },
       { size: [64, 64, 32], offset: [0, 0, 32] },
       { size: [48, 48, 32], offset: [0, 0, 64] }
+    ]
+  },
+  {
+    id: "lantern", label: "Lantern", group: "props", size: [64, 64, 128], description: "solid · light-post pair: metal pole + glowing console head — drop under a light",
+    texture: "textures/embeemap_starter/metal",
+    parts: [
+      { size: [16, 16, 96], offset: [0, 0, 0] },
+      { size: [64, 64, 32], offset: [0, 0, 96], texture: "textures/embeemap_starter/console" }
     ]
   }
 ];
@@ -120,6 +130,6 @@ export function buildBrickBrushes(origin: V3, def: BrickDef, texture: string, ya
       snap8(origin[1] + p.offset[1] + p.size[1] / 2),
       snap8(origin[2] + p.offset[2] + p.size[2])
     ];
-    return rotateBrushYaw(createBoxBrush(min, max, texture), origin, yawDeg);
+    return rotateBrushYaw(createBoxBrush(min, max, p.texture ?? texture), origin, yawDeg);
   });
 }

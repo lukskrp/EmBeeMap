@@ -260,13 +260,13 @@
         "id": "e_p<ID>",
         "classname": "func_static",
         "origin": [
-          1000,
-          1000,
+          0,
+          0,
           0
         ],
         "fields": {
           "classname": "func_static",
-          "origin": "1000 1000 0"
+          "origin": "0 0 0"
         },
         "brushes": [
           {

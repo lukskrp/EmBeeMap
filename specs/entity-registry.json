@@ -622,6 +622,19 @@
       "description": "Does nothing. EmBeeMap uses for disabled entities (entity-mod convention).",
       "keys": [],
       "graph": { "node": false }
+    },
+    {
+      "classname": "misc_hologram",
+      "category": "Objective",
+      "color": [0.4, 0.8, 1],
+      "kind": "point",
+      "bbox": [[-8, -8, -16], [8, 8, 16]],
+      "description": "Capture-point hologram beacon. Point target at the trigger_capture it mirrors; shows neutral/team ownership in-world.",
+      "keys": [
+        { "name": "target", "type": "string", "description": "trigger_capture targetname to mirror" },
+        { "name": "targetname", "type": "string", "description": "fired at via the trigger's target2 for neutral updates" }
+      ],
+      "graph": { "node": true, "role": "capture" }
     }
   ],
   "aliases": {

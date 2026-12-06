@@ -43,8 +43,12 @@ export default function WorldPanel() {
             {skies.map((s) => <option key={s} value={s} />)}
           </datalist>
         </label>
+        <label>Ambient fill light (worldspawn key, 0 = off)
+          <input type="number" min={0} max={255} value={mapDoc.worldspawn.ambient ?? ""} placeholder="e.g. 50"
+            onChange={(e) => setWorldSpawn("ambient", String(Math.max(0, Math.min(255, Number(e.target.value) || 0))))} />
+        </label>
         <div style={{ fontSize: 12, color: "#9aa" }}>
-          Base <code>skies/*</code> shaders come from the game — EmBeeMap never bundles them. Generated skies are packed
+          Base <code>skies/*</code> shaders come from the game — EmbeeMap never bundles them. Generated skies are packed
           as <code>scripts/&lt;name&gt;.shader</code> + six <code>env/&lt;name&gt;_*.tga</code> faces.
         </div>
       </fieldset>
