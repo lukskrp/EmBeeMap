@@ -23,6 +23,7 @@ import { siegeObjectiveAddOp } from "./ops/siege";
 import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp, worldspawnSetOp } from "./ops/world";
 import { skyboxPlaceOp } from "./ops/skybox";
 import { brushBoxOp } from "./ops/box";
+import { brushQueryOp } from "./ops/brushes";
 import { facesQueryOp } from "./ops/faces";
 import { paintFacesOp } from "./ops/paint";
 import { overlapResolveOp } from "./ops/resolve";
@@ -127,6 +128,7 @@ usage: embee [--json] <command> [options]
   brush-box --project F --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)
   paint-faces --project F --to TEX [--from TEX] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] (--out F | --in-place | --stdout)
   faces-query --project F [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--limit N]
+  brush-query --project F [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture TEX] [--origin BRICK] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]
   worldspawn-set --project F --key K [--value V | --delete] (--out F | --in-place | --stdout)
   overlap-resolve --project F [--max-rounds N] [--strict] (--out F | --in-place | --stdout)
   help [command] | version
@@ -160,6 +162,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "brush-box": "usage: embee [--json] brush-box --project <file> --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)",
   "paint-faces": "usage: embee [--json] paint-faces --project <file> --to <shader> [--from <shader>] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] (--out F | --in-place | --stdout)",
   "faces-query": "usage: embee [--json] faces-query --project <file> [--from <shader>] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--limit N]",
+  "brush-query": "usage: embee [--json] brush-query --project <file> [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture <shader>] [--origin <brick>] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]",
   "worldspawn-set": "usage: embee [--json] worldspawn-set --project <file> --key K [--value V | --delete] (--out F | --in-place | --stdout)",
   "overlap-resolve": "usage: embee [--json] overlap-resolve --project <file> [--max-rounds N] [--strict] (--out F | --in-place | --stdout)",
 };
@@ -245,8 +248,7 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
     console.log(JSON.stringify(env.data, null, 2));
     return;
   }
-  if (cmd === "faces-query") {
-    const d = env.data as {
+  if (cmd === "faces-query") {    const d = env.data as {
       totalFaces: number; matchingFaces: number; matchingBrushes: number; truncated: boolean;
       census: Record<string, number>;
       matches: { brush: number; face: number; normal: number[]; texture: string; originBrick: string | null; placeholder: string | null; area: number | null }[];
@@ -258,6 +260,20 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
       const org = m.originBrick ? ` origin=${m.originBrick}` : "";
       const unp = m.placeholder ? " UNPAINTED" : "";
       console.log(`  brush #${m.brush} face ${m.face} n=[${m.normal.join(",")}] ${m.texture}${org}${unp}${m.area === null ? "" : ` ~${m.area}u²`}`);
+    }
+    return;
+  }
+  if (cmd === "brush-query") {
+    const d = env.data as {
+      totalBrushes: number; matchingBrushes: number; truncated: boolean;
+      matches: { brush: number; bbox: { min: number[]; max: number[] }; dims: number[]; volume: number; faces: number; textures: string[]; originBrick: string | null; factoryFaces: number; paintedFaces: number; at: number[] }[];
+    };
+    console.log(`${d.matchingBrushes} matching brushes (of ${d.totalBrushes})${d.truncated ? " — truncated, raise --limit" : ""}`);
+    for (const m of d.matches) {
+      const org = m.originBrick ? ` origin=${m.originBrick}` : "";
+      console.log(`  brush #${m.brush} dims=[${m.dims.join(",")}] vol=${m.volume} faces=${m.faces} factory=${m.factoryFaces} painted=${m.paintedFaces}${org} at=[${m.at.join(",")}]`);
+      console.log(`    bbox [${m.bbox.min.join(",")}] → [${m.bbox.max.join(",")}]`);
+      console.log(`    textures: ${m.textures.join(", ")}`);
     }
     return;
   }
@@ -380,6 +396,50 @@ async function main(): Promise<number> {
             index: indexS === undefined ? undefined : parseNumber(indexS, "--index"),
             radius: radiusS === undefined ? undefined : parseNumber(radiusS, "--radius"),
             normal: normalS === undefined ? undefined : parseVec3(normalS, "--normal", false),
+            limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
+          }),
+          error: null, code: null, validation: validateNow(proj.file),
+        };
+        if (flags.json) {
+          console.log(JSON.stringify(env));
+          return 0;
+        }
+        printHuman(cmd, env, {});
+        return 0;
+      }
+      case "brush-query": {
+        checkOpts(opts, cmd, ["project", "at", "index", "radius", "region", "texture", "origin", "unpainted", "min-size", "max-size", "limit"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const atS = optString(opts, "at");
+        const indexS = optString(opts, "index");
+        const radiusS = optString(opts, "radius");
+        const regionS = optString(opts, "region");
+        const minSizeS = optString(opts, "min-size");
+        const maxSizeS = optString(opts, "max-size");
+        const limitS = optString(opts, "limit");
+        if (atS !== undefined && indexS !== undefined) throw new CodedError("USAGE", "use one of --at or --index, not both");
+        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+        if (regionS !== undefined) {
+          const parts = regionS.split(",").map((s) => Number(s.trim()));
+          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
+            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
+          }
+          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
+        }
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true,
+          data: brushQueryOp(proj, {
+            at: atS === undefined ? undefined : parseVec3(atS, "--at", true),
+            index: indexS === undefined ? undefined : parseNumber(indexS, "--index"),
+            radius: radiusS === undefined ? undefined : parseNumber(radiusS, "--radius"),
+            region,
+            texture: optString(opts, "texture"),
+            origin: optString(opts, "origin"),
+            unpainted: optFlag(opts, "unpainted") === true,
+            minSize: minSizeS === undefined ? undefined : parseVec3(minSizeS, "--min-size", false),
+            maxSize: maxSizeS === undefined ? undefined : parseVec3(maxSizeS, "--max-size", false),
             limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
           }),
           error: null, code: null, validation: validateNow(proj.file),

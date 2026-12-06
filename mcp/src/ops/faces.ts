@@ -26,7 +26,7 @@ export const GLOBAL_PLACEHOLDERS: string[] = (() => {
   return [...set].sort();
 })();
 
-function brickTextures(id: string): string[] | null {
+export function brickTextures(id: string): string[] | null {
   let def;
   try {
     def = brickDef(id);

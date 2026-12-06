@@ -119,8 +119,12 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
   `--unpainted` keeps only factory-finish faces; `--from` / `--normal`
   (outward, e.g. `0,0,1` for tops) / `--at` / `--index` narrow it; `--limit`
   caps listed matches while counts stay full. Each match reports brush/face,
-  outward normal, texture, origin brick, face area, and bbox — feed the
-  brush index straight into `paint-faces`.
+  outward normal, texture, origin brick, face area, and bbox.
+- Brush-level sibling: `brush-query --project F` inventories **objects**
+  (bbox, dims, volume, face/texture census, origin brick, factory-vs-painted
+  counts, `--region` overlap, `--min-size`/`--max-size`). Each match carries
+  a stable `at` locator (bbox center) — pass it back as `--at` for follow-up
+  calls instead of raw indices, which shift on edit.
 
 ## Validation codes (errors block export; warns/confirms don't)
 
@@ -243,6 +247,6 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 0 ok / 1 validation errors / 2 usage-IO errors. Shipped additions:
 `sky-set`, `sky-generate`, `sky-list`, `siege-block-set`, `teamconfig-set`,
 `teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
-`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
-`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`).
-32 tools total.
+`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
+`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`).
+33 tools total.

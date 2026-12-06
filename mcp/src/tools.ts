@@ -11,6 +11,7 @@ import { siegeObjectiveAddOp } from "./ops/siege";
 import { siegeBlockSetOp, skyGenerateOp, skyListOp, skySetOp, teamClassAddOp, teamClassRemoveOp, teamConfigSeedOp, teamConfigSetOp, worldspawnSetOp } from "./ops/world";
 import { skyboxPlaceOp } from "./ops/skybox";
 import { brushBoxOp } from "./ops/box";
+import { brushQueryOp } from "./ops/brushes";
 import { facesQueryOp } from "./ops/faces";
 import { paintFacesOp } from "./ops/paint";
 import { overlapResolveOp } from "./ops/resolve";
@@ -83,6 +84,23 @@ export const TOOLS: ToolDef[] = [
       targetname: s("optional entity targetname"),
       allowOverlaps: b("skip overlap block for solid boxes (triggers never block)"),
     }, required: ["project", "min", "max", "texture"] },
+  },
+  {
+    name: "brush_query",
+    description: "Read-only world-brush inventory: bbox, dims, volume, face/texture census, origin brick, factory-vs-painted face counts, plus a stable bbox-center locator for follow-up --at calls. Filters: point/index/region, texture, origin brick, unpainted, min/max size. Counts always full; matches capped by limit.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT,
+      at: vec("point identifying one brush [x,y,z]"),
+      index: { type: "integer", description: "world brush index (immediate use only; indices shift on edit)" },
+      radius: { type: "number", description: "search radius when `at` is outside (default 64)" },
+      region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "bbox overlap filter [x0,y0,z0,x1,y1,z1]" },
+      texture: s("only brushes with a face carrying this shader"),
+      origin: s("only brushes dropped from this brick id"),
+      unpainted: b("only brushes with at least one factory-placeholder face"),
+      minSize: vec("only brushes with all dims >= [dx,dy,dz]"),
+      maxSize: vec("only brushes with all dims <= [dx,dy,dz]"),
+      limit: { type: "integer", minimum: 1, maximum: 5000, description: "max matches returned (default 200; counts always full)" },
+    }, required: ["project"] },
   },
   {
     name: "faces_query",
@@ -489,6 +507,40 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       });
     });
     case "project_validate": return validateOp(load(args));
+    case "brush_query": {
+      const indexRaw = args["index"];
+      const radiusRaw = args["radius"];
+      const limitRaw = args["limit"];
+      const regionRaw = args["region"];
+      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+      if (regionRaw !== undefined) {
+        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
+        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
+        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
+          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
+        }
+        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
+      }
+      const minSizeRaw = args["minSize"];
+      const maxSizeRaw = args["maxSize"];
+      const proj = load(args);
+      return {
+        ok: true,
+        data: brushQueryOp(proj, {
+          at: args["at"] === undefined ? undefined : parseVec3(vecArg(args["at"], "at"), "at", true),
+          index: typeof indexRaw === "number" ? indexRaw : undefined,
+          radius: typeof radiusRaw === "number" ? radiusRaw : undefined,
+          region,
+          texture: str(args["texture"]),
+          origin: str(args["origin"]),
+          unpainted: args["unpainted"] === true,
+          minSize: minSizeRaw === undefined ? undefined : parseVec3(vecArg(minSizeRaw, "minSize"), "minSize", false),
+          maxSize: maxSizeRaw === undefined ? undefined : parseVec3(vecArg(maxSizeRaw, "maxSize"), "maxSize", false),
+          limit: typeof limitRaw === "number" ? limitRaw : undefined,
+        }),
+        error: null, code: null, validation: validateNow(proj.file),
+      } as Envelope<unknown>;
+    }
     case "faces_query": {
       const indexRaw = args["index"];
       const radiusRaw = args["radius"];
