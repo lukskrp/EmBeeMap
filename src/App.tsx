@@ -47,6 +47,11 @@ const DRAWER_ICONS: Record<DrawerTab, string> = {
 /** Decorative tab glyphs — empty alt keeps button accessible names (and tests) on the text. */
 const tabGlyph = { width: 15, height: 15, verticalAlign: -2 } as const;
 
+/** Default folder for project files (Windows-only v1; change with the Folder button). */
+const DEFAULT_PROJECT_DIR = "D:\\EmBeeMap\\Test_Make_Maps";
+const PROJECT_DIR_KEY = "emmeemap.projectDir";
+const projectDirName = (p: string): string => p.replace(/[\\/][^\\/]*$/, "");
+
 export default function App() {
   const mapDoc = useProject((s) => s.mapDoc);
   const siege = useProject((s) => s.siege);
@@ -86,6 +91,14 @@ export default function App() {
   const compilingRef = useRef(false); // single-flight sidecar: no interleaved logs
   const [preset, setPreset] = useState<NewMapPreset>("room");
   const openRef = useRef<HTMLInputElement>(null);
+  const [projectDir, setProjectDir] = useState<string>(() => {
+    try { return localStorage.getItem(PROJECT_DIR_KEY) || DEFAULT_PROJECT_DIR; }
+    catch { return DEFAULT_PROJECT_DIR; }
+  });
+  const persistProjectDir = (dir: string) => {
+    setProjectDir(dir);
+    try { localStorage.setItem(PROJECT_DIR_KEY, dir); } catch { /* private mode — session only */ }
+  };
 
   const doNew = () => {
     const name = (newName.trim() || "mymap").replace(/[^A-Za-z0-9_-]/g, "") || "mymap";
@@ -107,34 +120,76 @@ export default function App() {
     setTab("place");
   };
 
-  const doSaveProject = async () => {
+  const projectText = () => {
     const s = useProject.getState();
-    const text = serializeProject({ mapDoc, siege, teamConfigs, icarusScripts, presets: s.presets, editor: { layers, groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc } });
-    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
-      const { save } = await import("@tauri-apps/plugin-dialog");
-      const { writeTextFile } = await import("@tauri-apps/plugin-fs");
-      const dest = await save({ defaultPath: `${mapDoc.mapName}.embeemap.json`, filters: [{ name: "EmBeeMap project", extensions: ["json"] }] });
-      if (!dest) return;
-      await writeTextFile(dest, text);
-      setStatus(`project saved → ${dest}`);
-    } else {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-      a.download = `${mapDoc.mapName}.embeemap.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      setStatus(`project downloaded as ${mapDoc.mapName}.embeemap.json`);
-    }
+    return serializeProject({
+      mapDoc, siege, teamConfigs, icarusScripts, presets: s.presets,
+      editor: { layers, groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc }
+    });
+  };
+  const downloadProject = (name: string) => {
+    const text = projectText();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    setStatus(`project downloaded as ${name} (browser sandbox — use the desktop build to save to a folder)`);
+  };
+  /** Direct save into the project folder — no dialog friction, predictable path. */
+  const doSaveProject = async () => {
+    const name = `${mapDoc.mapName}.embeemap.json`;
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) { downloadProject(name); return; }
+    try {
+      const { mkdir, writeTextFile } = await import("@tauri-apps/plugin-fs");
+      await mkdir(projectDir, { recursive: true });
+      const dest = `${projectDir}\\${name}`;
+      await writeTextFile(dest, projectText());
+      // A copy for the agent workflow is ALSO mirrored as `current.embeemap.json`
+      // so an external agent always has a stable filename to open.
+      await writeTextFile(`${projectDir}\\current.embeemap.json`, projectText());
+      setStatus(`project saved → ${dest} (and current.embeemap.json)`);
+    } catch (e) { setStatus(`save failed: ${String(e)}`); }
     setDrawerTab("console");
     setDrawerOpen(true);
+  };
+  /** Pick a different folder/file via dialog; updates the working folder. */
+  const doSaveAsProject = async () => {
+    const name = `${mapDoc.mapName}.embeemap.json`;
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) { downloadProject(name); return; }
+    try {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const { writeTextFile } = await import("@tauri-apps/plugin-fs");
+      const dest = await save({
+        defaultPath: `${projectDir}\\${name}`,
+        filters: [{ name: "EmBeeMap project", extensions: ["json"] }],
+      });
+      if (!dest) return;
+      await writeTextFile(dest, projectText());
+      persistProjectDir(projectDirName(dest));
+      setStatus(`project saved → ${dest}`);
+    } catch (e) { setStatus(`save failed: ${String(e)}`); }
+    setDrawerTab("console");
+    setDrawerOpen(true);
+  };
+  const doPickFolder = async () => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const dir = await open({ directory: true, defaultPath: projectDir, title: "Project folder" });
+      if (!dir || Array.isArray(dir)) return;
+      persistProjectDir(dir);
+      setStatus(`project folder → ${dir}`);
+    } catch (e) { setStatus(`folder pick failed: ${String(e)}`); }
   };
 
   const doOpenProject = async () => {
     if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const { readTextFile } = await import("@tauri-apps/plugin-fs");
-      const f = await open({ filters: [{ name: "EmBeeMap project", extensions: ["json"] }] });
+      const f = await open({ filters: [{ name: "EmBeeMap project", extensions: ["json"] }], defaultPath: projectDir });
       if (!f || Array.isArray(f)) return;
+      persistProjectDir(projectDirName(f));
       try {
         loadProject(parseProjectFile(await readTextFile(f as string)));
         setStatus(`project opened ← ${f}`);
@@ -217,19 +272,21 @@ export default function App() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <header style={{ display: "flex", gap: 12, alignItems: "center", padding: "8px 12px", borderBottom: "1px solid #2a2f37" }}>
+      <header style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "nowrap", padding: "8px 12px", borderBottom: "1px solid #2a2f37" }}>
         <b>EmBeeMap</b>
-        <label style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>Map
+        <label style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: "0 0 auto", whiteSpace: "nowrap" }}>Map
           <input value={mapDoc.mapName} onChange={(e) => setMapName(e.target.value.replace(/[^A-Za-z0-9_-]/g, ""))} style={{ width: 160 }} />
         </label>
-        <span style={{ fontSize: 12, color: errs ? "#f87171" : "#4ade80" }}>
+        <span style={{ fontSize: 12, whiteSpace: "nowrap", flex: "0 0 auto", color: errs ? "#f87171" : "#4ade80" }}>
           {errs === 0 && warns === 0 ? "all checks pass" : errs === 0 ? `ready to play with · ${warns} warning${warns === 1 ? "" : "s"}` : `${errs} errors · ${warns} warnings`}
         </span>
         <span style={{ flex: 1 }} />
         <span className="hgroup" title="project files">
           <button className="secondary" onClick={() => setShowNew(true)}>New</button>
           <button className="secondary" onClick={doOpenProject}>Open</button>
-          <button className="secondary" onClick={doSaveProject}>Save project</button>
+          <button className="secondary" onClick={doSaveProject} title={`Save directly to ${projectDir}`}>Save project</button>
+          <button className="secondary" onClick={doSaveAsProject} title="Choose another file/folder">Save as…</button>
+          <button className="secondary" onClick={doPickFolder} title="Change the project folder (currently used by Save project and Open)">Folder…</button>
           <button className="secondary" onClick={() => setShowSetup(true)}>Map setup</button>
           <button className="secondary" title="Keyboard shortcuts (rebindable in the list)" onClick={() => setShowShortcuts(true)}>Hotkey Shortcuts</button>
         </span>
