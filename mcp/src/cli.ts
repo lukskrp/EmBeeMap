@@ -27,6 +27,8 @@ import { brushQueryOp } from "./ops/brushes";
 import { entityQueryOp } from "./ops/entities";
 import { enclosureScanOp } from "./ops/enclosure";
 import { lightScanOp } from "./ops/light";
+import { readinessOp } from "./ops/readiness";
+import { projectDiffOp } from "./ops/diff";
 import { dressingFollowOp } from "./ops/follow";
 import { alignBrushesOp, distributeBrushesOp } from "./ops/layout";
 import { arrayPlaceOp } from "./ops/array";
@@ -140,6 +142,8 @@ usage: embee [--json] <command> [options]
   support-scan --project F [--drop N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
   enclosure-scan --project F [--region x0,y0,z0,x1,y1,z1] [--depth N] [--min-area N] [--limit N]
   light-scan --project F [--spacing N] [--eye N] [--dark N] [--min-area N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
+  pack-readiness --project F [--limit N]
+  project-diff --project NEW --against OLD [--limit N]
   dressing-follow --project F --brick ID [--anchor SUBSTR] [--region ...] [--offset dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
   align-brushes --project F --axis x|y --edge min|max|center [--to N] [--region ... | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)
   distribute-brushes --project F --axis x|y --mode center|edge [--region ... | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)
@@ -182,6 +186,8 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "support-scan": "usage: embee [--json] support-scan --project <file> [--drop N] [--region x0,y0,z0,x1,y1,z1] [--limit N]",
   "enclosure-scan": "usage: embee [--json] enclosure-scan --project <file> [--region x0,y0,z0,x1,y1,z1] [--depth N] [--min-area N] [--limit N]",
   "light-scan": "usage: embee [--json] light-scan --project <file> [--spacing N] [--eye N] [--dark N] [--min-area N] [--region x0,y0,z0,x1,y1,z1] [--limit N]",
+  "pack-readiness": "usage: embee [--json] pack-readiness --project <file> [--limit N]",
+  "project-diff": "usage: embee [--json] project-diff --project <new file> --against <old file> [--limit N]",
   "dressing-follow": "usage: embee [--json] dressing-follow --project <file> --brick <id> [--anchor <substr>] [--region x0,y0,z0,x1,y1,z1] [--offset dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)",
   "align-brushes": "usage: embee [--json] align-brushes --project <file> --axis x|y --edge min|max|center [--to N] [--region ... | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)",
   "distribute-brushes": "usage: embee [--json] distribute-brushes --project <file> --axis x|y --mode center|edge [--region ... | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)",
@@ -336,6 +342,50 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
     for (const f of d.findings) {
       console.log(`  dark ${f.level} at [${f.at.join(",")}]${f.nearestBrush === null ? "" : ` over brush #${f.nearestBrush}`}`);
     }
+    return;
+  }
+  if (cmd === "pack-readiness") {
+    const d = env.data as {
+      mapName: string;
+      sky: { value: string | null; status: string };
+      textures: { total: number; byClass: Record<string, number>; unknown: string[] };
+      entries: { generated: string[]; generatedBytes: number; bundledFiles: string[]; bsp: string };
+      presets: { total: number; autoPack: number; flagged: number };
+      findings: { severity: string; code: string; message: string }[];
+      truncated: boolean;
+    };
+    console.log(`map: ${d.mapName} — sky: ${d.sky.value ?? "(unset)"} [${d.sky.status}]`);
+    const t = d.textures;
+    console.log(`faces: ${t.total} (bundled=${t.byClass["bundled"] ?? 0} base=${t.byClass["base"] ?? 0} sky=${t.byClass["sky"] ?? 0} system=${t.byClass["system"] ?? 0} unknown=${t.byClass["unknown"] ?? 0})`);
+    console.log(`pack entries: ${d.entries.generated.length} generated (${d.entries.generatedBytes} bytes) + ${d.entries.bundledFiles.length} bundled textures + BSP`);
+    console.log(`presets: ${d.presets.total} total, ${d.presets.autoPack} auto-pack, ${d.presets.flagged} flagged`);
+    for (const f of d.findings) console.log(`  [${f.severity}] ${f.code}: ${f.message}`);
+    if (d.truncated) console.log(`  (unknown-texture list truncated, raise --limit)`);
+    for (const l of humanIssues(env)) console.log(l);
+    return;
+  }
+  if (cmd === "project-diff") {
+    const d = env.data as {
+      brushes: { before: number; after: number; unchanged: number; moved: number; repainted: number; created: number; deleted: number };
+      entities: { before: number; after: number; added: string[]; removed: string[]; changed: { id: string }[]; changedTotal: number };
+      textures: { texture: string; before: number; after: number }[];
+      worldspawn: { added: string[]; removed: string[]; changed: { key: string }[] };
+      siege: { changedBlocks: string[]; missionChanged: boolean };
+      truncated: boolean;
+    };
+    const b = d.brushes;
+    console.log(`brushes: ${b.before} → ${b.after} (unchanged=${b.unchanged} moved=${b.moved} repainted=${b.repainted} created=${b.created} deleted=${b.deleted})`);
+    console.log(`entities: ${d.entities.before} → ${d.entities.after} (+${d.entities.added.length} -${d.entities.removed.length} ~${d.entities.changedTotal})`);
+    for (const id of d.entities.added.slice(0, 10)) console.log(`  + entity ${id}`);
+    for (const id of d.entities.removed.slice(0, 10)) console.log(`  - entity ${id}`);
+    for (const c of d.entities.changed.slice(0, 10)) console.log(`  ~ entity ${c.id}`);
+    for (const t of d.textures.slice(0, 10)) console.log(`  texture ${t.texture}: ${t.before} → ${t.after}`);
+    for (const k of d.worldspawn.added) console.log(`  + worldspawn.${k}`);
+    for (const k of d.worldspawn.removed) console.log(`  - worldspawn.${k}`);
+    for (const k of d.worldspawn.changed) console.log(`  ~ worldspawn.${k.key}`);
+    for (const k of d.siege.changedBlocks) console.log(`  ~ siege block ${k}`);
+    if (d.siege.missionChanged) console.log(`  ~ siege missionname`);
+    if (d.truncated) console.log(`  (detail lists truncated, raise --limit)`);
     return;
   }
   if (cmd === "dressing-follow" || cmd === "array-place") {
@@ -1258,6 +1308,56 @@ async function main(): Promise<number> {
         const { envelope } = runMutating(cmd, opts, (proj) => arrayPlaceOp(proj, buildArgs()));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;
+      }
+      case "pack-readiness": {
+        checkOpts(opts, cmd, ["project", "limit"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const limitS = optString(opts, "limit");
+        const proj = loadProjectFile(project);
+        const data = readinessOp(proj, {
+          limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
+        }) as unknown as { packErrors: string[]; packWarnings: string[] } & Record<string, unknown>;
+        const v = validateNow(proj.file);
+        const env: Envelope<unknown> = {
+          ok: true,
+          data,
+          error: null,
+          code: null,
+          validation: {
+            errors: [...v.errors, ...data.packErrors.map((message) => ({ code: "PACK", message, severity: "error" as const }))],
+            warnings: [...v.warnings, ...data.packWarnings.map((message) => ({ code: "PACK", message, severity: "warn" as const }))],
+          },
+        };
+        if (flags.json) {
+          console.log(JSON.stringify(env));
+          return env.validation.errors.length > 0 ? 1 : 0;
+        }
+        printHuman(cmd, env, {});
+        return env.validation.errors.length > 0 ? 1 : 0;
+      }
+      case "project-diff": {
+        checkOpts(opts, cmd, ["project", "against", "limit"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const against = optString(opts, "against");
+        if (!against) return usageError(`missing --against <file> (${HELP[cmd]})`);
+        const limitS = optString(opts, "limit");
+        const proj = loadProjectFile(project);
+        const base = loadProjectFile(against);
+        const env: Envelope<unknown> = {
+          ok: true,
+          data: projectDiffOp(base, proj, {
+            limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
+          }),
+          error: null, code: null, validation: validateNow(proj.file),
+        };
+        if (flags.json) {
+          console.log(JSON.stringify(env));
+          return 0;
+        }
+        printHuman(cmd, env, {});
+        return 0;
       }
       case "pack-project": {
         checkOpts(opts, cmd, [

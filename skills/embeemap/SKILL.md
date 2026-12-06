@@ -173,6 +173,18 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
   (`--rows` + `--row-step` for grids, cap 1000). All four take `--dry-run`
   for a faithful no-write preview.
 
+- Pack readiness: `pack-readiness --project F` runs the real pack assembler
+  dry and classifies every face texture — bundled CC0 (ships), base-game
+  (install-only), sky, system, or unknown (ships with nothing). Reports sky
+  status, generated entries, bundled file list, preset gaps; pack-blocking
+  errors surface as validation errors.
+
+- Project diff: `project-diff --project NEW --against OLD` reviews an
+  iteration — brushes matched by content (unchanged / moved / repainted /
+  moved+repainted / created / deleted, bboxes not indices), entities by
+  stable id with field diffs, texture census delta, worldspawn key diff,
+  siege block changes.
+
 ## Validation codes (errors block export; warns/confirms don't)
 
 | Code | Severity | Meaning → fix |
@@ -294,6 +306,6 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 0 ok / 1 validation errors / 2 usage-IO errors. Shipped additions:
 `sky-set`, `sky-generate`, `sky-list`, `siege-block-set`, `teamconfig-set`,
 `teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
-`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query`, `entity-query`, `support-scan`, `enclosure-scan`, `light-scan`, `dressing-follow`, `align-brushes`, `distribute-brushes`, `array-place` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
-`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`, `dressing_follow`, `align_brushes`, `distribute_brushes`, `array_place`).
-41 tools total.
+`pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query`, `entity-query`, `support-scan`, `enclosure-scan`, `light-scan`, `dressing-follow`, `align-brushes`, `distribute-brushes`, `array-place`, `pack-readiness`, `project-diff` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
+`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`, `dressing_follow`, `align_brushes`, `distribute_brushes`, `array_place`, `pack_readiness`, `project_diff`).
+43 tools total.

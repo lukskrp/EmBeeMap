@@ -15,6 +15,8 @@ import { brushQueryOp } from "./ops/brushes";
 import { entityQueryOp } from "./ops/entities";
 import { enclosureScanOp } from "./ops/enclosure";
 import { lightScanOp } from "./ops/light";
+import { readinessOp } from "./ops/readiness";
+import { projectDiffOp } from "./ops/diff";
 import { dressingFollowOp } from "./ops/follow";
 import { alignBrushesOp, distributeBrushesOp } from "./ops/layout";
 import { arrayPlaceOp } from "./ops/array";
@@ -133,6 +135,23 @@ export const TOOLS: ToolDef[] = [
       region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "only sample points inside [x0,y0,z0,x1,y1,z1]" },
       limit: { type: "integer", minimum: 1, maximum: 5000, description: "max listed dark cells (default 200; counts always full)" },
     }, required: ["project"] },
+  },
+  {
+    name: "pack_readiness",
+    description: "Read-only ship check: runs the real pack assembler dry (no zip, no write) and classifies every used face texture — bundled CC0 (ships in the pk3), base-game (install-only, never redistributed), sky shader, engine system paths, or unknown (ships with nothing). Reports sky status, generated entries, bundled file list, and preset gaps. Pack-blocking errors surface as validation errors.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT,
+      limit: { type: "integer", minimum: 1, maximum: 5000, description: "max listed unknown textures (default 200; counts always full)" },
+    }, required: ["project"] },
+  },
+  {
+    name: "project_diff",
+    description: "Read-only diff between two project files for reviewing iterations: brushes matched by content (unchanged / moved / repainted / moved+repainted / created / deleted — no raw indices, bboxes instead), entities by stable id with field-level changes, texture census delta, worldspawn key diff, siege block changes. Counts always full; detail lists capped.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT,
+      against: s("older project file to compare against"),
+      limit: { type: "integer", minimum: 1, maximum: 5000, description: "max listed entries per section (default 200; counts always full)" },
+    }, required: ["project", "against"] },
   },
   {
     name: "support_scan",
@@ -842,6 +861,38 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
           dark: typeof darkRaw === "number" ? darkRaw : undefined,
           minArea: typeof minAreaRaw === "number" ? minAreaRaw : undefined,
           region,
+          limit: typeof limitRaw === "number" ? limitRaw : undefined,
+        }),
+        error: null, code: null, validation: validateNow(proj.file),
+      } as Envelope<unknown>;
+    }
+    case "pack_readiness": {
+      const proj = load(args);
+      const limitRaw = args["limit"];
+      const data = readinessOp(proj, {
+        limit: typeof limitRaw === "number" ? limitRaw : undefined,
+      }) as unknown as { packErrors: string[]; packWarnings: string[] } & Record<string, unknown>;
+      const v = validateNow(proj.file);
+      return {
+        ok: true,
+        data,
+        error: null,
+        code: null,
+        validation: {
+          errors: [...v.errors, ...data.packErrors.map((message) => ({ code: "PACK", message, severity: "error" as const }))],
+          warnings: [...v.warnings, ...data.packWarnings.map((message) => ({ code: "PACK", message, severity: "warn" as const }))],
+        },
+      } as Envelope<unknown>;
+    }
+    case "project_diff": {
+      const against = str(args["against"]);
+      if (!against) throw new CodedError("USAGE", "against is required (older project file)");
+      const limitRaw = args["limit"];
+      const proj = load(args);
+      const base = loadProjectFile(against);
+      return {
+        ok: true,
+        data: projectDiffOp(base, proj, {
           limit: typeof limitRaw === "number" ? limitRaw : undefined,
         }),
         error: null, code: null, validation: validateNow(proj.file),
