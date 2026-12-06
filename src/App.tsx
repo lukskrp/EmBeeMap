@@ -22,7 +22,7 @@ import consoleIcon from "./assets/categories/console.png";
 import checklistIcon from "./assets/categories/checklist.png";
 import { validateProject } from "./lib/validation";
 import { saveProject, compileCurrentMap } from "./lib/tauriActions";
-import { serializeMap } from "./lib/mapParser";
+import { serializeMapForCompiler } from "./lib/mapParser";
 import { serializeProject, parseProjectFile } from "./lib/projectFile";
 import { readAutosave, writeAutosaveText } from "./lib/autosave";
 import { isTauri, scanTauriAssetDir } from "./lib/assets";
@@ -316,7 +316,7 @@ export default function App() {
             setDrawerOpen(true);
             setLog((l) => [...l, `$ q3map2 stages: -bsp -meta, then -light (meta has no .prt, so no -vis)`]);
             const gd = useProject.getState().gameDir;
-            const r = await compileCurrentMap(serializeMap(mapDoc), mapDoc.mapName, "full", (line) => setLog((l) => [...l, line]), gd);
+            const r = await compileCurrentMap(serializeMapForCompiler(mapDoc), mapDoc.mapName, "full", (line) => setLog((l) => [...l, line]), gd);
             setStatus(r);
             // Auto-attach the compiled BSP so the Pack tab is ready without a manual pick.
             if (gd) {

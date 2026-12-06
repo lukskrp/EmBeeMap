@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseMap, serializeMap } from "../mapParser";
+import { parseMap, serializeMap, serializeMapForCompiler } from "../mapParser";
 
 function boxBrush(min: [number, number, number], max: [number, number, number], tex: string): string {
   const [x0, y0, z0] = min, [x1, y1, z1] = max;
@@ -85,5 +85,15 @@ describe("parseMap", () => {
     expect(() => parseMap(`{ "classname" "x" `, "t")).toThrow(/E101/);
     expect(() => parseMap(`{\n"classname" "worldspawn"\n}\n{\n"foo" "bar"\n}\n`, "t")).toThrow(/E102/);
     expect(() => parseMap(`{\n"classname" "light"\n}\n`, "t")).toThrow(/E103/);
+  });
+  it("compiler serialization strips one textures/ prefix per brush face, keeps system/ and kv lines", () => {
+    const { doc } = parseMap(ROOM, "t");
+    const text = serializeMapForCompiler(doc);
+    expect(text).toContain(" yavin/wall01 ");
+    expect(text).toContain(" system/trigger ");
+    expect(text).not.toMatch(/textures\/textures\//);
+    expect(text).not.toMatch(/textures\/yavin\/wall01/);
+    // worldspawn keys (sky etc.) are untouched
+    expect(text).toContain('"sky" "skies/yavin"');
   });
 });

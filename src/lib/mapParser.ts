@@ -214,3 +214,20 @@ export function serializeMap(doc: MapDoc): string {
   }
   return out.join("\n") + "\n";
 }
+
+/**
+ * Compiler-adapted .map text for this q3map2 build (NetRadiant-custom 2.5.17n,
+ * `-game ja`): it prepends `textures/` to every brush texture token when
+ * baking BSP shader names, so tokens must be prefix-less (`kenney/wall`,
+ * `system/trigger`) or the BSP ends up with `textures/textures/...` and the
+ * game checkers every surface. Verified empirically: prefix-less input yields
+ * correct single-prefix shader names with zero image warnings; stock JA BSPs
+ * carry single-prefix names. Editor files, the asset index, and `export-map`
+ * keep the standard prefixed form — only the staged compile copy is adapted.
+ */
+export function serializeMapForCompiler(doc: MapDoc): string {
+  return serializeMap(doc).replace(
+    /^(\s*\(.+\)\s+\(.+\)\s+\(.+\)\s+)[Tt][Ee][Xx][Tt][Uu][Rr][Ee][Ss]\//gm,
+    "$1"
+  );
+}
