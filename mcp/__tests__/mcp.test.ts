@@ -97,7 +97,7 @@ describe("MCP stdio server", () => {
   it("tools/list exposes all read and write tools with JSON Schema", async () => {
     const r = await client.request("tools/list");
     const tools = r.result?.tools as Array<{ name: string; description: string; inputSchema: { type: string; properties: Record<string, unknown> } }>;
-    expect(tools.length).toBe(35);
+    expect(tools.length).toBe(37);
     for (const t of tools) {
       expect(t.name).toBeTruthy();
       expect(t.description.length).toBeGreaterThan(10);

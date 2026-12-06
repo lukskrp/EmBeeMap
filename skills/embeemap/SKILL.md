@@ -142,9 +142,24 @@ every click stamps clones with fresh ids/targets; same snap/block rules.
 - Support scan: `support-scan --project F` checks what floats over a hole —
   spawns + NPC markers vs walkable surface below, `trigger_*` volumes vs
   floor under their footprint (bottom center + corners), world-brush bottoms
-  vs support (foundation level exempt). `--drop N` sets the float allowance
-  (default 64u); `--region` scopes the samples. Statuses: ok / far (with the
-  distance and supporting brush) / unsupported / buried.
+  above the dominant walkable plane vs support (ground slabs, foundations,
+  embedded bases, and connected structures exempt). `--drop N` sets the float
+  allowance (default 64u); `--region` scopes the samples. Statuses: ok / far
+  (with the distance and supporting brush) / unsupported / buried.
+
+- Enclosure scan: `enclosure-scan --project F` checks sky containment (every
+  brush center + entity origin must satisfy all sky-face half-spaces —
+  outsiders flag leak/void flicker; shell contributors and embedded centers
+  skipped, and a rock pit shell stacked below the skybox reads as outside,
+  which is opaque and benign) and kill coverage (every walkable top is
+  sampled: covered = kill column below within `--depth`, poking = kill top
+  above the surface, uncovered = void trip).
+
+- Light scan: `light-scan --project F` estimates coverage on a grid at eye
+  height (default 128u spacing, +64u eye) as ambient + distance falloff over
+  point lights — a heuristic with NO occlusion, for finding pockets far from
+  any light, not shadowed nooks. Always read min/p10/median/max with the
+  dark-cell list.
 
 ## Validation codes (errors block export; warns/confirms don't)
 
@@ -268,5 +283,5 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 `sky-set`, `sky-generate`, `sky-list`, `siege-block-set`, `teamconfig-set`,
 `teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
 `pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query`, `entity-query`, `support-scan` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
-`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`, `support_scan`).
-35 tools total.
+`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`).
+37 tools total.

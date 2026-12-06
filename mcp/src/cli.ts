@@ -25,6 +25,8 @@ import { skyboxPlaceOp } from "./ops/skybox";
 import { brushBoxOp } from "./ops/box";
 import { brushQueryOp } from "./ops/brushes";
 import { entityQueryOp } from "./ops/entities";
+import { enclosureScanOp } from "./ops/enclosure";
+import { lightScanOp } from "./ops/light";
 import { facesQueryOp } from "./ops/faces";
 import { supportScanOp } from "./ops/support";
 import { paintFacesOp } from "./ops/paint";
@@ -133,6 +135,8 @@ usage: embee [--json] <command> [options]
   brush-query --project F [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture TEX] [--origin BRICK] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]
   entity-query --project F [--classname C] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1] [--search Q] [--xref NAME] [--limit N]
   support-scan --project F [--drop N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
+  enclosure-scan --project F [--region x0,y0,z0,x1,y1,z1] [--depth N] [--min-area N] [--limit N]
+  light-scan --project F [--spacing N] [--eye N] [--dark N] [--min-area N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
   worldspawn-set --project F --key K [--value V | --delete] (--out F | --in-place | --stdout)
   overlap-resolve --project F [--max-rounds N] [--strict] (--out F | --in-place | --stdout)
   help [command] | version
@@ -169,6 +173,8 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "brush-query": "usage: embee [--json] brush-query --project <file> [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture <shader>] [--origin <brick>] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]",
   "entity-query": "usage: embee [--json] entity-query --project <file> [--classname <substr>] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1] [--search Q] [--xref NAME] [--limit N]",
   "support-scan": "usage: embee [--json] support-scan --project <file> [--drop N] [--region x0,y0,z0,x1,y1,z1] [--limit N]",
+  "enclosure-scan": "usage: embee [--json] enclosure-scan --project <file> [--region x0,y0,z0,x1,y1,z1] [--depth N] [--min-area N] [--limit N]",
+  "light-scan": "usage: embee [--json] light-scan --project <file> [--spacing N] [--eye N] [--dark N] [--min-area N] [--region x0,y0,z0,x1,y1,z1] [--limit N]",
   "worldspawn-set": "usage: embee [--json] worldspawn-set --project <file> --key K [--value V | --delete] (--out F | --in-place | --stdout)",
   "overlap-resolve": "usage: embee [--json] overlap-resolve --project <file> [--max-rounds N] [--strict] (--out F | --in-place | --stdout)",
 };
@@ -291,6 +297,33 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
       const sup = f.supportZ === null ? "no support" : `support z=${f.supportZ}${f.supportBrush === null ? "" : ` brush #${f.supportBrush}`}`;
       const drop = f.drop === null ? "" : ` drop=${f.drop}u`;
       console.log(`  [${f.status}] ${f.kind} ${f.id} ${f.classname} [${f.at.join(",")}] — ${sup}${drop} — ${f.detail}`);
+    }
+    return;
+  }
+  if (cmd === "enclosure-scan") {
+    const d = env.data as {
+      depth: number; checked: { skySamples: number; tops: number }; covered: number;
+      issues: number; counts: { outside: number; poking: number; uncovered: number }; truncated: boolean;
+      findings: { kind: string; id: string; at: number[]; status: string; detail: string }[];
+    };
+    console.log(`checked sky-samples=${d.checked.skySamples} walkable-tops=${d.checked.tops} covered=${d.covered} (kill depth ${d.depth}u)`);
+    console.log(`${d.issues} findings (outside=${d.counts.outside} poking=${d.counts.poking} uncovered=${d.counts.uncovered})${d.truncated ? " — truncated, raise --limit" : ""}`);
+    for (const f of d.findings) {
+      console.log(`  [${f.status}] ${f.kind} ${f.id} [${f.at.join(",")}] — ${f.detail}`);
+    }
+    return;
+  }
+  if (cmd === "light-scan") {
+    const d = env.data as {
+      spacing: number; eye: number; threshold: number; ambient: number; lights: number;
+      samples: number; min: number | null; p10: number | null; median: number | null; max: number | null;
+      darkCells: number; truncated: boolean;
+      findings: { at: number[]; level: number; nearestLight: number | null; nearestBrush: number | null }[];
+    };
+    console.log(`samples=${d.samples} lights=${d.lights} ambient=${d.ambient} threshold=${d.threshold} (heuristic, no occlusion)`);
+    console.log(`levels min=${d.min} p10=${d.p10} median=${d.median} max=${d.max} — ${d.darkCells} dark cells${d.truncated ? " (truncated, raise --limit)" : ""}`);
+    for (const f of d.findings) {
+      console.log(`  dark ${f.level} at [${f.at.join(",")}]${f.nearestBrush === null ? "" : ` over brush #${f.nearestBrush}`}`);
     }
     return;
   }
@@ -583,6 +616,78 @@ async function main(): Promise<number> {
           ok: true,
           data: supportScanOp(proj, {
             drop: dropS === undefined ? undefined : parseNumber(dropS, "--drop"),
+            region,
+            limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
+          }),
+          error: null, code: null, validation: validateNow(proj.file),
+        };
+        if (flags.json) {
+          console.log(JSON.stringify(env));
+          return 0;
+        }
+        printHuman(cmd, env, {});
+        return 0;
+      }
+      case "enclosure-scan": {
+        checkOpts(opts, cmd, ["project", "region", "depth", "min-area", "limit"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const depthS = optString(opts, "depth");
+        const minAreaS = optString(opts, "min-area");
+        const regionS = optString(opts, "region");
+        const limitS = optString(opts, "limit");
+        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+        if (regionS !== undefined) {
+          const parts = regionS.split(",").map((s) => Number(s.trim()));
+          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
+            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
+          }
+          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
+        }
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true,
+          data: enclosureScanOp(proj, {
+            region,
+            depth: depthS === undefined ? undefined : parseNumber(depthS, "--depth"),
+            minArea: minAreaS === undefined ? undefined : parseNumber(minAreaS, "--min-area"),
+            limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
+          }),
+          error: null, code: null, validation: validateNow(proj.file),
+        };
+        if (flags.json) {
+          console.log(JSON.stringify(env));
+          return 0;
+        }
+        printHuman(cmd, env, {});
+        return 0;
+      }
+      case "light-scan": {
+        checkOpts(opts, cmd, ["project", "spacing", "eye", "dark", "min-area", "region", "limit"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const spacingS = optString(opts, "spacing");
+        const eyeS = optString(opts, "eye");
+        const darkS = optString(opts, "dark");
+        const minAreaS = optString(opts, "min-area");
+        const regionS = optString(opts, "region");
+        const limitS = optString(opts, "limit");
+        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+        if (regionS !== undefined) {
+          const parts = regionS.split(",").map((s) => Number(s.trim()));
+          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
+            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
+          }
+          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
+        }
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true,
+          data: lightScanOp(proj, {
+            spacing: spacingS === undefined ? undefined : parseNumber(spacingS, "--spacing"),
+            eye: eyeS === undefined ? undefined : parseNumber(eyeS, "--eye"),
+            dark: darkS === undefined ? undefined : parseNumber(darkS, "--dark"),
+            minArea: minAreaS === undefined ? undefined : parseNumber(minAreaS, "--min-area"),
             region,
             limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
           }),

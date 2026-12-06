@@ -13,6 +13,8 @@ import { skyboxPlaceOp } from "./ops/skybox";
 import { brushBoxOp } from "./ops/box";
 import { brushQueryOp } from "./ops/brushes";
 import { entityQueryOp } from "./ops/entities";
+import { enclosureScanOp } from "./ops/enclosure";
+import { lightScanOp } from "./ops/light";
 import { supportScanOp } from "./ops/support";
 import { facesQueryOp } from "./ops/faces";
 import { paintFacesOp } from "./ops/paint";
@@ -105,8 +107,32 @@ export const TOOLS: ToolDef[] = [
     }, required: ["project"] },
   },
   {
+    name: "enclosure_scan",
+    description: "Read-only skybox + kill-volume audit. Sky containment: every world-brush center and entity origin must satisfy all sky-face half-spaces (samples outside flag leak/void flicker). Shell contributors and embedded centers are skipped; a rock pit shell stacked below the skybox reads as outside (opaque, benign — verify no void is visible). Kill coverage: every walkable top (area >= minArea) is sampled at its centroid; covered = kill bbox column below within depth, poking = kill top above the surface, uncovered = void trip. Counts always full.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT,
+      region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "only sample points inside [x0,y0,z0,x1,y1,z1]" },
+      depth: { type: "number", description: "how far below a surface kill coverage reaches (default 2048)" },
+      minArea: { type: "number", description: "walkable tops below this area are skipped (default 256)" },
+      limit: { type: "integer", minimum: 1, maximum: 5000, description: "max listed findings (default 200; counts always full)" },
+    }, required: ["project"] },
+  },
+  {
+    name: "light_scan",
+    description: "Read-only light coverage estimate (distance heuristic, NO occlusion/shadowing): sample walkable tops on a grid at eye height, level = ambient + sum(I/(1+(d/160)^2)). Reports cells below the dark threshold (default ambient*1.05, or 60 with no ambient) plus the min/p10/median/max distribution. Finds pockets far from any light, not shadowed nooks.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT,
+      spacing: { type: "number", description: "sample grid step in units (default 128, min 8)" },
+      eye: { type: "number", description: "sample height above each surface (default 64)" },
+      dark: { type: "number", description: "below-threshold cutoff (default ambient*1.05, else 60)" },
+      minArea: { type: "number", description: "walkable tops below this area are skipped (default 256)" },
+      region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "only sample points inside [x0,y0,z0,x1,y1,z1]" },
+      limit: { type: "integer", minimum: 1, maximum: 5000, description: "max listed dark cells (default 200; counts always full)" },
+    }, required: ["project"] },
+  },
+  {
     name: "support_scan",
-    description: "Read-only floor/support audit: spawns + NPC markers vs walkable surface below, trigger volumes vs floor under their footprint, world-brush bottoms vs support (foundation level exempt). Statuses ok/far/unsupported/buried; drop allowance configurable. Catches holes like a floorless capture house before compile.",
+    description: "Read-only floor/support audit: spawns + NPC markers vs walkable surface below, trigger volumes vs floor under their footprint, world-brush bottoms vs support (ground plane + connected structures exempt). Statuses ok/far/unsupported/buried; drop allowance configurable. Catches holes like a floorless capture house before compile.",
     inputSchema: { type: "object", properties: {
       project: PROJECT,
       drop: { type: "number", description: "allowed float above support in units (default 64)" },
@@ -571,6 +597,62 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       return writeOp(args, name, (proj) => paintFacesOp(proj, buildArgs()));
     }
     case "project_validate": return validateOp(load(args));
+    case "enclosure_scan": {
+      const proj = load(args);
+      const depthRaw = args["depth"];
+      const minAreaRaw = args["minArea"];
+      const regionRaw = args["region"];
+      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+      if (regionRaw !== undefined) {
+        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
+        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
+        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
+          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
+        }
+        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
+      }
+      const limitRaw = args["limit"];
+      return {
+        ok: true,
+        data: enclosureScanOp(proj, {
+          region,
+          depth: typeof depthRaw === "number" ? depthRaw : undefined,
+          minArea: typeof minAreaRaw === "number" ? minAreaRaw : undefined,
+          limit: typeof limitRaw === "number" ? limitRaw : undefined,
+        }),
+        error: null, code: null, validation: validateNow(proj.file),
+      } as Envelope<unknown>;
+    }
+    case "light_scan": {
+      const proj = load(args);
+      const spacingRaw = args["spacing"];
+      const eyeRaw = args["eye"];
+      const darkRaw = args["dark"];
+      const minAreaRaw = args["minArea"];
+      const regionRaw = args["region"];
+      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
+      if (regionRaw !== undefined) {
+        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
+        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
+        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
+          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
+        }
+        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
+      }
+      const limitRaw = args["limit"];
+      return {
+        ok: true,
+        data: lightScanOp(proj, {
+          spacing: typeof spacingRaw === "number" ? spacingRaw : undefined,
+          eye: typeof eyeRaw === "number" ? eyeRaw : undefined,
+          dark: typeof darkRaw === "number" ? darkRaw : undefined,
+          minArea: typeof minAreaRaw === "number" ? minAreaRaw : undefined,
+          region,
+          limit: typeof limitRaw === "number" ? limitRaw : undefined,
+        }),
+        error: null, code: null, validation: validateNow(proj.file),
+      } as Envelope<unknown>;
+    }
     case "support_scan": {
       const proj = load(args);
       const dropRaw = args["drop"];

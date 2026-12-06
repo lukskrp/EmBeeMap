@@ -39,32 +39,56 @@ function pointInPoly(x: number, y: number, poly: [number, number][]): boolean {
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, yi] = poly[i];
     const [xj, yj] = poly[j];
-    if (yi === yj) continue;
-    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
-    if (intersect) inside = !inside;
-    // On-edge counts as inside (touching is supported).
+    // On-edge (either orientation) counts as inside — check before the
+    // horizontal-edge skip below so boundary points are never missed.
     const d = (y - yi) * (xj - xi) - (x - xi) * (yj - yi);
-    const onSeg = Math.abs(d) < 1e-9 &&
+    if (Math.abs(d) < 1e-9 &&
       x >= Math.min(xi, xj) - 1e-9 && x <= Math.max(xi, xj) + 1e-9 &&
-      y >= Math.min(yi, yj) - 1e-9 && y <= Math.max(yi, yj) + 1e-9;
-    if (onSeg) return true;
+      y >= Math.min(yi, yj) - 1e-9 && y <= Math.max(yi, yj) + 1e-9) {
+      return true;
+    }
+    if (yi === yj) continue;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
 }
 
-function collectTops(brushes: Brush[]): TopFace[] {
-  const tops: TopFace[] = [];
+export interface WalkTop {
+  poly: [number, number][];
+  z: number;
+  brush: number;
+  area: number;
+}
+
+function polyArea2(poly: [number, number][]): number {
+  let s = 0;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    s += (poly[j][0] + poly[i][0]) * (poly[j][1] - poly[i][1]);
+  }
+  return Math.abs(s) / 2;
+}
+
+/** Walkable top faces: outward +z, non-system, with 2D polygon + area. */
+export function walkTops(brushes: Brush[]): WalkTop[] {
+  const tops: WalkTop[] = [];
   brushes.forEach((b, bi) => {
     const planes = orientedPlanes(b) as { n: V3; d: number }[];
     b.planes.forEach((p, pi) => {
-      if (planes[pi].n[2] < 0.999) return; // outward +z only
-      if (p.texture.startsWith("system/")) return; // nodraw never supports
+      if (planes[pi].n[2] < 0.999) return;
+      if (p.texture.startsWith("system/")) return;
       const poly3 = facePolygon(b, pi);
       if (!poly3 || poly3.length < 3) return;
-      tops.push({ poly: poly3.map((v) => [v[0], v[1]] as [number, number]), z: poly3[0][2], brush: bi });
+      const poly = poly3.map((v) => [v[0], v[1]] as [number, number]);
+      tops.push({ poly, z: poly3[0][2], brush: bi, area: polyArea2(poly) });
     });
   });
   return tops;
+}
+
+export { pointInPoly as inPoly2D };
+
+function collectTops(brushes: Brush[]): TopFace[] {
+  return walkTops(brushes).map((t) => ({ poly: t.poly, z: t.z, brush: t.brush }));
 }
 
 function findSupport(tops: TopFace[], x: number, y: number, maxZ: number): Support | null {
