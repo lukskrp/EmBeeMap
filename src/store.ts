@@ -246,6 +246,18 @@ interface ProjectState {
   /** Command palette (Ctrl+K) visibility. */
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
+  /** X-ray: world brushes go translucent so entities read through. View-only. */
+  xray: boolean;
+  setXray: (v: boolean) => void;
+  /** 2D plan inset (top-down ortho following the camera target). View-only. */
+  planInset: boolean;
+  setPlanInset: (v: boolean) => void;
+  /** Plan inset half-extent in world units. */
+  planHalf: number;
+  setPlanHalf: (v: number) => void;
+  /** Move-selection-by-numbers dialog. */
+  moveDialogOpen: boolean;
+  setMoveDialogOpen: (open: boolean) => void;
   sim: SimState;
   simStart: (side: 1 | 2) => void;
   /** Play Here: start at an explicit origin (Alt+click a spawn), current side kept. */
@@ -1291,6 +1303,14 @@ export const useProject = create<ProjectState>((set) => ({
   },
   paletteOpen: false,
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
+  xray: false,
+  setXray: (xray) => set({ xray }),
+  planInset: false,
+  setPlanInset: (planInset) => set({ planInset }),
+  planHalf: 1200,
+  setPlanHalf: (planHalf) => set({ planHalf: Math.min(4000, Math.max(300, Math.round(planHalf))) }),
+  moveDialogOpen: false,
+  setMoveDialogOpen: (moveDialogOpen) => set({ moveDialogOpen }),
   placeArmed: brickRef("floor") as string | null,
   // Arming switches to the Place tool: Select itself is never armed.
   armPlacement: (classname) => set({ placeArmed: classname, tool: "place" as PaintTool }),

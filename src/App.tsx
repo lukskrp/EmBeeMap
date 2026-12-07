@@ -12,6 +12,7 @@ import ToolRail from "./components/ToolRail";
 import MapSetupDialog from "./components/MapSetupDialog";
 import ShortcutsDialog from "./components/ShortcutsDialog";
 import CommandPalette from "./components/CommandPalette";
+import MoveByDialog from "./components/MoveByDialog";
 import SnapshotsPanel from "./components/SnapshotsPanel";
 import snapshotsIcon from "./assets/categories/snapshots.png";
 import { useProject, type AsideTab, type DrawerTab } from "./store";
@@ -71,6 +72,7 @@ export default function App() {
   const [showSetup, setShowSetup] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const paletteOpen = useProject((s) => s.paletteOpen);
+  const moveDialogOpen = useProject((s) => s.moveDialogOpen);
   const assetVersion = useProject((s) => s.assetVersion);
   const rendererInfo = useProject((s) => s.rendererInfo);
   const glStats = useProject((s) => s.glStats);
@@ -497,6 +499,7 @@ export default function App() {
       {showSetup && <MapSetupDialog onClose={() => setShowSetup(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       {paletteOpen && <CommandPalette />}
+      {moveDialogOpen && <MoveByDialog />}
       <Toast />
       {showNew && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setShowNew(false)}>

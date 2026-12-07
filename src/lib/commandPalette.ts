@@ -118,12 +118,30 @@ const ACTION_RUNS: Partial<Record<ShortcutId, () => void>> = {
     st.setFaceSnap(!st.faceSnap);
   },
   "place:repeatLast": () => { if (notPlaying()) useProject.getState().repeatLastDrop(); },
+  "view:xray": () => { if (notPlaying()) useProject.getState().setXray(!useProject.getState().xray); },
+  "edit:moveBy": () => {
+    if (!notPlaying()) return;
+    const st = useProject.getState();
+    if (st.selectedIds.length === 0 && st.selectedWorld.length === 0) {
+      st.showToast("Select something first — click, Ctrl+click");
+      return;
+    }
+    st.setMoveDialogOpen(true);
+  },
 };
 
 /** ShortcutIds that intentionally have no palette action. */
 const ACTION_EXCLUDED: ShortcutId[] = ["escape", "palette:open"];
 
 /** All registry actions runnable from the palette. */
+export /** View actions with no hotkey binding (palette + Layers tab only). */
+const EXTRA_ACTIONS: PaletteCommand[] = [
+  {
+    id: "view:planInset", group: "Action", label: "Toggle plan inset", detail: "top-down viewport corner",
+    run: () => { const s = useProject.getState(); if (!s.sim.playing) s.setPlanInset(!s.planInset); },
+  },
+];
+
 export function actionCommands(): PaletteCommand[] {
   return SHORTCUTS.filter((s) => !ACTION_EXCLUDED.includes(s.id)).map((s) => ({
     id: s.id,
@@ -247,6 +265,7 @@ export function searchPalette(q: string, limit = 50): PaletteCommand[] {
   const qq = q.trim();
   const staticCmds: PaletteCommand[] = [
     ...actionCommands(),
+    ...EXTRA_ACTIONS,
     ...NAV.map((n) => ({ id: n.id, group: "Go to" as const, label: n.label, detail: n.detail, keywords: n.id, run: n.run })),
   ];
   const stat = rank(staticCmds.map((cmd) => ({ cmd, hay: `${cmd.label} ${cmd.keywords ?? ""} ${cmd.detail ?? ""}` })), qq, limit);

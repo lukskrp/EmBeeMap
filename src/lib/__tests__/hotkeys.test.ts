@@ -49,7 +49,7 @@ describe("hotkey registry", () => {
       "box:toggleMode", "cut:toggleSide",
       "selection:delete", "selection:group", "selection:mirrorX", "selection:mirrorY",
       "sim:pauseToggle", "edit:undo", "edit:redo", "place:allowOverlap", "place:faceSnap", "place:repeatLast",
-      "palette:open", "escape"
+      "view:xray", "edit:moveBy", "palette:open", "escape"
     ]));
     for (const s of SHORTCUTS) {
       expect(s.label.length).toBeGreaterThan(0);
@@ -69,6 +69,11 @@ describe("hotkey registry", () => {
     expect(matchesAction("place:faceSnap", k("f"))).toBe(true);
     expect(matchesAction("place:faceSnap", k("F"))).toBe(true);
     expect(matchesAction("place:faceSnap", k("o"))).toBe(false);
+    expect(matchesAction("view:xray", k("h"))).toBe(true);
+    expect(matchesAction("view:xray", k("H"))).toBe(true);
+    expect(matchesAction("edit:moveBy", k("n"))).toBe(true);
+    expect(matchesAction("edit:moveBy", k("N"))).toBe(true);
+    expect(matchesAction("edit:moveBy", k("m"))).toBe(false);
   });
 
   it("overrides, conflicts, and resets round-trip", () => {

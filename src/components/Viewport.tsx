@@ -142,6 +142,17 @@ function brushMesh(brush: Brush, color: number, opacity: number): THREE.Object3D
   return new THREE.Mesh(geo, mat);
 }
 
+/** 2D plan inset: square top-down minimap, CSS px (GL scissor math matches). */
+const PLAN_PX = 240;
+const PLAN_MARGIN = 8;
+const PLAN_BOTTOM = 44;
+
+/** Inset rect in CSS px, bottom-right anchored (mirrors the GL scissor). Pure for tests. */
+export function planInsetRect(viewW: number, viewH: number, size = PLAN_PX): { x: number; y: number; w: number; h: number } {
+  void viewH;
+  return { x: Math.max(0, Math.round(viewW - size - PLAN_MARGIN)), y: PLAN_BOTTOM, w: size, h: size };
+}
+
 /** Box-projected UVs so a single preview texture reads at ~1:128 world scale. */
 function applyBoxUVs(geo: THREE.BufferGeometry, scale = 1 / 128) {
   geo.computeVertexNormals();
@@ -232,6 +243,13 @@ export default function Viewport() {
   const assetRoots = useProject((s) => s.assetRoots);
   const layers = useProject((s) => s.layers);
   const setLayer = useProject((s) => s.setLayer);
+  const xray = useProject((s) => s.xray);
+  const planInset = useProject((s) => s.planInset);
+  const planHalf = useProject((s) => s.planHalf);
+  const setPlanHalf = useProject((s) => s.setPlanHalf);
+  const setPlanInset = useProject((s) => s.setPlanInset);
+  const planInsetRef = useRef(planInset); planInsetRef.current = planInset;
+  const planHalfRef = useRef(planHalf); planHalfRef.current = planHalf;
   const cameraJump = useProject((s) => s.cameraJump);
   const playing = useProject((s) => s.sim.playing);
   const simRunId = useProject((s) => s.sim.runId);
@@ -431,6 +449,8 @@ export default function Viewport() {
     sceneRef.current = scene;
     const camera = new THREE.PerspectiveCamera(55, 1, 1, 40000);
     camera.up.set(0, 0, 1); // Z-up world: correct orbiting + meaningful polar limits
+    // Plan-inset camera: top-down ortho, screen X = world X, screen Y = world Y.
+    const topCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10000);
     // Framing preset per camera mode (RTS top-down default, interior on toggle).
     const fit = computeFit(mapDoc);
     const frame = camMode === "rts" ? rtsFrame(fit) : interiorFrame(fit);
@@ -580,7 +600,9 @@ export default function Viewport() {
 
     if (layers.world.visible) {
       const locked = layers.world.locked;
-      mapDoc.worldBrushes.forEach((b, i) => addBrush(b, tintOf(i), 1, {
+      // X-ray: world shells go translucent so point entities read through.
+      const worldOpacity = xray ? 0.12 : 1;
+      mapDoc.worldBrushes.forEach((b, i) => addBrush(b, tintOf(i), worldOpacity, {
         selected: selectedWorldRef.current.includes(i),
         brushRef: locked ? undefined : { kind: "world", index: i },
         edge: selectedWorldRef.current.includes(i) ? 0x60a5fa : tintOf(i)
@@ -1806,6 +1828,30 @@ export default function Viewport() {
       }
       controls.update();
       renderer.render(scene, camera);
+      // 2D plan inset: same scene through the top-down ortho camera, scissored
+      // into the bottom-right corner (matches the PLAN overlay div). Follows
+      // the orbit target so panning the main view pans the plan.
+      if (planInsetRef.current) {
+        const sz = new THREE.Vector2();
+        renderer.getSize(sz);
+        const half = planHalfRef.current;
+        topCam.left = -half;
+        topCam.right = half;
+        topCam.top = half;
+        topCam.bottom = -half;
+        topCam.updateProjectionMatrix();
+        const t = controls.target;
+        topCam.position.set(t.x, t.y, t.z + 2000);
+        topCam.up.set(0, 1, 0);
+        topCam.lookAt(t.x, t.y, t.z);
+        const r = planInsetRect(sz.x, sz.y, PLAN_PX);
+        renderer.setScissorTest(true);
+        renderer.setScissor(r.x, r.y, r.w, r.h);
+        renderer.setViewport(r.x, r.y, r.w, r.h);
+        renderer.render(scene, topCam);
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, sz.x, sz.y);
+      }
       // GL object census (~1 Hz, only on change): turns "feels slow" / driver resets into a number.
       if (++statTick % 60 === 0) {
         try {
@@ -1864,7 +1910,7 @@ export default function Viewport() {
     // a full geometry rebuild. Draft + hover are excluded the same way.
     // selectedIdsKey (sorted join) keeps the dep stable across array identity changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapDoc, showTextures, layers, assetVersion, viewSeq, snap, camMode, showEnv, modelTick]);
+  }, [mapDoc, showTextures, layers, assetVersion, viewSeq, snap, camMode, showEnv, modelTick, xray]);
 
   // Selection + view-tint highlight: recolor the registry in place (fill +
   // wire + NPC emissive). Same rules as the scene build (blue selection,
@@ -2794,6 +2840,15 @@ export default function Viewport() {
       const st = useProject.getState();
       if (!st.sim.playing) st.repeatLastDrop();
     },
+    "view:xray": () => {
+      const st = useProject.getState();
+      if (!st.sim.playing) st.setXray(!st.xray);
+    },
+    "edit:moveBy": () => {
+      const st = useProject.getState();
+      if (!st.sim.playing && (st.selectedIds.length > 0 || st.selectedWorld.length > 0)) st.setMoveDialogOpen(true);
+      else if (!st.sim.playing) st.showToast("Select something first — click, Ctrl+click");
+    },
     "palette:open": (ev) => {
       ev.preventDefault(); // keep Ctrl+K from reaching the browser chrome
       const st = useProject.getState();
@@ -3036,6 +3091,17 @@ export default function Viewport() {
             }}>build patch</button>
           </span>
         </div>
+      )}
+      {planInset && (
+        <>
+          <div style={{ position: "absolute", right: PLAN_MARGIN, bottom: PLAN_BOTTOM, width: PLAN_PX, height: PLAN_PX, border: "1px solid #3b82f6", borderRadius: 8, pointerEvents: "none" }} />
+          <div style={{ position: "absolute", right: PLAN_MARGIN + 6, bottom: PLAN_BOTTOM + PLAN_PX - 26, display: "flex", gap: 4, alignItems: "center" }}>
+            <span style={{ fontSize: 10, color: "#9aa", background: "rgba(0,0,0,.55)", padding: "1px 6px", borderRadius: 4 }}>PLAN · top-down · ±{planHalf}u</span>
+            <button className="secondary" style={{ fontSize: 11, padding: "1px 6px" }} title="Zoom plan in" onClick={() => setPlanHalf(planHalf / 1.25)}>+</button>
+            <button className="secondary" style={{ fontSize: 11, padding: "1px 6px" }} title="Zoom plan out" onClick={() => setPlanHalf(planHalf * 1.25)}>−</button>
+            <button className="secondary" style={{ fontSize: 11, padding: "1px 6px" }} title="Hide plan inset (Layers tab re-opens it)" onClick={() => setPlanInset(false)}>×</button>
+          </div>
+        </>
       )}
       <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", gap: 12, alignItems: "center", fontSize: 12, background: "rgba(0,0,0,.65)", padding: "4px 10px", color: "#b9c0c9", pointerEvents: "none" }}>
         <span style={{ color: "#fff" }}>{selLabel}</span>

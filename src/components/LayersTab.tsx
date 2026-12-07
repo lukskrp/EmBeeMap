@@ -9,6 +9,10 @@ export default function LayersTab() {
   const layers = useProject((s) => s.layers);
   const setLayer = useProject((s) => s.setLayer);
   const soloLayer = useProject((s) => s.soloLayer);
+  const xray = useProject((s) => s.xray);
+  const setXray = useProject((s) => s.setXray);
+  const planInset = useProject((s) => s.planInset);
+  const setPlanInset = useProject((s) => s.setPlanInset);
 
   const counts = useMemo(() => {
     const c = {} as Record<LayerId, number>;
@@ -27,6 +31,12 @@ export default function LayersTab() {
         <button className="secondary" style={{ fontSize: 12 }} onClick={() => soloLayer(null)}>show all</button>
         {anyHidden && <span style={{ fontSize: 11, color: "#9aa", alignSelf: "center" }}>hidden layers are skipped by picking — and by the sim later</span>}
       </div>
+      <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4, fontSize: 12 }} title="World brushes go translucent so entity markers read through them (H)">
+        <input type="checkbox" checked={xray} onChange={(e) => setXray(e.target.checked)} /> X-ray — see through world
+      </label>
+      <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8, fontSize: 12 }} title="Square top-down inset in the viewport corner, following the camera target">
+        <input type="checkbox" checked={planInset} onChange={(e) => setPlanInset(e.target.checked)} /> Plan inset — top-down
+      </label>
       {LAYER_DEFS.map((d) => {
         const st = layers[d.id] ?? defaultLayers()[d.id];
         return (
