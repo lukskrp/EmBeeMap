@@ -11,6 +11,8 @@ export default function LayersTab() {
   const soloLayer = useProject((s) => s.soloLayer);
   const xray = useProject((s) => s.xray);
   const setXray = useProject((s) => s.setXray);
+  const tintInTextured = useProject((s) => s.tintInTextured);
+  const setTintInTextured = useProject((s) => s.setTintInTextured);
   const planInset = useProject((s) => s.planInset);
   const setPlanInset = useProject((s) => s.setPlanInset);
 
@@ -33,6 +35,9 @@ export default function LayersTab() {
       </div>
       <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4, fontSize: 12 }} title="World brushes go translucent so entity markers read through them (H)">
         <input type="checkbox" checked={xray} onChange={(e) => setXray(e.target.checked)} /> X-ray — see through world
+      </label>
+      <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4, fontSize: 12 }} title="OFF (default): textured faces sit on neutral grey so true paint reads. ON: legacy look with the view tint under textures too. Flat mode always shows the tint.">
+        <input type="checkbox" checked={tintInTextured} onChange={(e) => setTintInTextured(e.target.checked)} /> Tint in textured mode
       </label>
       <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8, fontSize: 12 }} title="Square top-down inset in the viewport corner, following the camera target">
         <input type="checkbox" checked={planInset} onChange={(e) => setPlanInset(e.target.checked)} /> Plan inset — top-down

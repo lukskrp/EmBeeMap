@@ -481,7 +481,7 @@ export default function App() {
             </div>
           )}
         </div>
-        <aside style={{ width: 400, borderLeft: "1px solid #2a2f37", padding: 12, overflowY: "auto" }}>
+        <aside style={{ width: 400, flexShrink: 0, borderLeft: "1px solid #2a2f37", padding: 12, overflowY: "auto" }}>
           <div className="tabs">
             {(["layers", "place", "inspector", "textures", "pack"] as AsideTab[]).map((t) => (
               <button key={t} className={tab === t ? "" : "secondary"} onClick={() => setTab(t)}>

@@ -3,7 +3,14 @@
 // triggers keep their own translucent green, so the default here is a muted sage.
 export const DEFAULT_WORLD_TINT = "#6AA86A";
 
-/** Legacy grey first for back-compat eyeballs, then the working palette. */
+/** Neutral base used under textured faces when tint-in-textured is OFF.
+ * Dark UI grey: missing/slow thumbnails read as grey, never green. */
+export const NEUTRAL_TEXTURED_BASE = "#3A3F47";
+
+/** Selection blue (fill + edge), shared by scene build + highlight pass. */
+export const SELECTION_BLUE = 0x60a5fa;
+
+/** Legacy grey lives in the working palette below for back-compat eyeballs. */
 export const TINT_PRESETS: string[] = [
   "#6AA86A", // sage green (default)
   "#C9B99A", // khaki beige
@@ -30,4 +37,42 @@ export function normalizeHex(raw: string): string | null {
 /** "#6AA86A" -> 0x6AA86A. Assumes normalized input. */
 export function hexToInt(hex: string): number {
   return parseInt(hex.slice(1), 16);
+}
+
+/** Resolve a stored tint (null = default green) to an int. Garbage falls back to default. */
+export function tintToInt(tint: string | null | undefined): number {
+  if (tint) {
+    try { return hexToInt(tint); } catch { /* fall through to default */ }
+  }
+  return hexToInt(DEFAULT_WORLD_TINT);
+}
+
+/**
+ * Option A resolver: which base color a world brush gets.
+ * - Flat mode (textures OFF): always the tint (tint IS the flat view).
+ * - Textured mode + toggle ON: tint under the faces (legacy look).
+ * - Textured mode + toggle OFF (default): neutral grey so true paint reads.
+ */
+export function worldBaseColor(opts: {
+  showTextures: boolean;
+  tintInTextured: boolean;
+  tint: string | null | undefined;
+}): number {
+  if (!opts.showTextures || opts.tintInTextured) return tintToInt(opts.tint);
+  return hexToInt(NEUTRAL_TEXTURED_BASE);
+}
+
+/**
+ * Matching edge rule: selected is always blue; flat mode is always black;
+ * textured mode follows the tint only when the toggle is ON, else black.
+ */
+export function worldEdgeColor(opts: {
+  showTextures: boolean;
+  tintInTextured: boolean;
+  tint: string | null | undefined;
+  selected: boolean;
+}): number {
+  if (opts.selected) return SELECTION_BLUE;
+  if (!opts.showTextures || !opts.tintInTextured) return 0x000000;
+  return tintToInt(opts.tint);
 }

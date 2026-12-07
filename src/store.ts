@@ -258,6 +258,11 @@ interface ProjectState {
   /** Move-selection-by-numbers dialog. */
   moveDialogOpen: boolean;
   setMoveDialogOpen: (open: boolean) => void;
+  /** Show the per-brush view tint under textured faces too. Default OFF:
+   * textured faces sit on neutral grey so true paint reads; flat mode
+   * always shows the tint. Persisted like showEnv. */
+  tintInTextured: boolean;
+  setTintInTextured: (v: boolean) => void;
   sim: SimState;
   simStart: (side: 1 | 2) => void;
   /** Play Here: start at an explicit origin (Alt+click a spawn), current side kept. */
@@ -1311,6 +1316,12 @@ export const useProject = create<ProjectState>((set) => ({
   setPlanHalf: (planHalf) => set({ planHalf: Math.min(4000, Math.max(300, Math.round(planHalf))) }),
   moveDialogOpen: false,
   setMoveDialogOpen: (moveDialogOpen) => set({ moveDialogOpen }),
+  tintInTextured: stored("emmeemap.tintInTextured") === "1", // default OFF: true paint reads
+  setTintInTextured: (tintInTextured) =>
+    set(() => {
+      persist("emmeemap.tintInTextured", tintInTextured ? "1" : "0");
+      return { tintInTextured };
+    }),
   placeArmed: brickRef("floor") as string | null,
   // Arming switches to the Place tool: Select itself is never armed.
   armPlacement: (classname) => set({ placeArmed: classname, tool: "place" as PaintTool }),

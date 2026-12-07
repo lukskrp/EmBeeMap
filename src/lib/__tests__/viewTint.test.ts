@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_WORLD_TINT, TINT_PRESETS, hexToInt, normalizeHex } from "../viewTint";
+import { DEFAULT_WORLD_TINT, NEUTRAL_TEXTURED_BASE, SELECTION_BLUE, TINT_PRESETS, hexToInt, normalizeHex, worldBaseColor, worldEdgeColor } from "../viewTint";
 import { serializeMap } from "../mapParser";
 import { buildSampleMap } from "../sample";
 
@@ -32,5 +32,25 @@ describe("view tint", () => {
     expect(a).toBe(b);
     expect(a).not.toContain("6AA86A");
     expect(a).not.toContain("brushTint");
+  });
+
+  it("option A: textured mode defaults to neutral grey, tint only when toggled", () => {
+    // Flat mode always shows the tint.
+    expect(worldBaseColor({ showTextures: false, tintInTextured: false, tint: null })).toBe(hexToInt(DEFAULT_WORLD_TINT));
+    expect(worldBaseColor({ showTextures: false, tintInTextured: true, tint: "#C9B99A" })).toBe(hexToInt("#C9B99A"));
+    // Textured + toggle OFF (default): neutral grey, custom tints hidden too.
+    expect(worldBaseColor({ showTextures: true, tintInTextured: false, tint: null })).toBe(hexToInt(NEUTRAL_TEXTURED_BASE));
+    expect(worldBaseColor({ showTextures: true, tintInTextured: false, tint: "#C9B99A" })).toBe(hexToInt(NEUTRAL_TEXTURED_BASE));
+    // Textured + toggle ON: legacy tinted look.
+    expect(worldBaseColor({ showTextures: true, tintInTextured: true, tint: null })).toBe(hexToInt(DEFAULT_WORLD_TINT));
+    expect(worldBaseColor({ showTextures: true, tintInTextured: true, tint: "#C9B99A" })).toBe(hexToInt("#C9B99A"));
+  });
+
+  it("edges: blue when selected, tint only when toggled, else black", () => {
+    expect(worldEdgeColor({ showTextures: true, tintInTextured: false, tint: null, selected: true })).toBe(SELECTION_BLUE);
+    expect(worldEdgeColor({ showTextures: false, tintInTextured: true, tint: null, selected: false })).toBe(0x000000);
+    expect(worldEdgeColor({ showTextures: true, tintInTextured: false, tint: null, selected: false })).toBe(0x000000);
+    expect(worldEdgeColor({ showTextures: true, tintInTextured: false, tint: "#C9B99A", selected: false })).toBe(0x000000);
+    expect(worldEdgeColor({ showTextures: true, tintInTextured: true, tint: null, selected: false })).toBe(hexToInt(DEFAULT_WORLD_TINT));
   });
 });

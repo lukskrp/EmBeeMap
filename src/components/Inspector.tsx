@@ -173,6 +173,7 @@ export default function Inspector() {
           <div style={{ fontSize: 12, color: "#9aa" }}>The player stands on it. Switch to the Move tool (V): drag the gizmo to move, orange corners to resize.</div>
           <fieldset style={{ marginTop: 8 }}>
             <legend>View tint (editor-only — never exported)</legend>
+            <div style={{ fontSize: 11, color: "#9aa", marginBottom: 4 }}>Shows in flat mode; in textured mode only when “Tint in textured mode” is on (Layers tab).</div>
             <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
               {TINT_PRESETS.map((hex) => (
                 <button

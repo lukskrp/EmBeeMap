@@ -29,7 +29,7 @@ import { brickDef, brickIdFromRef, buildBrickBrushes, describeBrush, isBrickRef 
 import { brushContactBox, dockToFace, dominantAxis, snapShift, unionContact, type ContactBox } from "../lib/contact";
 import { cutRectFromDraft } from "../lib/clip";
 import { glassDef, glassIdFromRef, isGlassRef, isGlassTexture, buildGlassBrush } from "../lib/glass";
-import { DEFAULT_WORLD_TINT, hexToInt } from "../lib/viewTint";
+import { SELECTION_BLUE, worldBaseColor, worldEdgeColor } from "../lib/viewTint";
 import { isKitRef, kitDef, kitIdFromRef, uniqueStem } from "../lib/kits";
 import { allChains, chainFrom, chainPoints, nearestSegment, traceChain } from "../lib/paths";
 import { pointInBrush, pushOut, resolvePath, SimEngine, type SimSide } from "../lib/sim";
@@ -244,6 +244,8 @@ export default function Viewport() {
   const layers = useProject((s) => s.layers);
   const setLayer = useProject((s) => s.setLayer);
   const xray = useProject((s) => s.xray);
+  const tintInTextured = useProject((s) => s.tintInTextured);
+  const setTintInTextured = useProject((s) => s.setTintInTextured);
   const planInset = useProject((s) => s.planInset);
   const planHalf = useProject((s) => s.planHalf);
   const setPlanHalf = useProject((s) => s.setPlanHalf);
@@ -518,7 +520,7 @@ export default function Viewport() {
     scene.add(group);
 
     const addBrush = (b: Brush, tint: number, opacity: number, opts: { selected: boolean; brushRef?: BrushRef; entityId?: string; edge?: number }) => {
-      const m = brushMesh(b, opts.selected ? 0x60a5fa : tint, opacity);
+      const m = brushMesh(b, opts.selected ? SELECTION_BLUE : tint, opacity);
       if (!m) return;
       const mesh = m as THREE.Mesh;
       if (opts.brushRef) {
@@ -579,8 +581,8 @@ export default function Viewport() {
         }
       }
       group.add(mesh);
-      // Flat mode: black definition edges. Textured mode: the tint survives on the
-      // edge so color coding still reads through the real texture.
+      // Flat mode: black definition edges. Textured mode: the edge follows the
+      // tint toggle (tint edges only when tint-in-textured is ON, else black).
       const edgeColor = showTextures && opts.edge !== undefined ? opts.edge : 0x000000;
       const wire = brushMesh(b, edgeColor, 1);
       let wireMesh: THREE.Mesh | null = null;
@@ -592,11 +594,20 @@ export default function Viewport() {
       hl.push({ fill: mesh, wire: wireMesh, brushRef: opts.brushRef ?? null, entityId: opts.entityId ?? null, npcId: null, edged: opts.edge !== undefined });
     };
 
-    const tintOf = (i: number): number => {
-      const t = brushTintRef.current[i];
-      if (t) { try { return hexToInt(t); } catch { /* fall through to default */ } }
-      return hexToInt(DEFAULT_WORLD_TINT);
-    };
+    const tintOf = (i: number): number =>
+      worldBaseColor({
+        showTextures,
+        tintInTextured,
+        tint: brushTintRef.current[i],
+      });
+
+    const edgeOf = (i: number): number =>
+      worldEdgeColor({
+        showTextures,
+        tintInTextured,
+        tint: brushTintRef.current[i],
+        selected: selectedWorldRef.current.includes(i),
+      });
 
     if (layers.world.visible) {
       const locked = layers.world.locked;
@@ -605,7 +616,7 @@ export default function Viewport() {
       mapDoc.worldBrushes.forEach((b, i) => addBrush(b, tintOf(i), worldOpacity, {
         selected: selectedWorldRef.current.includes(i),
         brushRef: locked ? undefined : { kind: "world", index: i },
-        edge: selectedWorldRef.current.includes(i) ? 0x60a5fa : tintOf(i)
+        edge: selectedWorldRef.current.includes(i) ? SELECTION_BLUE : edgeOf(i)
       }));
     }
     npcMeshes.current.clear();
@@ -1910,21 +1921,21 @@ export default function Viewport() {
     // a full geometry rebuild. Draft + hover are excluded the same way.
     // selectedIdsKey (sorted join) keeps the dep stable across array identity changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapDoc, showTextures, layers, assetVersion, viewSeq, snap, camMode, showEnv, modelTick, xray]);
+  }, [mapDoc, showTextures, layers, assetVersion, viewSeq, snap, camMode, showEnv, modelTick, xray, tintInTextured]);
 
   // Selection + view-tint highlight: recolor the registry in place (fill +
   // wire + NPC emissive). Same rules as the scene build (blue selection,
-  // tinted edges in textured mode, black otherwise), applied without
-  // touching geometry — this is what makes click-select and tint picks cheap.
+  // tinted edges only when tint-in-textured is ON, black otherwise), applied
+  // without touching geometry — this is what makes click-select and tint picks cheap.
   useEffect(() => {
     const st = useProject.getState();
     const selW = new Set(st.selectedWorld);
     const selE = new Set(st.selectedIds);
-    const tintForWorld = (i: number): number => {
-      const t = st.brushTint[i] as string | null | undefined;
-      if (t) { try { return hexToInt(t); } catch { /* fall through to default */ } }
-      return hexToInt(DEFAULT_WORLD_TINT);
-    };
+    const tINT = st.tintInTextured;
+    const tintForWorld = (i: number): number =>
+      worldBaseColor({ showTextures, tintInTextured: tINT, tint: st.brushTint[i] as string | null | undefined });
+    const edgeForWorld = (i: number, selected: boolean): number =>
+      worldEdgeColor({ showTextures, tintInTextured: tINT, tint: st.brushTint[i] as string | null | undefined, selected });
     const tintForEntity = (id: string): number => {
       const e = st.mapDoc.entities.find((x) => x.id === id);
       if (!e) return 0xffffff;
@@ -1940,13 +1951,16 @@ export default function Viewport() {
       }
       const selected = r.brushRef?.kind === "world" ? selW.has(r.brushRef.index) : r.entityId != null && selE.has(r.entityId);
       const tint = r.brushRef?.kind === "world" ? tintForWorld(r.brushRef.index) : r.entityId != null ? tintForEntity(r.entityId) : 0xffffff;
-      fm.color.setHex(selected ? 0x60a5fa : tint);
+      fm.color.setHex(selected ? SELECTION_BLUE : tint);
       if (r.wire) {
+        const edge = r.brushRef?.kind === "world" && !selected
+          ? edgeForWorld(r.brushRef.index, false)
+          : selected ? SELECTION_BLUE : r.edged && showTextures ? tint : 0x000000;
         (r.wire.material as THREE.MeshBasicMaterial).color.setHex(
-          r.edged && showTextures ? (selected ? 0x60a5fa : tint) : 0x000000);
+          r.edged && showTextures ? edge : 0x000000);
       }
     }
-  }, [selectedIdsKey, selectedWorldKey, brushTintKey, showTextures]);
+  }, [selectedIdsKey, selectedWorldKey, brushTintKey, showTextures, tintInTextured]);
 
   // Build ghost: translucent draft box, follows the drag on any plane.
   // Cut mode: flat rect outline on the picked face plane (green = In keep,
@@ -3021,6 +3035,9 @@ export default function Viewport() {
         </label>
         <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, fontSize: 12, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>
           <input type="checkbox" checked={showTextures} onChange={(e) => setShowTextures(e.target.checked)} /> textures
+        </label>
+        <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, fontSize: 12, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }} title="OFF (default): textured faces sit on neutral grey so true paint reads. ON: legacy look with the green view tint under textures too. Flat mode always shows the tint.">
+          <input type="checkbox" checked={tintInTextured} onChange={(e) => setTintInTextured(e.target.checked)} /> tint
         </label>
         {paintTexture && (
           <span style={{ fontSize: 12, background: "rgba(59,130,246,.25)", border: "1px solid #3b82f6", padding: "4px 8px", borderRadius: 6 }}>
