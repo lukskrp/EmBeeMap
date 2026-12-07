@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useProject } from "../store";
 import { usePackBuild } from "../hooks/usePackBuild";
 import { usePresetFiles } from "../hooks/usePresetFiles";
+import { useModelFiles } from "../hooks/useModelFiles";
 import { packZip, type PackExtra } from "../lib/pack";
 import { serializeMap } from "../lib/mapParser";
 import { exportSiege } from "../lib/siegeExport";
@@ -25,6 +26,7 @@ export default function PackPanel() {
   const setPackExtras = useProject((s) => s.setPackExtras);
   const { includeMapSource, longName, arenaType, fraglimit, bsp, extras } = packJob;
   const { files: presetFiles, missing: presetMissing } = usePresetFiles();
+  const { files: modelFiles, missing: modelMissing } = useModelFiles();
   const gameDir = useProject((s) => s.gameDir);
   const gameExe = useProject((s) => s.gameExe);
   const setGameDir = useProject((s) => s.setGameDir);
@@ -107,6 +109,12 @@ export default function PackPanel() {
         {presetFiles.length === 0 && presetMissing.length === 0 && <div style={{ fontSize: 12, color: "#9aa" }}>No auto-pack preset textures. Arm texture presets in the Textures tab.</div>}
         {presetFiles.map((x) => <div key={x.path} style={{ fontSize: 12 }}><code>{x.path}</code> ({(x.data.length / 1024).toFixed(1)} KB) · auto</div>)}
         {presetMissing.map((m) => <div key={m} style={{ fontSize: 12, color: "#fbbf24" }}>missing: <code>{m}</code> — scan the owning assets or re-point the preset (E16)</div>)}
+      </div>
+      <div style={{ margin: "8px 0" }}>
+        <div style={{ fontSize: 12 }}>Imported models (pack-on-demand — toggle per model in Place → Imported models)</div>
+        {modelFiles.length === 0 && modelMissing.length === 0 && <div style={{ fontSize: 12, color: "#9aa" }}>No packed models. Drop session models from the Place tab; they pack here automatically.</div>}
+        {modelFiles.map((x) => <div key={x.path} style={{ fontSize: 12 }}><code>{x.path}</code> ({(x.data.length / 1024).toFixed(1)} KB) · auto</div>)}
+        {modelMissing.map((m) => <div key={m} style={{ fontSize: 12, color: "#fbbf24" }}>missing: <code>{m}</code> — re-pick the owning .pk3 (session) or untoggle pack (E17)</div>)}
       </div>
       <h4>Manifest — {build.manifest.length} files, {(totalBytes / 1024).toFixed(1)} KB</h4>
       {build.errors.map((e) => <div key={e} style={{ fontSize: 12, color: "#f87171" }}>ERROR {e}</div>)}

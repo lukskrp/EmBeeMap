@@ -53,6 +53,20 @@ describe("pack", () => {
     expect(new TextDecoder().decode(build.entries["scripts/ice_test.shader"])).toContain("skyparms env/ice_test 128 -");
   });
 
+  it("merges pack-on-demand model bytes with the imported-model note", () => {
+    const build = buildPack(buildSampleMap("samplemap"), buildSampleSiege("samplemap"), teamConfigs(), {
+      includeMapSource: false, bsp: null, arenaLongName: "Sample", arenaType: "MB", extras: [],
+      modelFiles: [
+        { path: "models/props/crate.md3", data: new Uint8Array([9]) },
+        { path: "models/props/crate_default.skin", data: new Uint8Array([7]) },
+      ]
+    });
+    expect(build.errors).toEqual([]);
+    expect(build.manifest.map((m) => m.path)).toContain("models/props/crate.md3");
+    const note = build.manifest.find((m) => m.path === "models/props/crate.md3")?.note;
+    expect(note).toMatch(/imported model/);
+  });
+
   it("rejects escaping and duplicate extra paths, and errors on missing team config", () => {
     const build = buildPack(buildSampleMap("m"), buildSampleSiege("m"), {}, {
       includeMapSource: false, bsp: null, arenaLongName: "M", arenaType: "MB",

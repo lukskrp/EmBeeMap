@@ -184,6 +184,15 @@ interface ProjectState {
   addPreset: (p: Preset) => void;
   updatePreset: (id: string, patch: Partial<Preset>) => void;
   deletePreset: (id: string) => void;
+  /** Session-imported models: bumped whenever a .pk3 scan adds model entries. */
+  modelImportSeq: number;
+  noteModelImport: (added: number) => void;
+  /** Red-dot seen state per imported-model group — cleared on first view. */
+  seenModelGroups: Record<string, number>;
+  markModelGroupSeen: (groupId: string) => void;
+  /** Pack-on-demand toggles for imported models (persisted in the project file). */
+  modelPack: Record<string, boolean>;
+  setModelPack: (key: string, on: boolean) => void;
   /** AI/procedural skybox recipes (bytes derived at pack time). */
   generatedSkies: GeneratedSky[];
   addGeneratedSky: (sky: GeneratedSky) => void;
@@ -299,6 +308,7 @@ interface DocSnapshot {
   icarusScripts: IcarusScript[];
   presets: Preset[];
   generatedSkies: GeneratedSky[];
+  modelPack: Record<string, boolean>;
   groups: EditorGroup[];
   brushTint: (string | null)[];
   brushSrc: (BrushSrc | null)[];
@@ -317,6 +327,7 @@ function docSnapshot(s: ProjectState): DocSnapshot {
   return {
     mapDoc: s.mapDoc, siege: s.siege, teamConfigs: s.teamConfigs,
     icarusScripts: s.icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
+    modelPack: s.modelPack,
     groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc
   };
 }
@@ -719,6 +730,16 @@ export const useProject = create<ProjectState>((set) => ({
     set((st) => ({ presets: st.presets.map((x) => x.id === id ? { ...x, ...patch } : x) })),
   deletePreset: (id) =>
     set((st) => ({ presets: st.presets.filter((x) => x.id !== id) })),
+  modelImportSeq: 0,
+  noteModelImport: (added) => {
+    if (added > 0) set((st) => ({ modelImportSeq: st.modelImportSeq + 1 }));
+  },
+  seenModelGroups: {},
+  markModelGroupSeen: (groupId) =>
+    set((st) => ({ seenModelGroups: { ...st.seenModelGroups, [groupId]: st.modelImportSeq } })),
+  modelPack: {},
+  setModelPack: (key, on) =>
+    set((st) => ({ modelPack: { ...st.modelPack, [key]: on } })),
   sim: { playing: false, side: 1 as 1 | 2, objectivesDone: {}, messages: [], roundOver: null, timeLeft: null, avatar: null, runId: 0, paused: false, dirty: false },
   simStart: (side) => {
     if (!hasPlayedOnce()) markPlayedOnce();
@@ -833,6 +854,9 @@ export const useProject = create<ProjectState>((set) => ({
       teamConfigs: p.teamConfigs,
       icarusScripts: p.icarusScripts,
       presets: Array.isArray(p.presets) && p.presets.length > 0 ? p.presets as Preset[] : [...kashyyykPresets(), ...embeemapPresets()],
+      modelPack: (p.modelPack && typeof p.modelPack === "object" && !Array.isArray(p.modelPack))
+        ? Object.fromEntries(Object.entries(p.modelPack).filter(([, v]) => typeof v === "boolean")) as Record<string, boolean>
+        : {},
       generatedSkies: Array.isArray(p.generatedSkies)
         ? (p.generatedSkies as GeneratedSky[]).filter((s) => s && typeof s.name === "string" && typeof s.description === "string")
         : [],
@@ -1232,6 +1256,7 @@ export const useProject = create<ProjectState>((set) => ({
       mapDoc: entry.snapshot.mapDoc, siege: entry.snapshot.siege,
       teamConfigs: entry.snapshot.teamConfigs, icarusScripts: entry.snapshot.icarusScripts,
       presets: entry.snapshot.presets, generatedSkies: entry.snapshot.generatedSkies, groups: entry.snapshot.groups,
+      modelPack: entry.snapshot.modelPack ?? {},
       brushTint: entry.snapshot.brushTint, brushSrc: entry.snapshot.brushSrc,
       selectedId: null, selectedIds: [], selectedWorld: [],
       undoDepth: past.length, redoDepth: future.length
@@ -1248,6 +1273,7 @@ export const useProject = create<ProjectState>((set) => ({
       mapDoc: entry.snapshot.mapDoc, siege: entry.snapshot.siege,
       teamConfigs: entry.snapshot.teamConfigs, icarusScripts: entry.snapshot.icarusScripts,
       presets: entry.snapshot.presets, generatedSkies: entry.snapshot.generatedSkies, groups: entry.snapshot.groups,
+      modelPack: entry.snapshot.modelPack ?? {},
       brushTint: entry.snapshot.brushTint, brushSrc: entry.snapshot.brushSrc,
       selectedId: null, selectedIds: [], selectedWorld: [],
       undoDepth: past.length, redoDepth: future.length

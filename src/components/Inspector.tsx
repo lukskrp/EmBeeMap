@@ -3,9 +3,10 @@
 // Plus per-face texture editing for brush entities (pairs with the Textures tab picker).
 // Phase 1: multi-selection view (member list, shared NPC side, group/delete-all),
 // plus named groups (select together, move together via the viewport gizmo).
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useProject } from "../store";
 import { getEntityDef, registry } from "../lib/registry";
+import { searchModels } from "../lib/assets";
 import { describeBrush } from "../lib/bricks";import { DEFAULT_WORLD_TINT, TINT_PRESETS } from "../lib/viewTint";
 
 function isNpcClass(classname: string): boolean {
@@ -95,6 +96,12 @@ export default function Inspector() {
   const duplicateWorldBrush = useProject((s) => s.duplicateWorldBrush);
   const deleteWorldBrush = useProject((s) => s.deleteWorldBrush);
   const placeEntity = useProject((s) => s.placeEntity);
+  const assetVersion = useProject((s) => s.assetVersion);
+  const modelOptions = useMemo(() => {
+    void assetVersion;
+    return searchModels("", 200).map((h) => h.key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assetVersion]);
   const brushTint = useProject((s) => s.brushTint);
   const setBrushTint = useProject((s) => s.setBrushTint);
   const groups = useProject((s) => s.groups);
@@ -293,6 +300,7 @@ export default function Inspector() {
         </div>
         {groupsSection}
         <datalist id="embee-scripts">{icarusScripts.map((s) => <option key={s.name} value={s.name} />)}</datalist>
+      <datalist id="embee-models">{modelOptions.map((m) => <option key={m} value={m} />)}</datalist>
       </div>
     );
   }
@@ -357,6 +365,10 @@ export default function Inspector() {
           return <label key={k.name}>{k.name}{k.description ? ` — ${k.description}` : ""}
             <DebouncedInput type="number" value={v} onCommit={(nv) => updateEntityField(sel.id, k.name, nv)} /></label>;
         }
+        if (k.type === "model") {
+          return <label key={k.name}>{k.name} — session model (import a .pk3 in Place → Imported models)
+            <DebouncedInput value={v} list="embee-models" onCommit={(nv) => updateEntityField(sel.id, k.name, nv)} /></label>;
+        }
         return <label key={k.name}>{k.name}{k.description ? ` — ${k.description}` : ""}
           <DebouncedInput value={v} list={["usescript", "spawnscript", "deathscript"].includes(k.name) ? "embee-scripts" : undefined} onCommit={(nv) => updateEntityField(sel.id, k.name, nv)} /></label>;
       })}
@@ -402,6 +414,7 @@ export default function Inspector() {
       </div>
       {groupsSection}
       <datalist id="embee-scripts">{icarusScripts.map((s) => <option key={s.name} value={s.name} />)}</datalist>
+      <datalist id="embee-models">{modelOptions.map((m) => <option key={m} value={m} />)}</datalist>
     </div>
   );
 }

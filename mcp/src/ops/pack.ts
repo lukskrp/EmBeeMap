@@ -71,6 +71,7 @@ export function packProjectOp(proj: LoadedProject, a: PackProjectArgs): Envelope
     arenaType: a.arenaType || "MB",
     arenaFraglimit: a.fraglimit,
     presetFiles: builtinPresetFiles(),
+    modelFiles: [],
     generatedSkies: f.generatedSkies ?? [],
   });
   if (build.errors.length) {
@@ -85,9 +86,22 @@ export function packProjectOp(proj: LoadedProject, a: PackProjectArgs): Envelope
   } catch {
     throw new CodedError("IO", `cannot write pk3: ${a.out}`);
   }
+  // Headless packs never carry session-imported model bytes (the index lives in
+  // the editor session). Say so instead of shipping a silently broken .pk3.
+  const modelWarnings: string[] = [];
+  const placed = new Set<string>();
+  for (const e of f.mapDoc.entities) {
+    const m = e.fields["model"];
+    if (typeof m === "string" && m.trim()) placed.add(m.trim());
+  }
+  if (placed.size > 0) {
+    modelWarnings.push(
+      `project places ${placed.size} model(s) (${[...placed].slice(0, 3).join(", ")}${placed.size > 3 ? ", …" : ""}) with no session index — pack in the editor (Place → Imported models, pack:on) to ship the bytes`
+    );
+  }
   return ok({
     path: a.out, bytes: data.length,
     entries: build.manifest.map((m) => m.path),
-    warnings: build.warnings,
+    warnings: [...build.warnings, ...modelWarnings],
   });
 }

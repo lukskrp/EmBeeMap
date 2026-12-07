@@ -37,6 +37,8 @@ export interface PackOptions {
   icarus?: IcarusScript[];
   /** Preset texture bytes resolved from the asset index (auto-added, listed separately). */
   presetFiles?: PackExtra[];
+  /** Session-imported model bytes (+ .skin sidecars), pack-on-demand toggled in Place. */
+  modelFiles?: PackExtra[];
   /** AI/procedural skies: shader + cubemap TGA are derived from their recipes. */
   generatedSkies?: GeneratedSky[];
 }
@@ -140,6 +142,13 @@ export function buildPack(
     if (seen.has(clean.toLowerCase())) continue; // overlap: explicit map/extra content wins, no duplicate
     seen.add(clean.toLowerCase());
     put(clean, ex.data, "attached", "auto from preset");
+  }
+  for (const ex of opts.modelFiles ?? []) {
+    const clean = ex.path.replace(/\\/g, "/").replace(/^\//, "");
+    if (!clean || clean.includes("..")) { errors.push(`model file "${ex.path}": path escapes the pack (rejected)`); continue; }
+    if (seen.has(clean.toLowerCase())) continue; // same-file re-drop or explicit extra wins
+    seen.add(clean.toLowerCase());
+    put(clean, ex.data, "attached", "auto from imported model");
   }
   return { entries, manifest, errors, warnings };
 }

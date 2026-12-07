@@ -91,6 +91,25 @@ describe("world/setup ops", () => {
     }
   });
 
+  it("warns that session-imported models need an editor pack", () => {
+    const p = fixture();
+    teamConfigSeedOp(p, { team: "team1" });
+    teamConfigSeedOp(p, { team: "team2" });
+    p.file.mapDoc.entities.push({
+      id: "m1", classname: "misc_model", origin: [0, 0, 64],
+      fields: { classname: "misc_model", origin: "0 0 64", model: "models/props/crate.md3" },
+    });
+    const dir = mkdtempSync(join(tmpdir(), "embee-pack-"));
+    const out = join(dir, "fixture-models.pk3");
+    try {
+      const env = packProjectOp(p, { out });
+      expect(env.ok).toBe(true);
+      expect((env.data?.["warnings"] as string[]).some((w) => w.includes("session"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("places a 5-brush skybox shell with inner sky faces and caulk elsewhere", () => {
     const p = fixture();
     const before = p.file.mapDoc.worldBrushes.length;

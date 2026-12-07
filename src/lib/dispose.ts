@@ -15,8 +15,10 @@ interface MaybeTextured extends Disposable {
  */
 export function disposeObject(root: THREE.Object3D): void {
   root.traverse((o) => {
-    const geo = (o as unknown as { geometry?: Disposable }).geometry;
-    if (geo && typeof geo.dispose === "function") geo.dispose();
+    const geo = (o as unknown as { geometry?: Disposable & { userData?: { shared?: boolean } } }).geometry;
+    // Session-cached model geometries are shared across rebuilds + ghosts —
+    // the model cache owns them (evicts when the owning .pk3 is removed).
+    if (geo && !geo.userData?.shared && typeof geo.dispose === "function") geo.dispose();
     const mat = (o as unknown as { material?: unknown }).material;
     const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
     for (const m of mats) {

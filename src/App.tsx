@@ -124,6 +124,7 @@ export default function App() {
     const s = useProject.getState();
     return serializeProject({
       mapDoc, siege, teamConfigs, icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
+      modelPack: s.modelPack,
       editor: { layers, groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc }
     });
   };
@@ -217,6 +218,7 @@ export default function App() {
       const text = serializeProject({
         mapDoc: s.mapDoc, siege: s.siege, teamConfigs: s.teamConfigs,
         icarusScripts: s.icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
+        modelPack: s.modelPack,
         editor: { layers: s.layers, groups: s.groups, brushTint: s.brushTint }
       });
       if (text === lastAutosaved.current) return;

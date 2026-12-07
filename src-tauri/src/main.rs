@@ -97,6 +97,7 @@ struct Pk3Scan {
     file: String,
     textures: Vec<String>,
     shaders: Vec<String>,
+    models: Vec<String>,
     total: usize,
 }
 
@@ -129,6 +130,7 @@ async fn scan_asset_root(root: String) -> Result<AssetRootScan, String> {
             let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("zip {}: {e}", path.display()))?;
             let mut textures = Vec::new();
             let mut shaders = Vec::new();
+            let mut models = Vec::new();
             let total = archive.len();
             for i in 0..total {
                 let f = archive.by_index(i).map_err(|e| e.to_string())?;
@@ -142,12 +144,19 @@ async fn scan_asset_root(root: String) -> Result<AssetRootScan, String> {
                     textures.push(name);
                 } else if low.starts_with("scripts/") && low.ends_with(".shader") {
                     shaders.push(name);
+                } else if low.starts_with("models/")
+                    && (low.ends_with(".md3") || low.ends_with(".glm") || low.ends_with(".ase")
+                        || low.ends_with(".obj") || low.ends_with(".mdr") || low.ends_with(".skin"))
+                {
+                    // Imported-model geometry + .skin sidecars (session index, pack-on-demand).
+                    models.push(name);
                 }
             }
             pk3s.push(Pk3Scan {
                 file: path.file_name().and_then(|n| n.to_str()).unwrap_or("?").to_string(),
                 textures,
                 shaders,
+                models,
                 total,
             });
         }

@@ -5,7 +5,7 @@
 // middle-drag pans, wheel zooms.
 // Left button belongs to the active tool; RIGHT-drag orbits,
 // middle-drag pans, wheel zooms.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
@@ -34,6 +34,8 @@ import { isKitRef, kitDef, kitIdFromRef, uniqueStem } from "../lib/kits";
 import { allChains, chainFrom, chainPoints, nearestSegment, traceChain } from "../lib/paths";
 import { pointInBrush, pushOut, resolvePath, SimEngine, type SimSide } from "../lib/sim";
 import { getThumbnailUrl } from "../lib/assets";
+import { isModelRef, modelBasename, modelKeyFromRef, MODEL_DROP_CLASSNAME } from "../lib/modelPlace";
+import { getModelView, modelCacheVersion, peekModelGeometry, peekModelView } from "../lib/models/cache";
 import SimHud from "./SimHud";
 
 function makeTag(text: string, sub: string, color: string): THREE.Sprite {
@@ -285,6 +287,29 @@ export default function Viewport() {
   const npcDraft = useProject((s) => s.npcDraft);
   const [dropPoint, setDropPoint] = useState<V3 | null>(null);
   const [dropHit, setDropHit] = useState<DropHit | null>(null);
+  // Imported-model meshes resolve async (parse on demand, cached by key);
+  // each resolution bumps the tick so scene + ghost rebuild with real geometry.
+  const [modelTick, setModelTick] = useState(0);
+  const modelKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const e of mapDoc.entities) {
+      const m = e.fields["model"];
+      if (typeof m === "string" && m.trim()) keys.add(m.trim());
+    }
+    const armed = modelKeyFromRef(placeArmed);
+    if (armed) keys.add(armed);
+    return [...keys];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapDoc, placeArmed]);
+  useEffect(() => {
+    let live = true;
+    const pending = modelKeys.filter((k) => !peekModelView(k));
+    if (!pending.length) return;
+    Promise.all(pending.map((k) => getModelView(k).catch(() => undefined))).then(() => {
+      if (live) setModelTick(modelCacheVersion());
+    });
+    return () => { live = false; };
+  }, [modelKeys]);
   // Right-click context menu + sim_radius ring resize state.
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null);
   const ctxMenuRef = useRef<CtxMenu | null>(null);
@@ -578,6 +603,30 @@ export default function Viewport() {
           entityId: locked ? undefined : e.id
         }));
       } else if (e.origin) {
+        const modelKey = typeof e.fields["model"] === "string" ? e.fields["model"].trim() : "";
+        const modelGeo = modelKey ? peekModelGeometry(modelKey) : undefined;
+        const modelView = modelKey && !modelGeo ? peekModelView(modelKey) : undefined;
+        if (modelGeo) {
+          // Session-imported model: real mesh at the entity origin (shared
+          // cached geometry — disposal skips it via userData.shared).
+          const mesh = new THREE.Mesh(
+            modelGeo,
+            new THREE.MeshLambertMaterial({ color, emissive: selectedSetRef.current.has(e.id) ? 0x1e40af : 0x000000 })
+          );
+          mesh.position.set(e.origin[0], e.origin[1], e.origin[2]);
+          if (!locked) {
+            mesh.userData.entityId = e.id;
+            pickables.push(mesh);
+          }
+          hl.push({ fill: mesh, wire: null, brushRef: null, entityId: e.id, npcId: null, edged: false });
+          const triCount = modelGeo.index ? modelGeo.index.count / 3 : modelGeo.attributes.position.count / 3;
+          const tag = makeTag(modelBasename(modelKey), `${Math.round(triCount)} tris · mesh`, `#${new THREE.Color(color).getHexString()}`);
+          tag.position.set(0, 0, 44);
+          tag.userData.entityId = e.id;
+          mesh.add(tag);
+          group.add(mesh);
+          continue;
+        }
         const size: V3 = def?.bbox
           ? [def.bbox[1][0] - def.bbox[0][0], def.bbox[1][1] - def.bbox[0][1], def.bbox[1][2] - def.bbox[0][2]]
           : [16, 16, 16];
@@ -591,7 +640,13 @@ export default function Viewport() {
           pickables.push(mesh);
         }
         hl.push({ fill: mesh, wire: null, brushRef: null, entityId: e.id, npcId: isNpcEntity(e) ? e.id : null, edged: false });
-        if (isNpcEntity(e)) {
+        if (modelKey && modelView && (modelView.status === "proxy" || modelView.status === "error")) {
+          // Skeletal/failed import: labeled box so the placement stays visible + honest.
+          const tag = makeTag(modelBasename(modelKey), modelView.status === "proxy" ? "proxy preview" : "unreadable", "#f59e0b");
+          tag.position.set(0, 0, 44);
+          tag.userData.entityId = e.id;
+          mesh.add(tag);
+        } else if (isNpcEntity(e)) {
           const { name, sub } = npcLabel(e);
           const tag = makeTag(name, sub, npcColor(e));
           tag.position.set(0, 0, 44);
@@ -723,6 +778,17 @@ export default function Viewport() {
           const gid = glassIdFromRef(st.placeArmed);
           return gid ? [...glassDef(gid).size] as V3 : null;
         }
+        const modelKey = modelKeyFromRef(st.placeArmed);
+        if (modelKey) {
+          const g = peekModelGeometry(modelKey);
+          if (g?.boundingBox) {
+            const b = g.boundingBox;
+            return [Math.max(b.max.x - b.min.x, 8), Math.max(b.max.y - b.min.y, 8), Math.max(b.max.z - b.min.z, 8)];
+          }
+          const def = getEntityDef(MODEL_DROP_CLASSNAME);
+          if (def?.bbox) return [def.bbox[1][0] - def.bbox[0][0], def.bbox[1][1] - def.bbox[0][1], def.bbox[1][2] - def.bbox[0][2]];
+          return [16, 16, 16];
+        }
         const def = getEntityDef(st.placeArmed);
         if (def?.bbox) return [def.bbox[1][0] - def.bbox[0][0], def.bbox[1][1] - def.bbox[0][1], def.bbox[1][2] - def.bbox[0][2]];
         return [16, 16, 16];
@@ -779,6 +845,11 @@ export default function Viewport() {
           const def = glassDef(gid);
           const at = dockedPointForBrick(p, hit);
           return st.placeGlass(def, at, st.paintTexture ?? def.texture, dropYawRef.current, quiet) !== null;
+        } else if (isModelRef(st.placeArmed)) {
+          const key = modelKeyFromRef(st.placeArmed);
+          if (!key) return false;
+          st.placeEntityWithFields(MODEL_DROP_CLASSNAME, p, { model: key });
+          return true;
         } else {
           st.placeEntity(st.placeArmed, p);
           return true;
@@ -1413,8 +1484,9 @@ export default function Viewport() {
           const kid = kitIdFromRef(st.placeArmed);
           const bid = brickIdFromRef(st.placeArmed);
           const gid = glassIdFromRef(st.placeArmed);
+          const mid = modelKeyFromRef(st.placeArmed);
           items.push({
-            label: kid ? `Drop ${kitDef(kid).label} here` : bid ? `Drop ${brickDef(bid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : gid ? `Drop ${glassDef(gid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : `Drop ${st.placeArmed} here`,
+            label: kid ? `Drop ${kitDef(kid).label} here` : bid ? `Drop ${brickDef(bid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : gid ? `Drop ${glassDef(gid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : mid ? `Drop ${modelBasename(mid)} here (misc_model)` : `Drop ${st.placeArmed} here`,
             action: () => {
               const s2 = useProject.getState();
               if (kid) s2.placeKit(kid, p);
@@ -1449,6 +1521,7 @@ export default function Viewport() {
                 }
                 s2.placeGlass(def, at, s2.paintTexture ?? def.texture, dropYawRef.current);
               }
+              else if (mid) s2.placeEntityWithFields(MODEL_DROP_CLASSNAME, p, { model: mid });
               else if (s2.placeArmed) s2.placeEntity(s2.placeArmed, p);
             }
           });
@@ -1757,7 +1830,7 @@ export default function Viewport() {
     // a full geometry rebuild. Draft + hover are excluded the same way.
     // selectedIdsKey (sorted join) keeps the dep stable across array identity changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapDoc, showTextures, layers, assetVersion, viewSeq, snap, camMode, showEnv]);
+  }, [mapDoc, showTextures, layers, assetVersion, viewSeq, snap, camMode, showEnv, modelTick]);
 
   // Selection + view-tint highlight: recolor the registry in place (fill +
   // wire + NPC emissive). Same rules as the scene build (blue selection,
@@ -2111,7 +2184,8 @@ export default function Viewport() {
       scene?.remove(old);
       old.traverse((o) => {
         const m = o as THREE.Mesh;
-        if (m.geometry) m.geometry.dispose();
+        // Session-cached model geometry is shared — the model cache owns it.
+        if (m.geometry && !(m.geometry as THREE.BufferGeometry).userData.shared) m.geometry.dispose();
         const mat = m.material as (THREE.Material & { map?: THREE.Texture & { userData: { own?: boolean } } }) | undefined;
         if (mat) {
           if (mat.map && mat.map.userData.own) mat.map.dispose();
@@ -2184,10 +2258,15 @@ export default function Viewport() {
       const brick = brickId ? brickDef(brickId) : null;
       const glassId = glassIdFromRef(placeArmed);
       const glass = glassId ? glassDef(glassId) : null;
-      const def = kitId || brick || glass ? undefined : getEntityDef(placeArmed);
+      const modelKey = modelKeyFromRef(placeArmed);
+      const modelGeo = modelKey ? peekModelGeometry(modelKey) : undefined;
+      const modelBounds = modelGeo?.boundingBox ?? null;
+      const def = kitId || brick || glass || modelGeo ? undefined : getEntityDef(placeArmed);
       const size: V3 = kitId ? kitDef(kitId).footprint
         : brick ? brick.size
         : glass ? glass.size
+        : modelBounds
+          ? [Math.max(modelBounds.max.x - modelBounds.min.x, 8), Math.max(modelBounds.max.y - modelBounds.min.y, 8), Math.max(modelBounds.max.z - modelBounds.min.z, 8)]
         : def?.bbox
           ? [def.bbox[1][0] - def.bbox[0][0], def.bbox[1][1] - def.bbox[0][1], def.bbox[1][2] - def.bbox[0][2]]
           : [16, 16, 16];
@@ -2236,12 +2315,20 @@ export default function Viewport() {
           }))
         : solid
           ? [{ size: solid.size, at: rotAt(docked[0], docked[1], docked[2] + solid.size[2] / 2) }]
-          : [{ size, at: rotAt(docked[0], docked[1], docked[2] + 8) }];
+          : modelGeo
+            // Model origin sits at the drop point (feet on the ground), not centered.
+            ? [{ size, at: rotAt(docked[0], docked[1], docked[2]) }]
+            : [{ size, at: rotAt(docked[0], docked[1], docked[2] + 8) }];
       for (const gb of ghostBoxes) {
-        const mesh = new THREE.Mesh(
-          new THREE.BoxGeometry(Math.max(gb.size[0], 8), Math.max(gb.size[1], 8), Math.max(gb.size[2], 8)),
-          new THREE.MeshBasicMaterial({ color: ghostColor, transparent: true, opacity: brick ? 0.35 : glass ? 0.45 : 0.55, depthTest: false, ...(brick ? { wireframe: true } : {}) })
-        );
+        const mesh = modelGeo
+          ? new THREE.Mesh(
+              modelGeo,
+              new THREE.MeshBasicMaterial({ color: ghostColor, transparent: true, opacity: 0.55, depthTest: false })
+            )
+          : new THREE.Mesh(
+              new THREE.BoxGeometry(Math.max(gb.size[0], 8), Math.max(gb.size[1], 8), Math.max(gb.size[2], 8)),
+              new THREE.MeshBasicMaterial({ color: ghostColor, transparent: true, opacity: brick ? 0.35 : glass ? 0.45 : 0.55, depthTest: false, ...(brick ? { wireframe: true } : {}) })
+            );
         mesh.renderOrder = 999;
         mesh.position.set(gb.at[0] + contactShift[0], gb.at[1] + contactShift[1], gb.at[2] + contactShift[2]);
         if (yawRad) mesh.rotation.z = yawRad;
@@ -2251,8 +2338,10 @@ export default function Viewport() {
         ? blocked ? `${brick.size.join("×")} · blocked — overlaps solid (O allows)` : `${brick.size.join("×")}${brick.parts ? ` · ${brick.parts.length} brushes` : " solid"}${faceSnap && dropHit?.fromFace ? " · face-docked" : ""} · ${dropYaw}° — ${rotKey}+wheel rotates, click or drag to drop`
         : glass
           ? blocked ? `${glass.size.join("×")} · blocked — overlaps solid (O allows)` : `${glass.size.join("×")} · ${glass.classname}${glass.breakable ? ` health ${glass.health}` : ""} · ${dropYaw}° — click or drag to drop`
-          : `${dropYaw}° — ${rotKey}+wheel rotates, click or drag to drop`;
-      const tag = makeTag(brick ? brick.label : glass ? glass.label : kitId ? kitDef(kitId).label : placeArmed.replace(/^NPC_/, ""), tagSub, ghostCss);
+          : modelGeo
+            ? `${Math.round((modelGeo.index ? modelGeo.index.count / 3 : modelGeo.attributes.position.count / 3))} tris · misc_model — click or drag to drop`
+            : `${dropYaw}° — ${rotKey}+wheel rotates, click or drag to drop`;
+      const tag = makeTag(brick ? brick.label : glass ? glass.label : kitId ? kitDef(kitId).label : modelKey ? modelBasename(modelKey) : placeArmed.replace(/^NPC_/, ""), tagSub, ghostCss);
       tag.position.set(0, 0, 44);
       grp.add(tag);
       scene.add(grp);
@@ -2296,7 +2385,7 @@ export default function Viewport() {
         dropGhostRef.current = null;
       }
     };
-  }, [dropPoint, dropHit, faceSnap, allowOverlap, snap, placeArmed, copyGhost, tool, playing, mapDoc, dropYaw]);
+  }, [dropPoint, dropHit, faceSnap, allowOverlap, snap, placeArmed, copyGhost, tool, playing, mapDoc, dropYaw, modelTick]);
 
   // Fly-to from the event graph (double-click a node).
   useEffect(() => {

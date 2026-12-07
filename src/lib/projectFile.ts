@@ -35,6 +35,8 @@ export interface ProjectFile {
   teamConfigs: Record<string, TeamConfig>;
   icarusScripts: IcarusScript[];
   presets?: Preset[];
+  /** Imported-model pack-on-demand toggles (false = ship without these bytes). */
+  modelPack?: Record<string, boolean>;
   /** AI/procedural skybox recipes (bytes derived at pack time). Optional for back-compat. */
   generatedSkies?: GeneratedSky[];
   /** Editor-only state (never exported to game files). Optional for back-compat. */
@@ -47,6 +49,7 @@ export interface ProjectSnapshot {
   teamConfigs: Record<string, TeamConfig>;
   icarusScripts: IcarusScript[];
   presets?: Preset[];
+  modelPack?: Record<string, boolean>;
   generatedSkies?: GeneratedSky[];
   editor?: EditorState;
 }

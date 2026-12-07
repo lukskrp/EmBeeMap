@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { createEmptyMap } from "../newmap";
 import { parseMap, serializeMap } from "../mapParser";
 import { validateProject } from "../validation";
+import { assetIndex } from "../assetIndex";
 import { createEmptySiege } from "../../types/siege";
 import { createDefaultTeamConfig } from "../mbtc";
 import { buildPack, listZip, packZip } from "../pack";
@@ -57,6 +58,27 @@ describe("new-map workflow", () => {
     const room = createEmptyMap("e", "room");
     expect(room.worldBrushes).toHaveLength(6);
     expect(room.entities.some((e) => e.classname === "info_player_intermission")).toBe(true);
+  });
+
+  it("flags misc_model paths missing from the session model index (E18)", () => {
+    const { mapDoc, siege, icarusScripts } = filledProject();
+    mapDoc.entities.push({ id: "t_misc", classname: "misc_model", origin: [0, 0, 64], fields: { classname: "misc_model", origin: "0 0 64", model: "models/props/ghost.md3" } });
+    mapDoc.entities.push({ id: "t_misc2", classname: "misc_model", origin: [64, 0, 64], fields: { classname: "misc_model", origin: "64 0 64" } });
+    // Empty model index: only the path-less misc_model warns (a missing path is
+    // always a problem; unresolvable references stay quiet like E13/E16).
+    expect(validateProject(mapDoc, siege, icarusScripts).filter((i) => i.code === "E18")).toHaveLength(1);
+    // Non-empty index without the key: ghost path + missing path both warn.
+    assetIndex.models["models/props/other.md3"] = [{ rootId: "test", pk3: "t.pk3", path: "models/props/other.md3" }];
+    try {
+      const e18 = validateProject(mapDoc, siege, icarusScripts).filter((i) => i.code === "E18");
+      expect(e18).toHaveLength(2);
+      expect(e18.every((i) => i.severity === "warn")).toBe(true);
+      // A resolved model goes quiet.
+      mapDoc.entities[mapDoc.entities.length - 2].fields["model"] = "models/props/other.md3";
+      expect(validateProject(mapDoc, siege, icarusScripts).filter((i) => i.code === "E18")).toHaveLength(1);
+    } finally {
+      delete assetIndex.models["models/props/other.md3"];
+    }
   });
 
   it("filled project validates with zero errors, exports and packs", () => {

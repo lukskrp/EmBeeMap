@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { zipSync } from "fflate";
 import CREDITS from "../../../CREDITS.md?raw";
-import { addWebPk3s, assetIndex, BUILTIN_PACK_TEXTURES, findTextureRefs, removeAssetRoot, searchTextures } from "../assets";
+import { addWebPk3s, assetIndex, BUILTIN_PACK_TEXTURES, findModelRefs, findTextureRefs, removeAssetRoot, resolveModelFiles, searchModels, searchTextures } from "../assets";
 import { embeemapPresets, kashyyykPresets } from "../../types/presets";
 
 function testPk3(): File {
@@ -29,6 +29,47 @@ describe("assets index", () => {
     const id = assetIndex.roots[assetIndex.roots.length - 1].id;
     removeAssetRoot(id);
     expect(findTextureRefs("gfx/mplevels/m/map")).toHaveLength(0);
+  });
+
+  it("indexes models/ geometry + skins, drops them with the root", async () => {
+    const bytes = zipSync({
+      "models/props/crate.md3": new Uint8Array([9, 9, 9]),
+      "models/players/x/model.glm": new Uint8Array([7, 7]),
+      "models/props/crate.skin": new TextEncoder().encode("tag body,models/props/crate.tga\n"),
+      "models/props/readme.txt": new Uint8Array([1]),
+    });
+    const before = assetIndex.counts.models;
+    const msg = await addWebPk3s([new File([bytes as unknown as BlobPart], "m.pk3")]);
+    expect(msg).toMatch(/1 pk3s/);
+    expect(msg).toMatch(/3 models/);
+    expect(findModelRefs("models/props/crate.md3")).toHaveLength(1);
+    expect(findModelRefs("MODELS/PROPS/CRATE.MD3")).toHaveLength(1); // keys are case-insensitive
+    const hits = searchModels("crate");
+    expect(hits.some((h) => h.key === "models/props/crate.md3" && h.format === "md3")).toBe(true);
+    // .skin sidecars index (pack) but never list as placeable models
+    expect(findModelRefs("models/props/crate.skin")).toHaveLength(1);
+    expect(searchModels("crate").some((h) => h.key.endsWith(".skin"))).toBe(false);
+    expect(findModelRefs("models/props/readme.txt")).toHaveLength(0);
+    const id = assetIndex.roots[assetIndex.roots.length - 1].id;
+    removeAssetRoot(id);
+    expect(findModelRefs("models/props/crate.md3")).toHaveLength(0);
+    expect(assetIndex.counts.models).toBe(before + 3); // counts are lifetime totals
+  });
+
+  it("resolveModelFiles ships model bytes plus same-base .skin sidecars", async () => {
+    const bytes = zipSync({
+      "models/props/crate.md3": new Uint8Array([9, 9, 9]),
+      "models/props/crate_default.skin": new TextEncoder().encode("x"),
+      "models/props/other.skin": new TextEncoder().encode("y"),
+    });
+    await addWebPk3s([new File([bytes as unknown as BlobPart], "mm.pk3")]);
+    const { files, missing } = await resolveModelFiles(["models/props/crate.md3", "models/nope/x.md3"]);
+    expect(files.map((f) => f.path).sort()).toEqual(["models/props/crate.md3", "models/props/crate_default.skin"]);
+    expect(files[0].data.length).toBeGreaterThan(0);
+    expect(missing).toEqual(["models/nope/x.md3"]);
+    const id = assetIndex.roots[assetIndex.roots.length - 1].id;
+    removeAssetRoot(id);
+    expect(findModelRefs("models/props/crate.md3")).toHaveLength(0);
   });
 
   it("always indexes the CC0 starter pack — no scan needed to paint", () => {

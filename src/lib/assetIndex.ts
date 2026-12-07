@@ -22,11 +22,13 @@ export interface AssetIndexData {
   textures: Record<string, AssetEntryRef[]>;
   /** key = shader name, lowercase. */
   shaders: Record<string, ShaderDef>;
-  counts: { pk3s: number; textures: number; shaders: number };
+  /** key = lowercase inner path (extension kept, e.g. models/map_objects/crate.md3). */
+  models: Record<string, AssetEntryRef[]>;
+  counts: { pk3s: number; textures: number; shaders: number; models: number };
 }
 
 export function emptyAssetIndex(): AssetIndexData {
-  return { roots: [], textures: {}, shaders: {}, counts: { pk3s: 0, textures: 0, shaders: 0 } };
+  return { roots: [], textures: {}, shaders: {}, models: {}, counts: { pk3s: 0, textures: 0, shaders: 0, models: 0 } };
 }
 
 export const assetIndex: AssetIndexData = emptyAssetIndex();
@@ -35,4 +37,9 @@ export function normalizeTexKey(p: string): string {
   const clean = p.replace(/\\/g, "/").toLowerCase();
   const dot = clean.lastIndexOf(".");
   return dot > clean.lastIndexOf("/") ? clean.slice(0, dot) : clean;
+}
+
+/** Model keys keep their extension (engine model paths include it). */
+export function normalizeModelKey(p: string): string {
+  return p.replace(/\\/g, "/").toLowerCase();
 }

@@ -4,7 +4,7 @@ import type { SiegeDef } from "../types/siege";
 import type { IcarusScript } from "../types/icarus";
 import type { Preset } from "../types/presets";
 import { validateScriptRefs } from "./icarus";
-import { assetIndex, normalizeTexKey } from "./assetIndex";
+import { assetIndex, normalizeModelKey, normalizeTexKey } from "./assetIndex";
 import { findCoplanarPairs } from "./overlap";
 import { skyShaderName } from "../types/sky";
 import type { GeneratedSky } from "../types/sky";
@@ -134,6 +134,22 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
   } else if (!isKnownSky(sky, generatedSkies, assetIndex.shaders)) {
     const known = generatedSkies.length ? `generated skies: ${generatedSkies.map((s) => skyShaderName(s)).join(", ")}` : "scanned/base skies";
     issues.push({ code: "E17", severity: "warn", message: `worldspawn.sky "${sky}" is not in ${known} — pick another sky or generate one (CLI sky_generate).` });
+  }
+  // E18 imported models: misc_model-style `model` paths that resolve to nothing
+  // in the session index ship broken. Warn only — re-pick the .pk3 (session),
+  // enable pack, or hand-pack the file.
+  const hasModelIndex = Object.keys(assetIndex.models).length > 0;
+  for (const e of doc.entities) {
+    const m = e.fields["model"];
+    if (typeof m !== "string" || !m.trim()) {
+      if (e.classname === "misc_model") {
+        issues.push({ code: "E18", severity: "warn", message: `${e.classname} ${e.id}: no model path — pick one in the Inspector (embee-models) or re-drop from Place → Imported models.` });
+      }
+      continue;
+    }
+    if (hasModelIndex && !assetIndex.models[normalizeModelKey(m.trim())]) {
+      issues.push({ code: "E18", severity: "warn", message: `${e.classname} ${e.id}: model "${m.trim()}" not in the session asset index — re-pick the owning .pk3, enable pack, or hand-pack it.` });
+    }
   }
   // W108 z-fighting: same-facing coplanar faces with real area overlap shimmer
   // in-game (motion-sickness trigger). Stacked slabs stay quiet (opposite

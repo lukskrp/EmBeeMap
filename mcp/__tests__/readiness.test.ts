@@ -53,4 +53,22 @@ describe("pack-readiness", () => {
     expect(d.sky.status).toBe("generated");
     expect(d.entries.generated.some((e) => e.includes("testsky"))).toBe(true);
   });
+
+  it("censuses placed models and flags pack:off imports", () => {
+    const p = fixture();
+    p.file.mapDoc.entities.push({
+      id: "m1", classname: "misc_model", origin: [0, 0, 64],
+      fields: { classname: "misc_model", origin: "0 0 64", model: "models/props/crate.md3" },
+    });
+    p.file.modelPack = { "models/props/crate.md3": false };
+    const d = readinessOp(p, {}) as unknown as {
+      models: { total: number; distinct: string[]; packOff: string[] };
+      findings: { severity: string; code: string }[];
+    };
+    expect(d.models.total).toBe(1);
+    expect(d.models.distinct).toEqual(["models/props/crate.md3"]);
+    expect(d.models.packOff).toEqual(["models/props/crate.md3"]);
+    expect(d.findings.some((f) => f.code === "MODEL" && f.severity === "info")).toBe(true);
+    expect(d.findings.some((f) => f.code === "MODEL" && f.severity === "warn")).toBe(true);
+  });
 });

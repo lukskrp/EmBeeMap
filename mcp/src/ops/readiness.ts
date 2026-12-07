@@ -17,7 +17,7 @@ export interface ReadinessArgs {
 
 export interface ReadinessFinding {
   severity: "warn" | "info";
-  code: "TEXTURE" | "SKY" | "PACK" | "PRESET";
+  code: "TEXTURE" | "SKY" | "PACK" | "PRESET" | "MODEL";
   message: string;
 }
 
@@ -95,7 +95,28 @@ export function readinessOp(proj: LoadedProject, a: ReadinessArgs): Record<strin
   const generatedEntries = build.manifest.map((m) => m.path);
   const generatedBytes = build.manifest.reduce((s, m) => s + m.bytes, 0);
 
+  // Placed models: static census only (bytes resolve from the session index in
+  // the editor, never headless). Anything placed needs an editor pack to ship.
+  const modelKeys = new Map<string, number>();
+  for (const e of f.mapDoc.entities) {
+    const m = e.fields["model"];
+    if (typeof m === "string" && m.trim()) modelKeys.set(m.trim(), (modelKeys.get(m.trim()) ?? 0) + 1);
+  }
+  const packedOff = Object.entries((f.modelPack ?? {}) as Record<string, unknown>)
+    .filter(([, v]) => v === false).map(([k]) => k);
   const findings: ReadinessFinding[] = [];
+  if (modelKeys.size > 0) {
+    findings.push({
+      severity: "info", code: "MODEL",
+      message: `${modelKeys.size} placed model(s) (${[...modelKeys.keys()].slice(0, 3).join(", ")}${modelKeys.size > 3 ? ", …" : ""}) — bytes resolve from the session index, so pack in the editor (Place → Imported models, pack:on)`,
+    });
+  }
+  for (const k of packedOff) {
+    findings.push({
+      severity: "warn", code: "MODEL",
+      message: `model "${k}" is pack:off and ships nothing — clients without the file see a missing model`,
+    });
+  }
   for (const [tex, n] of [...unknownFaces.entries()].sort((x, y) => y[1] - x[1]).slice(0, limit)) {
     findings.push({
       severity: "warn", code: "TEXTURE",
@@ -123,6 +144,7 @@ export function readinessOp(proj: LoadedProject, a: ReadinessArgs): Record<strin
       bsp: "attach the compiled .bsp at pack time (--bsp); clients cannot load the map without it",
     },
     presets: { total: (f.presets ?? []).length, autoPack: (f.presets ?? []).filter((p) => p.autoPack).length, flagged: presetFlags.length },
+    models: { total: [...modelKeys.values()].reduce((a, b) => a + b, 0), distinct: [...modelKeys.keys()].sort().slice(0, limit), packOff: packedOff },
     findings,
     truncated: unknownFaces.size > limit,
     packErrors: build.errors,
