@@ -16,13 +16,18 @@ import { hasPlayedOnce, hasSeenBrickToast, markDroppedBrick, markMovedOnce, mark
 import { DEFAULT_WORLD_TINT, normalizeHex } from "./lib/viewTint";
 import { buildKit, kitBase, uniqueStem, type KitId } from "./lib/kits";
 import { buildGlassEntity, type GlassDef } from "./lib/glass";
+import { createBoxBrush } from "./lib/paint";
+import { setTopHeight, topFaceIndex, type TerraformFalloff, type TerraformMode } from "./lib/terraform";
 import { cutBrushPieces, type CutMode, type CutRect } from "./lib/clip";
 import { defaultLayers, type LayerId, type LayerStates } from "./lib/layers";
 import type { Brush } from "./types/entities";
 import { kashyyykPresets, type Preset } from "./types/presets";
 import type { PackExtra } from "./lib/pack";
 
-export type PaintTool = "select" | "move" | "box" | "face" | "place" | "copy";
+export type PaintTool = "select" | "move" | "box" | "face" | "place" | "copy" | "terraform";
+
+export type TerraformToolMode = TerraformMode;
+export type TerraformToolFalloff = TerraformFalloff;
 
 /** A picked-up Copy source: deep data + the anchor it is stamped relative to. */
 export interface CopyGhost {
@@ -240,6 +245,18 @@ interface ProjectState {
   cutBrush: (ref: BrushRef, rect: CutRect, mode: CutMode) => number;
   addWorldBrush: (brush: Brush) => void;
   updateWorldPlaneTexture: (brushIndex: number, planeIndex: number, texture: string) => void;
+  /**
+   * Terraform one sculpt stamp: move the listed brush tops to absolute heights.
+   * Each target is validated (stays a volume, no new overlaps unless overlaps
+   * are allowed); failures are skipped and counted, never half-applied.
+   * One undo step per call.
+   */
+  terraformStroke: (cells: Array<{ index: number; newZ: number; top?: [GizmoV3, GizmoV3, GizmoV3] }>, opts?: { allowOverlap?: boolean }) => { applied: number; skipped: number };
+  /**
+   * Lay a WxD patch of tile×tile×16 slabs centered on (cx, cy) at baseZ.
+   * Overlapping tiles are skipped unless overlaps are allowed. One undo step.
+   */
+  terrainPatch: (opts: { cx: number; cy: number; tilesX: number; tilesY: number; tile: number; baseZ: number; texture: string; allowOverlap?: boolean }) => { placed: number; skipped: number };
   setSiege: (s: SiegeDef) => void;
   setMapName: (name: string) => void;
   ensureTeamConfig: (fileName: string, displayName: string, side?: 1 | 2) => void;
@@ -1130,6 +1147,70 @@ export const useProject = create<ProjectState>((set) => ({
         })
       }
     }))),
+  terraformStroke: (cells, opts) => {
+    const st = useProject.getState();
+    const allow = opts?.allowOverlap ?? st.allowOverlap;
+    const next = [...st.mapDoc.worldBrushes];
+    let applied = 0, skipped = 0;
+    for (const c of cells) {
+      const cur = next[c.index];
+      if (!cur) { skipped++; continue; }
+      let moved: Brush;
+      if (c.top) {
+        const idx = topFaceIndex(cur);
+        if (idx < 0) { skipped++; continue; }
+        moved = {
+          ...cur,
+          planes: cur.planes.map((p, pi) => pi !== idx ? p : { ...p, p1: c.top![0], p2: c.top![1], p3: c.top![2] }),
+        };
+      } else {
+        moved = setTopHeight(cur, c.newZ);
+        if (moved === cur) { skipped++; continue; }
+      }
+      if (!brushHasVolume(moved)) { skipped++; continue; }
+      if (!allow && st.mapDoc.worldBrushes.some((o, j) => j !== c.index && brushesOverlap(moved, o))) { skipped++; continue; }
+      next[c.index] = moved;
+      applied++;
+    }
+    if (!applied) return { applied, skipped };
+    withHistoryLabel("terraform", () => set(() => ({
+      mapDoc: { ...useProject.getState().mapDoc, worldBrushes: next }
+    })));
+    return { applied, skipped };
+  },
+  terrainPatch: (opts) => {
+    const st = useProject.getState();
+    const allow = opts.allowOverlap ?? st.allowOverlap;
+    const tx = Math.max(1, Math.floor(opts.tilesX));
+    const ty = Math.max(1, Math.floor(opts.tilesY));
+    const tile = Math.max(16, Math.round(opts.tile / 8) * 8);
+    const x0 = opts.cx - (tx * tile) / 2;
+    const y0 = opts.cy - (ty * tile) / 2;
+    const made: Brush[] = [];
+    let skipped = 0;
+    for (let ix = 0; ix < tx; ix++) {
+      for (let iy = 0; iy < ty; iy++) {
+        const brush = createBoxBrush(
+          [x0 + ix * tile, y0 + iy * tile, opts.baseZ],
+          [x0 + (ix + 1) * tile, y0 + (iy + 1) * tile, opts.baseZ + 16],
+          opts.texture
+        );
+        if (!allow && (st.mapDoc.worldBrushes.some((o) => brushesOverlap(brush, o)) || made.some((m) => brushesOverlap(brush, m)))) { skipped++; continue; }
+        made.push(brush);
+      }
+    }
+    if (!made.length) return { placed: 0, skipped };
+    const base = st.mapDoc.worldBrushes.length;
+    withHistoryLabel("terraform", () => set((s) => ({
+      mapDoc: { ...s.mapDoc, worldBrushes: [...s.mapDoc.worldBrushes, ...made] },
+      brushTint: [...s.brushTint, ...made.map(() => null)],
+      brushSrc: [...s.brushSrc, ...made.map(() => null)],
+      selectedWorld: made.map((_, k) => base + k),
+      selectedIds: [],
+      selectedId: null
+    })));
+    return { placed: made.length, skipped };
+  },
   setSiege: (siege) => set({ siege }),
   setMapName: (name) =>
     withHistoryLabel("edit-field", () => set((st) => ({ mapDoc: { ...st.mapDoc, mapName: name }, siege: { ...st.siege, mapName: name } }))),

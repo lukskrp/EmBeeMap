@@ -39,7 +39,7 @@ describe("hotkey registry", () => {
   it("documents every shortcut with a label, keycap hint, and defaults", () => {
     const ids = new Set<ShortcutId>(SHORTCUTS.map((s) => s.id));
     expect(ids).toEqual(new Set<ShortcutId>([
-      "tool:select", "tool:move", "tool:box", "tool:face", "tool:copy",
+      "tool:select", "tool:move", "tool:box", "tool:face", "tool:copy", "tool:terraform",
       "box:toggleMode", "cut:toggleSide",
       "selection:delete", "selection:group",
       "sim:pauseToggle", "edit:undo", "edit:redo", "place:allowOverlap", "place:faceSnap", "escape"

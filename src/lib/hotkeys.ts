@@ -12,6 +12,7 @@ export type ShortcutId =
   | "tool:box"
   | "tool:face"
   | "tool:copy"
+  | "tool:terraform"
   | "box:toggleMode"
   | "cut:toggleSide"
   | "selection:delete"
@@ -52,6 +53,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "tool:box", label: "Box paint tool", hint: "2", description: "Drag out world brushes on the grid.", defaults: [{ key: "2", ctrl: false, shift: false, strict: false }] },
   { id: "tool:face", label: "Face paint tool", hint: "3", description: "Click faces to paint the armed texture.", defaults: [{ key: "3", ctrl: false, shift: false, strict: false }] },
   { id: "tool:copy", label: "Copy (stamp) tool", hint: "C", description: "Pick up the selection; every click stamps a clone. Esc puts it down.", defaults: [{ key: "c", ctrl: false, shift: false, strict: false }] },
+  { id: "tool:terraform", label: "Terraform tool", hint: "4", description: "Raise, lower, smooth, flatten, or slope ground-slab tops into terrain.", defaults: [{ key: "4", ctrl: false, shift: false, strict: false }] },
   { id: "box:toggleMode", label: "Box Build/Cut toggle", hint: "X", description: "Box tool: switch between Build blocks and rectangle Cut.", defaults: [{ key: "x", ctrl: false, shift: false, strict: false }] },
   { id: "cut:toggleSide", label: "Cut In/Out toggle", hint: "T", description: "Cut rect: In keeps only the rect, Out removes it.", defaults: [{ key: "t", ctrl: false, shift: false, strict: false }] },
   { id: "selection:delete", label: "Delete selection", hint: "Del", description: "Deletes every selected entity.", defaults: [{ key: "Delete", ctrl: false, shift: false, strict: true }, { key: "Backspace", ctrl: false, shift: false, strict: true }] },

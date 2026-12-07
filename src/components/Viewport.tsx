@@ -1,6 +1,8 @@
 // Fresh Three.js viewport: world + brush volumes + point entities.
 // P1: fit-to-bbox interior camera, toolbar, status bar. No floating overlays.
-// Tools: select (1), build block (2, floor or wall-face extrude), face paint (3).
+// Tools: select (1), build block (2, floor or wall-face extrude), face paint (3),
+// terraform sculpt (4). Left button belongs to the active tool; RIGHT-drag orbits,
+// middle-drag pans, wheel zooms.
 // Left button belongs to the active tool; RIGHT-drag orbits,
 // middle-drag pans, wheel zooms.
 import { useEffect, useRef, useState } from "react";
@@ -18,6 +20,7 @@ import { describeRenderer } from "../lib/glInfo";
 import { cloudTransforms, ENV_COLORS, makeCloudTexture, makeGrassTexture, makeSkyDome } from "../lib/environment";
 import { getRotateKey, useHotkeys } from "../lib/hotkeys";
 import { strokeShouldDrop, strokeStepForSize } from "../lib/stroke";
+import { planTerraformStroke, topCenter, TERRAFORM_DEFAULTS, type TerraformFalloff, type TerraformMode } from "../lib/terraform";
 import { disposeObject } from "../lib/dispose";
 import { LruCache } from "../lib/lru";
 import { brushBBox, brushCentroid, entityAnchor, snapValue, unionBBox, type V3 as GizmoV3 } from "../lib/gizmo";
@@ -250,6 +253,15 @@ export default function Viewport() {
   const [gridZ, setGridZ] = useState(0);
   const [boxH, setBoxH] = useState(16); // slab default: floors are the most-placed thing
   const [draft, setDraft] = useState<Draft | null>(null);
+  // Terraform sculpt settings: stepped-terrace landscaping on ground-slab tops.
+  const [terraMode, setTerraMode] = useState<TerraformMode>("raise");
+  const [terraStrength, setTerraStrength] = useState<number>(TERRAFORM_DEFAULTS.strength);
+  const [terraRadius, setTerraRadius] = useState<number>(TERRAFORM_DEFAULTS.radius);
+  const [terraFalloff, setTerraFalloff] = useState<TerraformFalloff>("smooth");
+  const [terraMaxSlab, setTerraMaxSlab] = useState<number>(TERRAFORM_DEFAULTS.maxSlab);
+  const [terraTile, setTerraTile] = useState<number>(TERRAFORM_DEFAULTS.tile);
+  const [terraPatchW, setTerraPatchW] = useState<number>(4);
+  const [terraPatchH, setTerraPatchH] = useState<number>(4);
   const [hoverFace, setHoverFace] = useState<HoverFace | null>(null);
   // Live gizmo drag offset (snapped) — status-bar readout only, committed on release.
   const [dragDelta, setDragDelta] = useState<GizmoV3 | null>(null);
@@ -285,6 +297,16 @@ export default function Viewport() {
   const snapRef = useRef(snap); snapRef.current = snap;
   const gridZRef = useRef(gridZ); gridZRef.current = gridZ;
   const boxHRef = useRef(boxH); boxHRef.current = boxH;
+  const terraModeRef = useRef(terraMode); terraModeRef.current = terraMode;
+  const terraStrengthRef = useRef(terraStrength); terraStrengthRef.current = terraStrength;
+  const terraRadiusRef = useRef(terraRadius); terraRadiusRef.current = terraRadius;
+  const terraFalloffRef = useRef(terraFalloff); terraFalloffRef.current = terraFalloff;
+  const terraMaxSlabRef = useRef(terraMaxSlab); terraMaxSlabRef.current = terraMaxSlab;
+  // Terraform stroke state: last stamped point (24u step gate), flatten target
+  // captured at stroke start, and the latest hover point for the patch builder.
+  const terraLastRef = useRef<GizmoV3 | null>(null);
+  const terraTargetRef = useRef<number | null>(null);
+  const terraHoverRef = useRef<GizmoV3 | null>(null);
   const boxModeRef = useRef(boxMode); boxModeRef.current = boxMode;
   const cutModeRef = useRef(cutMode); cutModeRef.current = cutMode;
   const draftRef = useRef<Draft | null>(null);
@@ -311,11 +333,11 @@ export default function Viewport() {
   const cornerGroupRef = useRef<THREE.Group | null>(null);
   // Placement ghost marker (separate overlay effect owns its lifecycle).
   const dropGhostRef = useRef<THREE.Group | null>(null);
-  const dropPointRef = useRef<V3 | null>(null);
+  const dropPointRef = useRef<GizmoV3 | null>(null);
   const dropHitRef = useRef<DropHit | null>(null);
   // Drag-to-drop stroke: while the button is held in Place/Copy, every step
   // drops another copy. The suppress flag eats the trailing click's drop.
-  const strokeLastRef = useRef<V3 | null>(null);
+  const strokeLastRef = useRef<GizmoV3 | null>(null);
   const strokeSuppressClickRef = useRef(false);
   // Throttle for the grid-fallback toast: at most one nudge per 15s.
   const lastVoidToastRef = useRef(0);
@@ -843,6 +865,8 @@ export default function Viewport() {
       if (ev.button === 0) {
         strokeLastRef.current = null;
         strokeSuppressClickRef.current = false;
+        terraLastRef.current = null;
+        terraTargetRef.current = null;
       }
       if (ev.button !== 0 || toolRef.current !== "box") return;
       // Build block: start on a hovered face when possible (walls paint
@@ -883,6 +907,36 @@ export default function Viewport() {
       const d: Draft = { start: p, current: p, plane, fixed, ...(cutTarget ? { cutTarget } : {}) };
       draftRef.current = d;
       setDraft(d);
+    };
+    // Shared terraform stamp: plan from the pointer point, commit one undo step.
+    const terraStamp = (p: GizmoV3, ev: PointerEvent | MouseEvent | null): void => {
+      const st = useProject.getState();
+      let target = terraTargetRef.current;
+      if (target === null) {
+        let topZ: number | null = null;
+        if (ev) {
+          ray.setFromCamera(ndc(ev), camera);
+          const hit = ray.intersectObjects(pickables, false)[0];
+          const ref = hit?.object.userData.brushRef as BrushRef | undefined;
+          const hb = ref ? getBrush(st.mapDoc, ref) : null;
+          const tc = hb ? topCenter(hb) : null;
+          if (tc) topZ = tc.z;
+        }
+        target = topZ === null ? gridZRef.current : Math.round(topZ);
+        terraTargetRef.current = target;
+      }
+      const plan = planTerraformStroke(st.mapDoc.worldBrushes, {
+        center: [p[0], p[1]],
+        radius: terraRadiusRef.current,
+        mode: terraModeRef.current,
+        strength: terraStrengthRef.current,
+        falloff: terraFalloffRef.current,
+        maxSlab: terraMaxSlabRef.current,
+        targetHeight: target,
+      });
+      if (!plan.length) return;
+      const r = st.terraformStroke(plan.map((c) => ({ index: c.index, newZ: c.newZ, top: c.top })));
+      if (r.skipped > 0) st.showToast(`Terraformed ${r.applied} tile${r.applied === 1 ? "" : "s"} (${r.skipped} skipped: blocked or too thin)`);
     };
     const onPointerMove = (ev: PointerEvent) => {
       // Corner-handle resize in progress (commits once on pointerup).
@@ -1007,6 +1061,21 @@ export default function Viewport() {
         if (hoverRef.current) { hoverRef.current = null; setHoverFace(null); }
         return;
       }
+      if (t === "terraform") {
+        const hit = dropHitFor(ev);
+        const p = hit?.point ?? null;
+        terraHoverRef.current = p;
+        // LMB drag stamps height changes every 24u of travel; the click
+        // handler below stamps once for stationary clicks.
+        if (p && (ev.buttons & 1)) {
+          const last = terraLastRef.current;
+          if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) >= 24) {
+            terraStamp(p, ev);
+            terraLastRef.current = p;
+          }
+        }
+        return;
+      }
       if (t === "box" && draftRef.current) {
         const base = draftRef.current;
         ray.setFromCamera(ndc(ev), camera);
@@ -1059,6 +1128,8 @@ export default function Viewport() {
         useProject.getState().updateEntityField(d.id, "sim_radius", String(d.radius));
         return;
       }
+      terraLastRef.current = null;
+      terraTargetRef.current = null;
       if (playingRef.current && !pausedRef.current) return;
       if (ev.button !== 0 || toolRef.current !== "box") return;
       const d = draftRef.current;
@@ -1120,6 +1191,18 @@ export default function Viewport() {
         return;
       }
       const t = toolRef.current;
+      if (t === "terraform") {
+        // Stationary click stamps once (drags already stamped in the move handler).
+        const dp = downPosRef.current;
+        if (!(dp && Math.hypot(ev.clientX - dp.x, ev.clientY - dp.y) > 6)) {
+          const hit0t = dropHitFor(ev);
+          if (hit0t) {
+            terraStamp(hit0t.point, ev);
+            terraLastRef.current = hit0t.point;
+          }
+        }
+        return;
+      }
       if (t === "box") return; // drag commits handle this tool
       // Place tool: click drops the armed entry, stays armed.
       // Copy tool: click stamps the picked-up clone, stays armed.
@@ -2529,6 +2612,7 @@ export default function Viewport() {
     "tool:move": () => { if (!useProject.getState().sim.playing) setTool("move"); },
     "tool:box": () => { if (!useProject.getState().sim.playing) setTool("box"); },
     "tool:face": () => { if (!useProject.getState().sim.playing) setTool("face"); },
+    "tool:terraform": () => { if (!useProject.getState().sim.playing) setTool("terraform"); },
     "tool:copy": () => {
       const st = useProject.getState();
       if (st.sim.playing) return;
@@ -2630,6 +2714,8 @@ export default function Viewport() {
       hoverRef.current = null;
       setHoverFace(null);
       setDragDelta(null);
+      terraLastRef.current = null;
+      terraTargetRef.current = null;
       dropPointRef.current = null;
       dropHitRef.current = null;
       setDropPoint(null);
@@ -2699,12 +2785,13 @@ export default function Viewport() {
       ? (hoverFace
         ? `face: ${hoverTex ?? "?"} — ${paintTexture ? `click paints ${paintTexture} · drag sweeps · Shift+click whole brush` : "pick a texture in Textures first"}`
         : "hover a face to preview it · click paints one face · drag paints many · Shift+click paints whole brush")
-      : effectiveTool === "move"
-        ? (cornerDrag
+      : effectiveTool === "move"        ? (cornerDrag
           ? `expand ${fmtExpand(cornerDrag.totals)} — release to apply · Esc cancels`
           : dragDelta
           ? `moving ${selectedIds.length} · ${fmtDelta(dragDelta)}${snap ? " (snap 8)" : ""} — release to drop`
           : "move: drag the gizmo · orange corners resize rooms · snap 8 · Ctrl+click adds · right-drag orbit · wheel zoom")
+        : effectiveTool === "terraform"
+          ? `terraform ${terraMode}: drag to sculpt ground slabs · strength ${terraStrength} · radius ${terraRadius} · left-click stamps once · right-drag orbits · Esc cancels`
         : "select only — clicks never place · Ctrl+click adds · Alt+click spawn = Play Here · Ctrl+G groups · right-click menu · dbl-click path inserts · right-drag orbit · wheel zoom");
 
   return (
@@ -2762,6 +2849,40 @@ export default function Viewport() {
       {tool === "face" && !playing && paintTexture && (
         <div style={{ position: "absolute", left: 8, top: 44, display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
           <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>drag paints many · Shift+click = whole brush</span>
+        </div>
+      )}
+      {tool === "terraform" && !playing && (
+        <div style={{ position: "absolute", left: 8, top: 44, display: "flex", gap: 6, alignItems: "center", fontSize: 12, flexWrap: "wrap", maxWidth: "70%" }}>
+          <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6, display: "flex", gap: 4, alignItems: "center" }}>
+            {(["raise", "lower", "smooth", "flatten", "slope"] as const).map((m) => (
+              <button key={m} className={terraMode === m ? "" : "secondary"} style={{ fontSize: 12 }} title={m === "raise" ? "Grow tiles upward" : m === "lower" ? "Carve tiles downward (small radius = potholes)" : m === "smooth" ? "Relax tiles toward the neighborhood mean" : m === "flatten" ? "Level every tile in radius to one height" : "Tilt tile tops toward neighbor heights for smooth ramps"} onClick={() => setTerraMode(m)}>{m}</button>
+            ))}
+          </span>
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }} title="Vertical delta per stamp">step
+            <input type="number" min={8} step={8} value={terraStrength} onChange={(e) => setTerraStrength(Math.max(8, Math.round(Number(e.target.value) || 8) / 8) * 8)} style={{ width: 56 }} />
+          </label>
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }} title="Horizontal reach of each stamp">radius
+            <input type="number" min={64} step={64} value={terraRadius} onChange={(e) => setTerraRadius(Math.max(64, Math.round(Number(e.target.value) || 64)))} style={{ width: 64 }} />
+          </label>
+          <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6, display: "flex", gap: 4, alignItems: "center" }}>
+            {(["linear", "smooth"] as const).map((f) => (
+              <button key={f} className={terraFalloff === f ? "" : "secondary"} style={{ fontSize: 12 }} title={f === "linear" ? "Cone falloff" : "Cosine falloff (softer hills)"} onClick={() => setTerraFalloff(f)}>{f}</button>
+            ))}
+          </span>
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }} title="Brushes taller than this are left alone (walls, houses stay put)">max slab
+            <input type="number" min={8} step={8} value={terraMaxSlab} onChange={(e) => setTerraMaxSlab(Math.max(8, Math.round(Number(e.target.value) || 8) / 8) * 8)} style={{ width: 56 }} />
+          </label>
+          <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6, display: "flex", gap: 4, alignItems: "center" }} title="Lay a fresh patch of ground tiles at the cursor (grid Z)">
+            tile <input type="number" min={16} step={8} value={terraTile} onChange={(e) => setTerraTile(Math.max(16, Math.round(Number(e.target.value) || 16) / 8) * 8)} style={{ width: 56 }} />
+            <input type="number" min={1} max={32} value={terraPatchW} onChange={(e) => setTerraPatchW(Math.max(1, Math.min(32, Number(e.target.value) || 1)))} style={{ width: 44 }} title="tiles wide" />×<input type="number" min={1} max={32} value={terraPatchH} onChange={(e) => setTerraPatchH(Math.max(1, Math.min(32, Number(e.target.value) || 1)))} style={{ width: 44 }} title="tiles deep" />
+            <button className="secondary" style={{ fontSize: 12 }} onClick={() => {
+              const c = terraHoverRef.current;
+              const st = useProject.getState();
+              if (!c) { st.showToast("Hover the ground first, then build the patch"); return; }
+              const r = st.terrainPatch({ cx: c[0], cy: c[1], tilesX: terraPatchW, tilesY: terraPatchH, tile: terraTile, baseZ: gridZ, texture: paintTexture ?? DEFAULT_PAINT_TEXTURE });
+              st.showToast(r.placed ? `Patch: ${r.placed} tiles laid${r.skipped ? ` (${r.skipped} blocked)` : ""}` : "Patch blocked — every tile overlaps solid (O allows)");
+            }}>build patch</button>
+          </span>
         </div>
       )}
       <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", gap: 12, alignItems: "center", fontSize: 12, background: "rgba(0,0,0,.65)", padding: "4px 10px", color: "#b9c0c9", pointerEvents: "none" }}>

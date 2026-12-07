@@ -59,6 +59,13 @@ export default function ToolRail() {
           <img src={TOOL_META[t].icon} alt={TOOL_META[t].alt} style={glyph} />
         </button>
       ))}
+      <button
+        className={tool === "terraform" && !playing ? "" : "secondary"}
+        title="Terraform (4) — raise, lower, smooth, flatten, or slope ground slabs into terrain"
+        onClick={() => setTool("terraform")}
+      >
+        <span style={{ ...glyph, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 18 }} role="img" aria-label="terraform">⛰</span>
+      </button>
       <button className={showEnv ? "" : "secondary"} title="Environment: grass + sky (toggle)" onClick={toggleEnv}>
         <img src={environmentIcon} alt="environment" style={glyph} />
       </button>
