@@ -4,8 +4,8 @@
 export const DEFAULT_WORLD_TINT = "#6AA86A";
 
 /** Fallback base under textured faces when tint-in-textured is OFF.
- * Khaki beige (the former look): missing/slow thumbnails read as khaki, never green. */
-export const NEUTRAL_TEXTURED_BASE = "#C9B99A";
+ * Earthy clay brown: missing/slow thumbnails read as soil, never green. */
+export const NEUTRAL_TEXTURED_BASE = "#B07A5A";
 
 /** Selection blue (fill + edge), shared by scene build + highlight pass. */
 export const SELECTION_BLUE = 0x60a5fa;
@@ -51,7 +51,7 @@ export function tintToInt(tint: string | null | undefined): number {
  * Option A resolver: which base color a world brush gets.
  * - Flat mode (textures OFF): always the tint (tint IS the flat view).
  * - Textured mode + toggle ON: tint under the faces (legacy look).
- * - Textured mode + toggle OFF (default): khaki so true paint reads.
+ * - Textured mode + toggle OFF (default): clay-brown earth tone so true paint reads.
  */
 export function worldBaseColor(opts: {
   showTextures: boolean;

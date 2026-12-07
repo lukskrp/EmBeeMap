@@ -3036,7 +3036,7 @@ export default function Viewport() {
         <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, fontSize: 12, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>
           <input type="checkbox" checked={showTextures} onChange={(e) => setShowTextures(e.target.checked)} /> textures
         </label>
-        <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, fontSize: 12, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }} title="OFF (default): textured faces sit on khaki so true paint reads. ON: legacy look with the green view tint under textures too. Flat mode always shows the tint.">
+        <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, fontSize: 12, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }} title="OFF (default): textured faces sit on clay-brown so true paint reads. ON: legacy look with the green view tint under textures too. Flat mode always shows the tint.">
           <input type="checkbox" checked={tintInTextured} onChange={(e) => setTintInTextured(e.target.checked)} /> tint
         </label>
         {paintTexture && (

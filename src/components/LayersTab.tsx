@@ -36,7 +36,7 @@ export default function LayersTab() {
       <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4, fontSize: 12 }} title="World brushes go translucent so entity markers read through them (H)">
         <input type="checkbox" checked={xray} onChange={(e) => setXray(e.target.checked)} /> X-ray — see through world
       </label>
-      <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4, fontSize: 12 }} title="OFF (default): textured faces sit on khaki so true paint reads. ON: legacy look with the view tint under textures too. Flat mode always shows the tint.">
+      <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4, fontSize: 12 }} title="OFF (default): textured faces sit on clay-brown so true paint reads. ON: legacy look with the view tint under textures too. Flat mode always shows the tint.">
         <input type="checkbox" checked={tintInTextured} onChange={(e) => setTintInTextured(e.target.checked)} /> Tint in textured mode
       </label>
       <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8, fontSize: 12 }} title="Square top-down inset in the viewport corner, following the camera target">
