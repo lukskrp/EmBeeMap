@@ -293,4 +293,45 @@ describe("bundled CLI under plain node", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("stamp-place drops a project stamp, mirror-brushes mirrors it back", () => {
+    const dir = mkdtempSync(join(tmpdir(), "embee-stamp-"));
+    try {
+      const proj = join(dir, "p.embeemap.json");
+      const base = JSON.parse(readFileSync(td("minimal-valid.embeemap.json"), "utf8"));
+      base.stamps = {
+        hut: {
+          name: "hut", anchor: [32, 32, 16], size: [64, 64, 32],
+          entities: [{ classname: "light", fields: { classname: "light", origin: "32 32 64" }, origin: [32, 32, 64] }],
+          worldBrushes: [{
+            planes: [
+              { p1: [0, 0, 0], p2: [0, 64, 0], p3: [0, 64, 32], texture: "textures/embeemap_starter/rock", xOff: 0, yOff: 0, rotation: 0, xScale: 1, yScale: 1 },
+              { p1: [64, 0, 0], p2: [64, 64, 32], p3: [64, 64, 0], texture: "textures/embeemap_starter/rock", xOff: 0, yOff: 0, rotation: 0, xScale: 1, yScale: 1 },
+              { p1: [0, 0, 0], p2: [64, 0, 32], p3: [64, 0, 0], texture: "textures/embeemap_starter/rock", xOff: 0, yOff: 0, rotation: 0, xScale: 1, yScale: 1 },
+              { p1: [0, 64, 0], p2: [64, 64, 0], p3: [64, 64, 32], texture: "textures/embeemap_starter/rock", xOff: 0, yOff: 0, rotation: 0, xScale: 1, yScale: 1 },
+              { p1: [0, 0, 0], p2: [64, 0, 0], p3: [64, 64, 0], texture: "textures/embeemap_starter/rock", xOff: 0, yOff: 0, rotation: 0, xScale: 1, yScale: 1 },
+              { p1: [0, 0, 32], p2: [64, 64, 32], p3: [64, 0, 32], texture: "textures/embeemap_starter/rock", xOff: 0, yOff: 0, rotation: 0, xScale: 1, yScale: 1 },
+            ],
+          }],
+          src: [null],
+        },
+      };
+      writeFileSync(proj, JSON.stringify(base));
+      const before = base.mapDoc.worldBrushes.length;
+      const out = join(dir, "o.embeemap.json");
+      const s = run(["stamp-place", "--project", proj, "--stamp", "hut", "--at", "2000,2000,0", "--out", out, "--json"]);
+      expect(s.status).toBe(0);
+      expect(JSON.parse(s.stdout).ok).toBe(true);
+      const placed = JSON.parse(readFileSync(out, "utf8"));
+      expect(placed.mapDoc.worldBrushes.length).toBe(before + 1);
+      // mirror the new box back across its own center plane
+      const m = run(["mirror-brushes", "--project", out, "--region", "2000,2000,0,2064,2064,32", "--axis", "x", "--in-place", "--json"]);
+      expect(m.status).toBe(0);
+      expect(JSON.parse(m.stdout).data).toMatchObject({ kind: "mirror-brushes", axis: "x" });
+      const bad = run(["stamp-place", "--project", proj, "--stamp", "missing", "--at", "0,0,0", "--out", join(dir, "x.embeemap.json")]);
+      expect(bad.status).not.toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

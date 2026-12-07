@@ -6,8 +6,9 @@ import type { AssetRootRef } from "./lib/assets";
 import { assetIndex } from "./lib/assets";
 import type { IcarusScript } from "./types/icarus";
 import { createScript, tutorialScaleScript } from "./types/icarus";
-import type { ProjectFile, EditorGroup, SelectionDef } from "./lib/projectFile";
-import { moveEntities, translateBrush, cloneBrush, resizeBrush, collectFollows, brushHasVolume, unionBBox, brushBBox, entityAnchor, rotateBrushYaw, rotatePointZ, FACE_EPS, type V3 as GizmoV3 } from "./lib/gizmo";
+import type { ProjectFile, EditorGroup, SelectionDef, StampDef } from "./lib/projectFile";
+import { uniqueStampName, captureStampFragment, buildStampPlacement, mirrorBrush, mirrorFragmentEntities, remapTargetnames, stampFootprint } from "./lib/stamps";
+import { moveEntities, translateBrush, cloneBrush, resizeBrush, collectFollows, brushHasVolume, unionBBox, brushBBox, entityAnchor, FACE_EPS, type V3 as GizmoV3 } from "./lib/gizmo";
 import { brushesOverlap } from "./lib/overlap";
 import { snapShift, unionContact, brushContactBox, type ContactBox } from "./lib/contact";
 import { buildPlacedEntity, isNpcClassname, npcDropFields } from "./lib/palette";
@@ -197,6 +198,23 @@ interface ProjectState {
   /** Pack-on-demand toggles for imported models (persisted in the project file). */
   modelPack: Record<string, boolean>;
   setModelPack: (key: string, on: boolean) => void;
+  /** Saved stamp library (persisted in the project file). */
+  stamps: Record<string, StampDef>;
+  saveStamp: (name?: string, note?: string) => string | null;
+  deleteStamp: (id: string) => void;
+  /** Stamp a saved fragment (same overlap/contact rules as the copy tool). */
+  placeStamp: (id: string, origin: [number, number, number], yaw?: number, quiet?: boolean) => boolean;
+  /** Duplicate-mirror the current selection across an axis. */
+  mirrorSelection: (axis: "x" | "y") => boolean;
+  /** Re-arm the last successful drop (repeat key). */
+  lastDrop: { ref: string; texture: string | null } | null;
+  setLastDrop: (d: { ref: string; texture: string | null } | null) => void;
+  repeatLastDrop: () => boolean;
+  /** Session-new stamp ids for red dots (cleared on project load). */
+  sessionStamps: string[];
+  stampSeq: number;
+  seenStamps: Record<string, number>;
+  markStampSeen: (id: string) => void;
   /** Named bbox selections carried from the project file (CLI --sel + recipes). */
   selections: Record<string, SelectionDef>;
   /** AI/procedural skybox recipes (bytes derived at pack time). */
@@ -315,6 +333,7 @@ interface DocSnapshot {
   presets: Preset[];
   generatedSkies: GeneratedSky[];
   modelPack: Record<string, boolean>;
+  stamps: Record<string, StampDef>;
   groups: EditorGroup[];
   brushTint: (string | null)[];
   brushSrc: (BrushSrc | null)[];
@@ -333,7 +352,7 @@ function docSnapshot(s: ProjectState): DocSnapshot {
   return {
     mapDoc: s.mapDoc, siege: s.siege, teamConfigs: s.teamConfigs,
     icarusScripts: s.icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
-    modelPack: s.modelPack,
+    modelPack: s.modelPack, stamps: s.stamps,
     groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc
   };
 }
@@ -770,6 +789,160 @@ export const useProject = create<ProjectState>((set) => ({
   setModelPack: (key, on) =>
     set((st) => ({ modelPack: { ...st.modelPack, [key]: on } })),
   selections: {},
+  stamps: {},
+  saveStamp: (name, note) => {
+    const st = useProject.getState();
+    const ghost = st.copyGhost;
+    const entities = ghost ? ghost.entities.map((e) => ({
+      id: `sv_${Date.now().toString(36)}`, classname: e.classname,
+      origin: [0, 0, 0] as [number, number, number], fields: { ...e.fields },
+      ...(e.brushes ? { brushes: e.brushes.map(cloneBrush) } : {}),
+    })) : st.mapDoc.entities.filter((e) => st.selectedIds.includes(e.id));
+    const world = ghost ? ghost.worldBrushes.map(cloneBrush)
+      : st.selectedWorld.map((i) => st.mapDoc.worldBrushes[i]).filter(Boolean).map(cloneBrush);
+    if (!entities.length && !world.length) {
+      set({ toast: { id: Date.now(), text: "Nothing to save — select entities/brushes or pick up a copy first" } });
+      return null;
+    }
+    if (entities.length + world.length > 700) {
+      set({ toast: { id: Date.now(), text: `Stamp too big (${entities.length + world.length} pieces, max 700) — save a smaller chunk` } });
+      return null;
+    }
+    const src = ghost ? [...ghost.src]
+      : st.selectedWorld.map((i) => st.brushSrc[i] ?? null);
+    const frag = captureStampFragment(entities, world, src);
+    if (!frag) {
+      set({ toast: { id: Date.now(), text: "Nothing to save — selection has no geometry" } });
+      return null;
+    }
+    const id = uniqueStampName(Object.keys(st.stamps), name ?? "stamp");
+    const def: StampDef = {
+      name: id, ...(note ? { note } : {}),
+      anchor: [...frag.anchor] as [number, number, number],
+      size: stampFootprint(frag),
+      entities: frag.entities.map((e) => ({
+        classname: e.classname, fields: { ...e.fields },
+        ...(e.origin ? { origin: [...e.origin] as [number, number, number] } : {}),
+        ...(e.brushes ? { brushes: e.brushes.map(cloneBrush) } : {}),
+      })),
+      worldBrushes: frag.worldBrushes.map(cloneBrush),
+      src: [...frag.src],
+    };
+    set((s) => ({
+      stamps: { ...s.stamps, [id]: def },
+      sessionStamps: [...s.sessionStamps, id],
+      stampSeq: s.stampSeq + 1,
+      toast: { id: Date.now(), text: `Saved stamp "${id}" (${def.entities.length} entities, ${def.worldBrushes.length} brushes)` },
+    }));
+    return id;
+  },
+  deleteStamp: (id) =>
+    set((st) => {
+      if (!st.stamps[id]) return st;
+      const { [id]: _drop, ...rest } = st.stamps;
+      return { stamps: rest, sessionStamps: st.sessionStamps.filter((s) => s !== id) };
+    }),
+  placeStamp: (id, origin, yaw = 0, quiet = false) => {
+    const st = useProject.getState();
+    const def = st.stamps[id];
+    if (!def) {
+      if (!quiet) set({ toast: { id: Date.now(), text: `Stamp "${id}" is gone` } });
+      return false;
+    }
+    const res = buildStampPlacement(st.mapDoc, st.allowOverlap, {
+      anchor: [...def.anchor] as GizmoV3,
+      entities: def.entities.map((e) => ({
+        classname: e.classname, fields: { ...e.fields },
+        ...(e.origin ? { origin: [...e.origin] as GizmoV3 } : {}),
+        ...(e.brushes ? { brushes: e.brushes.map(cloneBrush) } : {}),
+      })),
+      worldBrushes: def.worldBrushes.map(cloneBrush),
+      src: [...def.src],
+    }, st.mapDoc.entities, origin, yaw);
+    if (!res.ok) {
+      if (!quiet) set({ toast: { id: Date.now(), text: "Blocked: overlaps existing geometry — tick Allow overlaps to place it" } });
+      return false;
+    }
+    const base = st.mapDoc.worldBrushes.length;
+    set((s) => ({
+      mapDoc: {
+        ...s.mapDoc,
+        entities: [...s.mapDoc.entities, ...res.placement.entities],
+        worldBrushes: [...s.mapDoc.worldBrushes, ...res.placement.worldBrushes]
+      },
+      brushTint: [...s.brushTint, ...res.placement.worldBrushes.map(() => null)],
+      brushSrc: [...s.brushSrc, ...res.placement.src],
+      selectedId: res.placement.entities.length ? res.placement.entities[res.placement.entities.length - 1].id : null,
+      selectedIds: res.placement.entities.map((e) => e.id),
+      selectedWorld: res.placement.worldBrushes.map((_, k) => base + k)
+    }));
+    return true;
+  },
+  mirrorSelection: (axis) => {
+    const st = useProject.getState();
+    const entities = st.mapDoc.entities.filter((e) => st.selectedIds.includes(e.id));
+    const world = st.selectedWorld.map((i) => st.mapDoc.worldBrushes[i]).filter(Boolean);
+    if (!entities.length && !world.length) {
+      set({ toast: { id: Date.now(), text: "Nothing to mirror — select entities/brushes first" } });
+      return false;
+    }
+    // Mirror plane = selection bbox center on that axis.
+    let lo = Infinity, hi = -Infinity;
+    const eat = (v: number) => { if (v < lo) lo = v; if (v > hi) hi = v; };
+    const ai = axis === "x" ? 0 : 1;
+    for (const e of entities) {
+      const a = entityAnchor(e);
+      if (a) eat(a[ai]);
+      for (const b of e.brushes ?? []) { const bb = brushBBox(b); if (bb) { eat(bb.min[ai]); eat(bb.max[ai]); } }
+    }
+    for (const b of world) { const bb = brushBBox(b); if (bb) { eat(bb.min[ai]); eat(bb.max[ai]); } }
+    if (!Number.isFinite(lo)) {
+      set({ toast: { id: Date.now(), text: "Nothing to mirror — selection has no geometry" } });
+      return false;
+    }
+    const plane = Math.round((lo + hi) / 2);
+    const newWorld = world.map((b) => mirrorBrush(cloneBrush(b), axis, plane));
+    const newSrc = st.selectedWorld.map((i) => st.brushSrc[i] ?? null);
+    const mirrored = mirrorFragmentEntities(
+      entities.map((e) => ({ classname: e.classname, fields: { ...e.fields }, origin: e.origin ? [...e.origin] as [number, number, number] : undefined, brushes: e.brushes?.map(cloneBrush) })),
+      axis, plane
+    );
+    let n = 0;
+    const { entities: fresh } = remapTargetnames(mirrored, st.mapDoc.entities, () => `e_m${Date.now().toString(36)}${(n++).toString(36)}`);
+    const base = st.mapDoc.worldBrushes.length;
+    set((s) => ({
+      mapDoc: {
+        ...s.mapDoc,
+        entities: [...s.mapDoc.entities, ...fresh.map((e) => ({ ...e, origin: e.origin as [number, number, number] }))],
+        worldBrushes: [...s.mapDoc.worldBrushes, ...newWorld]
+      },
+      brushTint: [...s.brushTint, ...newWorld.map(() => null)],
+      brushSrc: [...s.brushSrc, ...newSrc],
+      selectedIds: fresh.map((e) => e.id),
+      selectedId: fresh.length ? fresh[fresh.length - 1].id : null,
+      selectedWorld: newWorld.map((_, k) => base + k)
+    }));
+    st.showToast(`Mirrored ${fresh.length + newWorld.length} piece(s) across ${axis}=${plane}`);
+    return true;
+  },
+  lastDrop: null as { ref: string; texture: string | null } | null,
+  setLastDrop: (d) => set({ lastDrop: d }),
+  repeatLastDrop: () => {
+    const st = useProject.getState();
+    const ld = st.lastDrop;
+    if (!ld) {
+      st.showToast("Nothing to repeat yet — drop something first");
+      return false;
+    }
+    if (ld.texture) st.setPaintTexture(ld.texture);
+    st.armPlacement(ld.ref);
+    return true;
+  },
+  sessionStamps: [] as string[],
+  stampSeq: 0,
+  seenStamps: {} as Record<string, number>,
+  markStampSeen: (id) =>
+    set((st) => ({ seenStamps: { ...st.seenStamps, [id]: st.stampSeq } })),
   sim: { playing: false, side: 1 as 1 | 2, objectivesDone: {}, messages: [], roundOver: null, timeLeft: null, avatar: null, runId: 0, paused: false, dirty: false },
   simStart: (side) => {
     if (!hasPlayedOnce()) markPlayedOnce();
@@ -893,6 +1066,18 @@ export const useProject = create<ProjectState>((set) => ({
               v && typeof v === "object" && Array.isArray((v as SelectionDef).min) && Array.isArray((v as SelectionDef).max))
           ) as Record<string, SelectionDef>
         : {},
+      stamps: (p.stamps && typeof p.stamps === "object" && !Array.isArray(p.stamps))
+        ? Object.fromEntries(
+            Object.entries(p.stamps).filter(([, v]) => {
+              const s = v as Partial<StampDef>;
+              return s && typeof s === "object" && typeof s.name === "string" &&
+                Array.isArray(s.anchor) && Array.isArray(s.size) &&
+                Array.isArray(s.entities) && Array.isArray(s.worldBrushes) && Array.isArray(s.src);
+            })
+          ) as Record<string, StampDef>
+        : {},
+      sessionStamps: [],
+      seenStamps: {},
       generatedSkies: Array.isArray(p.generatedSkies)
         ? (p.generatedSkies as GeneratedSky[]).filter((s) => s && typeof s.name === "string" && typeof s.description === "string")
         : [],
@@ -985,75 +1170,12 @@ export const useProject = create<ProjectState>((set) => ({
     const st = useProject.getState();
     const snap = st.copyGhost;
     if (!snap) return false;
-    const normYaw = ((Math.round(yaw / 30) * 30) % 360 + 360) % 360; // 12 stops
-    const r8 = (v: number) => Math.round(v);
-    const delta: GizmoV3 = [r8(origin[0] - snap.anchor[0]), r8(origin[1] - snap.anchor[1]), r8(origin[2] - snap.anchor[2])];
-    const rotAll = (brushes: Brush[]): Brush[] =>
-      brushes.map((b) => translateBrush(rotateBrushYaw(cloneBrush(b), snap.anchor, normYaw), delta));
-    // Contact snap for the whole stamp (brushes only; entities ride along).
-    let snapExtra: GizmoV3 = [0, 0, 0];
-    if (!st.allowOverlap) {
-      const fresh = rotAll(snap.worldBrushes);
-      const boxes = fresh.map((b) => brushContactBox(b)).filter((x): x is ContactBox => !!x);
-      const union = unionContact(boxes);
-      if (union) {
-        // Magnetize to contact (same rule as brick drops): near-touching
-        // stamps land flush; deeper overlaps stay blocked below.
-        const s = snapShift(union, obstacleBoxes(st.mapDoc));
-        if (s[0] || s[1] || s[2]) snapExtra = [s[0], s[1], s[2]];
-      }
-      const moved = fresh.map((b) => translateBrush(b, snapExtra));
-      if (moved.some((b) => st.mapDoc.worldBrushes.some((o) => brushesOverlap(b, o)))) {
-        if (!quiet) set({ toast: { id: Date.now(), text: "Blocked: overlaps existing geometry — tick Allow overlaps to place it" } });
-        return false;
-      }
+    const res = buildStampPlacement(st.mapDoc, st.allowOverlap, snap, st.mapDoc.entities, origin, yaw);
+    if (!res.ok) {
+      if (!quiet) set({ toast: { id: Date.now(), text: "Blocked: overlaps existing geometry — tick Allow overlaps to place it" } });
+      return false;
     }
-    const rot = (p: GizmoV3): GizmoV3 => {
-      // Rotate about the anchor, then translate: p' = R(yaw)·(p − anchor) + anchor + delta.
-      const q = rotatePointZ(p, snap.anchor, normYaw);
-      return [r8(q[0] + delta[0]), r8(q[1] + delta[1]), r8(q[2] + delta[2])];
-    };
-    // Fresh targetname stems so clones never share a link graph with the source
-    // (two passes: assign every stem first, so forward refs remap too).
-    const takenSrc: EntityInstance[] = [...st.mapDoc.entities];
-    const stems = new Map<string, string>();
-    for (const e of snap.entities) {
-      const tn = e.fields["targetname"];
-      if (tn && !stems.has(tn)) {
-        const fresh = uniqueStem(takenSrc, tn);
-        stems.set(tn, fresh);
-        takenSrc.push({ id: `stem_${fresh}`, classname: e.classname, origin: [0, 0, 0], fields: { targetname: fresh } });
-      }
-    }
-    const remap = (v: string) => stems.get(v) ?? v;
-    const num = (parts: string[], i: number, fb: number) => {
-      const v = parseFloat(parts[i] ?? "");
-      return Number.isFinite(v) ? r8(v) : fb;
-    };
-    const newEntities = snap.entities.map((e) => {
-      const fields: Record<string, string> = {};
-      for (const [k, v] of Object.entries(e.fields)) fields[k] = remap(v);
-      // Facing rotates with the arrangement (JKA yaw), kept only when present.
-      if (normYaw !== 0 && fields["angle"] !== undefined) {
-        const a = parseFloat(fields["angle"]);
-        if (Number.isFinite(a)) fields["angle"] = String((((Math.round(a) + normYaw) % 360) + 360) % 360);
-      }
-      const op = (e.fields["origin"] ?? "").trim().split(/\s+/);
-      const o0: GizmoV3 = op[0]
-        ? rot([num(op, 0, origin[0]), num(op, 1, origin[1]), num(op, 2, origin[2])])
-        : [origin[0], origin[1], origin[2]];
-      const o: GizmoV3 = [o0[0] + snapExtra[0], o0[1] + snapExtra[1], o0[2] + snapExtra[2]];
-      delete fields["origin"]; // buildPlacedEntity syncs it from the new origin
-      const inst = buildPlacedEntity(e.classname, o, fields);
-      if (e.brushes?.length) {
-        inst.brushes = rotAll(e.brushes).map((b) => translateBrush(b, snapExtra));
-      }
-      return inst;
-    });
-    const newBrushes = rotAll(snap.worldBrushes).map((b) => translateBrush(b, snapExtra));
-    const newSrc = snap.src.map((s) => s
-      ? { brick: s.brick, yaw: (s.yaw + normYaw) % 360 }
-      : (normYaw !== 0 ? { brick: null as string | null, yaw: normYaw } : null));
+    const { entities: newEntities, worldBrushes: newBrushes, src: newSrc } = res.placement;
     const base = st.mapDoc.worldBrushes.length;
     set((s) => ({
       mapDoc: {
@@ -1292,7 +1414,7 @@ export const useProject = create<ProjectState>((set) => ({
       mapDoc: entry.snapshot.mapDoc, siege: entry.snapshot.siege,
       teamConfigs: entry.snapshot.teamConfigs, icarusScripts: entry.snapshot.icarusScripts,
       presets: entry.snapshot.presets, generatedSkies: entry.snapshot.generatedSkies, groups: entry.snapshot.groups,
-      modelPack: entry.snapshot.modelPack ?? {},
+      modelPack: entry.snapshot.modelPack ?? {}, stamps: entry.snapshot.stamps ?? {},
       brushTint: entry.snapshot.brushTint, brushSrc: entry.snapshot.brushSrc,
       selectedId: null, selectedIds: [], selectedWorld: [],
       undoDepth: past.length, redoDepth: future.length
@@ -1309,7 +1431,7 @@ export const useProject = create<ProjectState>((set) => ({
       mapDoc: entry.snapshot.mapDoc, siege: entry.snapshot.siege,
       teamConfigs: entry.snapshot.teamConfigs, icarusScripts: entry.snapshot.icarusScripts,
       presets: entry.snapshot.presets, generatedSkies: entry.snapshot.generatedSkies, groups: entry.snapshot.groups,
-      modelPack: entry.snapshot.modelPack ?? {},
+      modelPack: entry.snapshot.modelPack ?? {}, stamps: entry.snapshot.stamps ?? {},
       brushTint: entry.snapshot.brushTint, brushSrc: entry.snapshot.brushSrc,
       selectedId: null, selectedIds: [], selectedWorld: [],
       undoDepth: past.length, redoDepth: future.length
@@ -1330,7 +1452,7 @@ useProject.subscribe((s, prev) => {
   if (historySuppressOnce) { historySuppressOnce = false; return; }
   const changed = s.mapDoc !== prev.mapDoc || s.siege !== prev.siege ||
     s.teamConfigs !== prev.teamConfigs || s.icarusScripts !== prev.icarusScripts ||
-    s.presets !== prev.presets || s.groups !== prev.groups || s.brushTint !== prev.brushTint ||
+    s.presets !== prev.presets || s.stamps !== prev.stamps || s.groups !== prev.groups || s.brushTint !== prev.brushTint ||
     s.brushSrc !== prev.brushSrc;
   if (!changed) return;
   const label = pendingHistoryLabel ?? `edit#${++historyEditSeq}`;

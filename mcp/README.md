@@ -61,6 +61,8 @@ dressing-follow --project F --brick ID [--anchor SUBSTR] [--region ... | --sel N
 align-brushes --project F --axis x|y --edge min|max|center [--to N] [--region ... | --sel NAME | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)
 distribute-brushes --project F --axis x|y --mode center|edge [--region ... | --sel NAME | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)
 array-place --project F --brick ID --at x,y,z --along dx,dy,dz --count N [--rows R --row-step dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
+stamp-place --project F --stamp NAME --at x,y,z [--yaw N] [--allow-overlaps] [--dry-run] (--out F | --in-place | --stdout)
+mirror-brushes --project F --axis x|y [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--dry-run] (--out F | --in-place | --stdout)
 pack-project --project F --out F.pk3 [--bsp F.bsp] [--long-name T] [--fraglimit N]
 run --project F --recipe R.json [--dry-run] (--out F | --in-place | --stdout)
 selection-save --project F --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)
@@ -118,8 +120,9 @@ Supported step ops: all mutating builders (`place-*`, `brush-box`,
 `delete-entity`, `sky-set/generate`, `siege-*`, `teamconfig-*`,
 `worldspawn-set`, `paint-faces`, `capture-zone`, `dressing-follow`,
 `align/distribute-brushes`, `array-place`, `overlap-resolve`,
-`selection-save/delete`) plus read-only `validate` / `inspect` checkpoints.
-`pack-project` is excluded (different artifact — pack separately).
+`selection-save/delete`, `stamp-place`, `mirror-brushes`) plus read-only
+`validate` / `inspect` checkpoints. `pack-project` is excluded (different
+artifact — pack separately).
 
 ## Named selections (--sel)
 
@@ -134,6 +137,26 @@ Selections live in the project file (`selections` section; the editor
 preserves them on save) and resolve on every region-capable command, MCP tool,
 and recipe step. `--region` and `--sel` are mutually exclusive.
 
+## Saved stamps + mirroring
+
+Stamps are named fragments of dropped geometry, saved in the editor (Place
+tab → Saved stamps, from the selection or a picked-up copy) and persisted in
+the project file (`stamps` section). `stamp-place` drops one with the same
+contact-snap + overlap rules as a Toolbox placement (targetnames remapped so
+clones never share the source's link graph); repeat with `--yaw`.
+
+```sh
+node mcp/dist/cli.js stamp-place --project m.embeemap.json --stamp hut --at 2000,2000,0 --out draft.embeemap.json
+node mcp/dist/cli.js mirror-brushes --project m.embeemap.json --axis x --sel corner --in-place
+```
+
+`mirror-brushes` mirrors world geometry in place across the region's center
+plane: overlapping world brushes, point entities with origins inside, and
+overlapping brush-entity brushes (origins stay put). Yaw mirrors across the
+plane; brush-face texture alignment mirrors with the geometry (re-point faces
+that read backwards). In the editor, `M` / `Shift+M` mirror-copy the
+selection across X / Y, and `D` re-arms whatever landed last.
+
 Examples:
 
 ```sh
@@ -146,7 +169,7 @@ node mcp/dist/cli.js place-brick --project mymap.embeemap.json --brick floor --a
 node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --plane xy --rect 576,576,768,768 --mode out --out draft.embeemap.json
 ```
 
-## MCP tools (49)
+## MCP tools (50)
 
 Read: `project_validate`, `project_inspect`, `project_read`, `map_export`,
 `siege_export`, `palette_list`, `registry_list`, `sky_list`, `faces_query`,
@@ -159,7 +182,7 @@ Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `teamconfig_class_add`, `teamconfig_class_remove`, `project_pack`, `skybox_place`,
 `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `dressing_follow`,
 `align_brushes`, `distribute_brushes`, `array_place`, `run_recipe`,
-`selection_save`, `selection_delete`.
+`selection_save`, `selection_delete`, `stamp_place`, `mirror_brushes`.
 
 Every tool result is `{ content: [{ type: "text", text: "<envelope JSON>" }], isError }`
 where `isError` mirrors `envelope.ok`. Stdout carries protocol messages only.

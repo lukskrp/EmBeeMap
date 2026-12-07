@@ -8,6 +8,7 @@ import { buildPalette, filterPalette, isNpcClassname } from "../lib/palette";
 import { BRICK_DEFS, brickDef, brickIdFromRef, brickRef, isBrickRef } from "../lib/bricks";
 import { GLASS_DEFS, glassDef, glassIdFromRef, glassRef, isGlassRef } from "../lib/glass";
 import { KIT_DEFS, isKitRef, kitDef, kitIdFromRef, kitRef } from "../lib/kits";
+import { stampIdFromRef, stampRef } from "../lib/stamps";
 import { entityColor } from "../lib/registry";
 import { addWebPk3s, assetIndex, findModelRefs, isTauri, scanTauriAssetDir, searchModels } from "../lib/assets";
 import { modelBasename, modelKeyFromRef, modelRef } from "../lib/modelPlace";
@@ -21,11 +22,15 @@ function dot(classname: string): string {
   return `rgb(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)})`;
 }
 
-/** Red dot: shows while its group holds models newer than the last view. */
-function NewDot({ groupId, active }: { groupId: string; active: boolean }) {
-  const seq = useProject((s) => s.modelImportSeq);
-  const seen = useProject((s) => s.seenModelGroups[groupId] ?? -1);
-  const mark = useProject((s) => s.markModelGroupSeen);
+/** Red dot: shows while its section holds items newer than the last view. */
+function NewDot({ groupId, active, seq, seen, onSeen, title }: {
+  groupId: string;
+  active: boolean;
+  seq: number;
+  seen: number;
+  onSeen: (groupId: string) => void;
+  title?: string;
+}) {
   const ref = useRef<HTMLSpanElement>(null);
   const show = active && seq > 0 && seen < seq;
   useEffect(() => {
@@ -36,7 +41,7 @@ function NewDot({ groupId, active }: { groupId: string; active: boolean }) {
     const io = new IntersectionObserver((es) => {
       for (const e of es) {
         if (e.isIntersecting) {
-          if (!timer) timer = setTimeout(() => mark(groupId), 1200);
+          if (!timer) timer = setTimeout(() => onSeen(groupId), 1200);
         } else if (timer) {
           clearTimeout(timer);
           timer = null;
@@ -48,15 +53,22 @@ function NewDot({ groupId, active }: { groupId: string; active: boolean }) {
       io.disconnect();
       if (timer) clearTimeout(timer);
     };
-  }, [show, groupId, mark]);
+  }, [show, groupId, onSeen]);
   if (!show) return null;
   return (
     <span
       ref={ref}
-      title="new in this update"
+      title={title ?? "new in this update"}
       style={{ display: "inline-block", width: 8, height: 8, borderRadius: 4, background: "#ef4444", flexShrink: 0 }}
     />
   );
+}
+
+function ModelNewDot({ groupId, active }: { groupId: string; active: boolean }) {
+  const seq = useProject((s) => s.modelImportSeq);
+  const seen = useProject((s) => s.seenModelGroups[groupId] ?? -1);
+  const mark = useProject((s) => s.markModelGroupSeen);
+  return <NewDot groupId={groupId} active={active} seq={seq} seen={seen} onSeen={mark} />;
 }
 
 const MODEL_GROUPS: { id: string; cat: ModelCategory; title: string; hint: string }[] = [
@@ -153,7 +165,7 @@ function ImportedModels({ query }: { query: string }) {
         return (
           <div key={g.id} style={{ marginTop: 6 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#9aa", textTransform: "uppercase", letterSpacing: 0.5 }}>
-              <NewDot groupId={g.id} active={list.length > 0} />
+              <ModelNewDot groupId={g.id} active={list.length > 0} />
               <span>{g.title} ({list.length})</span>
             </div>
             <div style={{ fontSize: 10, color: "#5b6470", marginBottom: 2 }}>{g.hint}</div>
@@ -198,6 +210,108 @@ function ImportedModels({ query }: { query: string }) {
   );
 }
 
+/**
+ * Saved stamps: named fragments captured from the selection (or a picked-up
+ * copy), placed like kits (armed ghost, drag paint, overlap rule). Session-new
+ * stamps get a red dot per row until first viewed.
+ */
+function SavedStamps({ query }: { query: string }) {
+  const stamps = useProject((s) => s.stamps);
+  const saveStamp = useProject((s) => s.saveStamp);
+  const deleteStamp = useProject((s) => s.deleteStamp);
+  const placeArmed = useProject((s) => s.placeArmed);
+  const armPlacement = useProject((s) => s.armPlacement);
+  const cancelPlacement = useProject((s) => s.cancelPlacement);
+  const selectedIds = useProject((s) => s.selectedIds);
+  const selectedWorld = useProject((s) => s.selectedWorld);
+  const copyGhost = useProject((s) => s.copyGhost);
+  const sessionStamps = useProject((s) => s.sessionStamps);
+  const stampSeq = useProject((s) => s.stampSeq);
+  const seenStamps = useProject((s) => s.seenStamps);
+  const markStampSeen = useProject((s) => s.markStampSeen);
+  const [name, setName] = useState("");
+
+  const list = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const all = Object.values(stamps).sort((a, b) => a.name.localeCompare(b.name));
+    if (!q) return all;
+    return all.filter((s) => s.name.toLowerCase().includes(q) || (s.note ?? "").toLowerCase().includes(q));
+  }, [stamps, query]);
+
+  const canSave = copyGhost !== null || selectedIds.length > 0 || selectedWorld.length > 0;
+
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <div style={{ fontSize: 11, color: "#9aa", textTransform: "uppercase", letterSpacing: 0.5 }}>
+        — Saved stamps — ({list.length})
+      </div>
+      <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
+        <input
+          placeholder="stamp name…"
+          value={name}
+          onChange={(e) => setName(e.target.value.replace(/[^A-Za-z0-9_-]/g, ""))}
+          style={{ flex: 1, fontSize: 12 }}
+          title="Name for the stamp (letters, digits, _ -)"
+        />
+        <button
+          className="secondary"
+          style={{ fontSize: 12, flexShrink: 0 }}
+          disabled={!canSave}
+          title={copyGhost ? "save the picked-up copy as a stamp" : selectedIds.length || selectedWorld.length ? `save the current selection (${selectedIds.length + selectedWorld.length} pieces) as a stamp` : "select something (or pick up a copy with C) first"}
+          onClick={() => {
+            const id = saveStamp(name.trim() || undefined);
+            if (id) setName("");
+          }}
+        >
+          save {copyGhost ? "copy" : "selection"}
+        </button>
+      </div>
+      {list.map((s) => {
+        const ref = stampRef(s.name);
+        const armed = placeArmed === ref;
+        const isNew = sessionStamps.includes(s.name);
+        return (
+          <div key={s.name} style={{ display: "flex", gap: 6, alignItems: "center", width: "100%", fontSize: 12, marginTop: 4 }}>
+            <NewDot
+              groupId={`stamp:${s.name}`}
+              active={isNew}
+              seq={stampSeq}
+              seen={seenStamps[s.name] ?? -1}
+              onSeen={markStampSeen}
+              title="saved this session"
+            />
+            <button
+              className={armed ? "" : "secondary"}
+              style={{ display: "flex", gap: 6, alignItems: "center", flex: 1, minWidth: 0, textAlign: "left", fontSize: 12 }}
+              title={armed ? `placing stamp "${s.name}" — click to disarm` : `stamp "${s.name}" (${s.entities.length} entities, ${s.worldBrushes.length} brushes)`}
+              onClick={() => (armed ? cancelPlacement() : armPlacement(ref))}
+            >
+              <span style={{ width: 10, height: 10, borderRadius: 2, background: "#a78bfa", flexShrink: 0 }} />
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.name}</span>
+              <span style={{ color: "#9aa", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                · E{s.entities.length} B{s.worldBrushes.length}{s.note ? ` · ${s.note}` : ""}
+              </span>
+            </button>
+            <button
+              className="secondary"
+              style={{ fontSize: 11, flexShrink: 0 }}
+              title={`delete stamp "${s.name}"`}
+              onClick={() => deleteStamp(s.name)}
+            >
+              del
+            </button>
+          </div>
+        );
+      })}
+      {list.length === 0 && (
+        <div style={{ fontSize: 11, color: "#5b6470", marginTop: 4 }}>
+          {query ? "No stamps match." : "Empty — select geometry and save it, or pick up a copy (C) first."}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function PlacePanel() {
   const placeArmed = useProject((s) => s.placeArmed);
   const armPlacement = useProject((s) => s.armPlacement);
@@ -230,6 +344,9 @@ export default function PlacePanel() {
   const armedBrick = placeArmed ? brickIdFromRef(placeArmed) : null;
   const armedGlass = placeArmed ? glassIdFromRef(placeArmed) : null;
   const armedModel = placeArmed ? modelKeyFromRef(placeArmed) : null;
+  const armedStampId = placeArmed ? stampIdFromRef(placeArmed) : null;
+  const stamps = useProject((s) => s.stamps);
+  const armedStampName = armedStampId ? stamps[armedStampId]?.name ?? armedStampId : null;
 
   const brickEntries = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -279,7 +396,7 @@ export default function PlacePanel() {
             ? <>placing <b>{brickDef(armedBrick).label}</b> — click or drag on the green floor to drop slabs (stays armed for multi-drops), then press ▶ to walk on it.</>
             : armedGlass
               ? <>placing <b>{glassDef(armedGlass).label}</b> ({glassDef(armedGlass).breakable ? `breakable · health ${glassDef(armedGlass).health}` : "unbreakable"}) — click or drag to drop glass (stays armed).</>
-              : <>placing <b>{armedKit ? kitDef(armedKit).label : armedModel ? `${modelBasename(armedModel)} (misc_model)` : placeArmed}</b> — click or drag in the viewport to drop (stays armed
+              : <>placing <b>{armedKit ? kitDef(armedKit).label : armedModel ? `${modelBasename(armedModel)} (misc_model)` : armedStampName ? `stamp "${armedStampName}"` : placeArmed}</b> — click or drag in the viewport to drop (stays armed
             for multi-drops)</>}
           <div style={{ marginTop: 4, display: "flex", gap: 6 }}>
             <button className="secondary" style={{ fontSize: 12 }} onClick={donePlacing}>done (Esc)</button>
@@ -322,6 +439,7 @@ export default function PlacePanel() {
       )}
       <div style={{ fontSize: 11, color: "#9aa", marginBottom: 4 }}>{entries.length} of {PALETTE.length}</div>
       <ImportedModels query={query} />
+      <SavedStamps query={query} />
       <div style={{ maxHeight: 560, overflowY: "auto" }}>
         {(["structures", "props"] as const).map((g) => {
           const list = brickEntries.filter((b) => b.group === g);

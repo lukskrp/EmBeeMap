@@ -41,6 +41,7 @@ import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
 import { readFileSync } from "node:fs";
 import { parseRecipe, runRecipeSteps, RecipeStepError, type RecipeStepResult } from "./ops/recipe";
+import { stampPlaceOp, mirrorBrushesOp } from "./ops/stamp";
 import { selectionSaveOp, selectionListOp, selectionDeleteOp, selectionSaveArgs } from "./ops/selections";
 import { CodedError, type Envelope } from "./envelope";
 import { commitChange, normalizeEditorArrays, parseNumber, parseSide, parseVec3, resolveRegion, resolveWriteTarget, validateNow } from "./ops/common";
@@ -153,6 +154,8 @@ usage: embee [--json] <command> [options]
   align-brushes --project F --axis x|y --edge min|max|center [--to N] [--region ... | --sel NAME | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)
   distribute-brushes --project F --axis x|y --mode center|edge [--region ... | --sel NAME | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)
   array-place --project F --brick ID --at x,y,z --along dx,dy,dz --count N [--rows R --row-step dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
+  stamp-place --project F --stamp NAME --at x,y,z [--yaw N] [--allow-overlaps] [--dry-run] (--out F | --in-place | --stdout)
+  mirror-brushes --project F --axis x|y [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--dry-run] (--out F | --in-place | --stdout)
   worldspawn-set --project F --key K [--value V | --delete] (--out F | --in-place | --stdout)
   overlap-resolve --project F [--max-rounds N] [--strict] (--out F | --in-place | --stdout)
   run --project F --recipe R.json [--dry-run] (--out F | --in-place | --stdout)
@@ -203,6 +206,8 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "align-brushes": "usage: embee [--json] align-brushes --project <file> --axis x|y --edge min|max|center [--to N] [--region ... | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)",
   "distribute-brushes": "usage: embee [--json] distribute-brushes --project <file> --axis x|y --mode center|edge [--region ... | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)",
   "array-place": "usage: embee [--json] array-place --project <file> --brick <id> --at x,y,z --along dx,dy,dz --count N [--rows R --row-step dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)",
+  "stamp-place": "usage: embee [--json] stamp-place --project <file> --stamp <name> --at x,y,z [--yaw N] [--allow-overlaps] [--dry-run] (--out F | --in-place | --stdout)",
+  "mirror-brushes": "usage: embee [--json] mirror-brushes --project <file> --axis x|y [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--dry-run] (--out F | --in-place | --stdout)",
   "worldspawn-set": "usage: embee [--json] worldspawn-set --project <file> --key K [--value V | --delete] (--out F | --in-place | --stdout)",
   "overlap-resolve": "usage: embee [--json] overlap-resolve --project <file> [--max-rounds N] [--strict] (--out F | --in-place | --stdout)",
   "run": "usage: embee [--json] run --project <file> --recipe <file.json> [--dry-run] (--out F | --in-place | --stdout)",
@@ -1539,6 +1544,44 @@ async function main(): Promise<number> {
           for (const l of humanIssues(env)) console.log(l);
         }
         return env.ok ? 0 : 1;
+      }
+      case "stamp-place": {
+        checkOpts(opts, cmd, ["project", "stamp", "at", "yaw", "allow-overlaps", "dry-run", "out", "stdout", "in-place"]);
+        const stamp = optString(opts, "stamp");
+        if (!stamp) throw new CodedError("USAGE", "missing --stamp <name>");
+        const atS = optString(opts, "at");
+        if (!atS) throw new CodedError("USAGE", "missing --at x,y,z");
+        const yawS = optString(opts, "yaw");
+        const buildArgs = () => ({
+          stamp,
+          at: parseVec3(atS, "--at", true),
+          yaw: yawS === undefined ? undefined : parseNumber(yawS, "--yaw"),
+          allowOverlap: optFlag(opts, "allow-overlaps") === true,
+        });
+        if (optFlag(opts, "dry-run") === true) {
+          const { code, envelope } = runPreview(cmd, opts, (proj) => stampPlaceOp(proj, buildArgs()));
+          return finishPreview({ code, envelope }, flags.json, cmd);
+        }
+        const { envelope } = runMutating(cmd, opts, (proj) => stampPlaceOp(proj, buildArgs()));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "mirror-brushes": {
+        checkOpts(opts, cmd, ["project", "region", "sel", "axis", "dry-run", "out", "stdout", "in-place"]);
+        const axisS = optString(opts, "axis");
+        if (axisS !== "x" && axisS !== "y") throw new CodedError("USAGE", "--axis must be x or y");
+        const buildArgs = (proj: LoadedProject) => ({
+          region: optString(opts, "region"),
+          sel: optString(opts, "sel"),
+          axis: axisS,
+        });
+        if (optFlag(opts, "dry-run") === true) {
+          const { code, envelope } = runPreview(cmd, opts, (proj) => mirrorBrushesOp(proj, buildArgs(proj)));
+          return finishPreview({ code, envelope }, flags.json, cmd);
+        }
+        const { envelope } = runMutating(cmd, opts, (proj) => mirrorBrushesOp(proj, buildArgs(proj)));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
       }
       case "run": {
         checkOpts(opts, cmd, ["project", "recipe", "dry-run", "out", "stdout", "in-place"]);

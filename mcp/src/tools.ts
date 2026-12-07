@@ -25,6 +25,7 @@ import { supportScanOp } from "./ops/support";
 import { facesQueryOp } from "./ops/faces";
 import { paintFacesOp } from "./ops/paint";
 import { overlapResolveOp } from "./ops/resolve";
+import { stampPlaceOp, mirrorBrushesOp } from "./ops/stamp";
 import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
 import { readFileSync } from "node:fs";
@@ -317,6 +318,29 @@ export const TOOLS: ToolDef[] = [
       value: s("new string value (mutually exclusive with remove)"),
       remove: b("delete the key instead"),
     }, required: ["project", "key"] },
+  },
+  {
+    name: "stamp_place",
+    description: "Stamp a saved stamp fragment (Place tab library) at a point: world brushes + linked entities, contact-snapped, overlap-blocked unless allowOverlaps, targetnames remapped so clones never share the source's link graph.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      stamp: s("stamp name (Place tab → Saved stamps)"),
+      at: vec("drop point [x,y,z]; the fragment anchor lands on it"),
+      yaw: { type: "number", description: "0-359, normalized to 30-degree stops (default 0)" },
+      allowOverlap: b("skip contact snap and overlap block"),
+      dryRun: b("preview placement only; mutually exclusive with out/inPlace"),
+    }, required: ["project", "stamp", "at"] },
+  },
+  {
+    name: "mirror_brushes",
+    description: "Mirror world geometry in place across a region's center plane: world brushes overlapping the region, point entities with origins inside it, and overlapping brush-entity brushes (origins stay put). Same ids, same links; entity yaw mirrors across the plane.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "bbox [x0,y0,z0,x1,y1,z1]; mirrors across its center plane" },
+      sel: s("saved selection name (see selection_save); mutually exclusive with region"),
+      axis: { type: "string", enum: ["x", "y"], description: "mirror axis" },
+      dryRun: b("preview counts only; mutually exclusive with out/inPlace"),
+    }, required: ["project", "axis"] },
   },
   {
     name: "overlap_resolve",
@@ -697,6 +721,40 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
         strict: args["strict"] === true,
       });
     });
+    case "stamp_place": {
+      if (args["dryRun"] === true && (args["out"] !== undefined || args["inPlace"] === true)) {
+        throw new CodedError("USAGE", "stamp_place: dryRun takes no write target (drop out/inPlace)");
+      }
+      const stampRaw = str(args["stamp"]);
+      if (!stampRaw) throw new CodedError("USAGE", "stamp is required");
+      const yawRaw = args["yaw"];
+      const buildArgs = () => ({
+        stamp: stampRaw,
+        at: parseVec3(vecArg(args["at"], "at"), "at", true),
+        yaw: typeof yawRaw === "number" ? yawRaw : undefined,
+        allowOverlap: args["allowOverlap"] === true,
+      });
+      if (args["dryRun"] === true) {
+        const proj = load(args);
+        return previewOp(proj, (p) => stampPlaceOp(p, buildArgs()));
+      }
+      return writeOp(args, name, (proj) => stampPlaceOp(proj, buildArgs()));
+    }
+    case "mirror_brushes": {
+      if (args["dryRun"] === true && (args["out"] !== undefined || args["inPlace"] === true)) {
+        throw new CodedError("USAGE", "mirror_brushes: dryRun takes no write target (drop out/inPlace)");
+      }
+      const buildArgs = (proj: ReturnType<typeof load>) => ({
+        region: args["region"],
+        sel: str(args["sel"]),
+        axis: args["axis"],
+      });
+      if (args["dryRun"] === true) {
+        const proj = load(args);
+        return previewOp(proj, (p) => mirrorBrushesOp(p, buildArgs(p)));
+      }
+      return writeOp(args, name, (proj) => mirrorBrushesOp(proj, buildArgs(proj)));
+    }
     case "paint_faces": {
       const to = str(args["to"]);
       if (!to) throw new CodedError("USAGE", "to is required");

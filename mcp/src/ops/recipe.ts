@@ -23,6 +23,7 @@ import { overlapResolveOp } from "./resolve";
 import { worldspawnSetOp, skySetOp, skyGenerateOp, siegeBlockSetOp, teamConfigSetOp, teamConfigSeedOp, teamClassAddOp, teamClassRemoveOp } from "./world";
 import { siegeObjectiveAddOp } from "./siege";
 import { selectionSaveOp, selectionDeleteOp, selectionSaveArgs } from "./selections";
+import { stampPlaceOp, mirrorBrushesOp } from "./stamp";
 
 export interface RecipeStep {
   op: string;
@@ -62,7 +63,7 @@ export const RECIPE_OPS = [
   "teamconfig-set", "teamconfig-seed", "teamconfig-class-add", "teamconfig-class-remove",
   "worldspawn-set", "paint-faces", "capture-zone", "dressing-follow",
   "align-brushes", "distribute-brushes", "array-place", "overlap-resolve",
-  "selection-save", "selection-delete",
+  "selection-save", "selection-delete", "stamp-place", "mirror-brushes",
   "validate", "inspect",
 ] as const;
 
@@ -432,6 +433,17 @@ export function runRecipeStep(proj: LoadedProject, op: string, args: Record<stri
     case "selection-delete": return selectionDeleteOp(proj, {
       name: reqStr(args, "name", op, step),
     });
+    case "stamp-place": return stampPlaceOp(proj, {
+      stamp: reqStr(args, "stamp", op, step),
+      at: reqVec(args, "at", true, op, step),
+      yaw: optNum(args, "yaw", op, step),
+      allowOverlap: args["allowOverlap"] === true || args["allowOverlaps"] === true,
+    });
+    case "mirror-brushes": {
+      const axis = args["axis"];
+      if (axis !== "x" && axis !== "y") throw usg(step, op, `"axis" must be x or y`);
+      return mirrorBrushesOp(proj, { region: args["region"], sel: args["sel"], axis });
+    }
     case "validate": {
       const env = validateOp(proj);
       return { kind: "validate", ok: env.ok, errors: env.data?.errorCount, warnings: env.data?.warningCount };

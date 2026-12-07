@@ -124,7 +124,7 @@ export default function App() {
     const s = useProject.getState();
     return {
       mapDoc, siege, teamConfigs, icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
-      modelPack: s.modelPack, selections: s.selections,
+      modelPack: s.modelPack, selections: s.selections, stamps: s.stamps,
       editor: { layers, groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc }
     };
   };

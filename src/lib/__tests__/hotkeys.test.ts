@@ -26,6 +26,12 @@ describe("hotkey registry", () => {
     expect(matchesAction("sim:pauseToggle", k("P"))).toBe(true);
     expect(matchesAction("sim:pauseToggle", k("p", true))).toBe(true); // modifiers don't block
     expect(matchesAction("edit:undo", k("z", true))).toBe(true);
+    expect(matchesAction("place:repeatLast", k("d"))).toBe(true);
+    expect(matchesAction("place:repeatLast", k("D"))).toBe(true);
+    expect(matchesAction("selection:mirrorX", k("m"))).toBe(true);
+    expect(matchesAction("selection:mirrorX", k("m", false, true))).toBe(true); // non-strict: shift ignored
+    expect(matchesAction("selection:mirrorY", k("m", false, true))).toBe(true);
+    expect(matchesAction("selection:mirrorY", k("m"))).toBe(false); // bare M is the X mirror
     expect(matchesAction("edit:undo", k("Z", true))).toBe(true);
     expect(matchesAction("edit:undo", k("z", true, true))).toBe(false); // that's redo
     expect(matchesAction("edit:undo", k("z"))).toBe(false); // no modifier, no undo
@@ -41,8 +47,8 @@ describe("hotkey registry", () => {
     expect(ids).toEqual(new Set<ShortcutId>([
       "tool:select", "tool:move", "tool:box", "tool:face", "tool:copy", "tool:terraform",
       "box:toggleMode", "cut:toggleSide",
-      "selection:delete", "selection:group",
-      "sim:pauseToggle", "edit:undo", "edit:redo", "place:allowOverlap", "place:faceSnap", "escape"
+      "selection:delete", "selection:group", "selection:mirrorX", "selection:mirrorY",
+      "sim:pauseToggle", "edit:undo", "edit:redo", "place:allowOverlap", "place:faceSnap", "place:repeatLast", "escape"
     ]));
     for (const s of SHORTCUTS) {
       expect(s.label.length).toBeGreaterThan(0);

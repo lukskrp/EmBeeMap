@@ -22,6 +22,9 @@ export type ShortcutId =
   | "edit:redo"
   | "place:allowOverlap"
   | "place:faceSnap"
+  | "place:repeatLast"
+  | "selection:mirrorX"
+  | "selection:mirrorY"
   | "escape";
 
 export interface KeyBinding {
@@ -63,6 +66,9 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "edit:redo", label: "Redo edit", hint: "Ctrl+Shift+Z", description: "Re-applies an undone edit. Any new edit clears the redo stack.", defaults: [{ key: "y", ctrl: true, shift: false, strict: true }, { key: "z", ctrl: true, shift: true, strict: true }] },
   { id: "place:allowOverlap", label: "Toggle Allow overlaps", hint: "O", description: "Lets new drops interpenetrate existing solids (default off: drops snap flush, overlaps block).", defaults: [{ key: "o", ctrl: false, shift: false, strict: false }] },
   { id: "place:faceSnap", label: "Toggle Face snap", hint: "F", description: "Drops starting on a face seat flush against it (default on: side faces dock, off: center on hit).", defaults: [{ key: "f", ctrl: false, shift: false, strict: false }] },
+  { id: "place:repeatLast", label: "Repeat last drop", hint: "D", description: "Re-arms whatever landed last, with its texture.", defaults: [{ key: "d", ctrl: false, shift: false, strict: false }] },
+  { id: "selection:mirrorX", label: "Mirror-copy selection across X", hint: "M", description: "Duplicates the selection mirrored across its X center (fresh ids, remapped links).", defaults: [{ key: "m", ctrl: false, shift: false, strict: false }] },
+  { id: "selection:mirrorY", label: "Mirror-copy selection across Y", hint: "Shift+M", description: "Duplicates the selection mirrored across its Y center.", defaults: [{ key: "m", ctrl: false, shift: true, strict: true }] },
   { id: "escape", label: "Cancel / exit", hint: "Esc", description: "Closes menu, cancels drag/armed tool, clears selection — or exits play.", defaults: [{ key: "Escape", ctrl: false, shift: false, strict: false }] },
 ];
 

@@ -1,7 +1,7 @@
 // EmBeeMap project file (.embeemap.json): the whole editable project in one JSON doc.
 // Exports (.map/.siege/.pk3) are DERIVED artifacts; this file is the source of truth.
 // See specs/workflow-spec.md.
-import type { MapDoc } from "../types/entities";
+import type { MapDoc, Brush } from "../types/entities";
 import type { SiegeDef } from "../types/siege";
 import type { TeamConfig } from "../types/teamconfig";
 import type { IcarusScript } from "../types/icarus";
@@ -22,6 +22,17 @@ export interface SelectionDef {
   min: [number, number, number];
   max: [number, number, number];
   note?: string;
+}
+
+/** Saved stamp: a frozen fragment of dropped geometry (Place tab library). */
+export interface StampDef {
+  name: string;
+  note?: string;
+  anchor: [number, number, number];
+  size: [number, number, number];
+  entities: { classname: string; fields: Record<string, string>; origin?: [number, number, number]; brushes?: Brush[] }[];
+  worldBrushes: Brush[];
+  src: ({ brick: string | null; yaw: number } | null)[];
 }
 
 export interface EditorState {
@@ -46,6 +57,8 @@ export interface ProjectFile {
   modelPack?: Record<string, boolean>;
   /** Named bbox selections (CLI --sel + recipe args). Optional for back-compat. */
   selections?: Record<string, SelectionDef>;
+  /** Saved stamps (Place tab library). Optional for back-compat. */
+  stamps?: Record<string, StampDef>;
   /** AI/procedural skybox recipes (bytes derived at pack time). Optional for back-compat. */
   generatedSkies?: GeneratedSky[];
   /** Editor-only state (never exported to game files). Optional for back-compat. */
@@ -61,6 +74,8 @@ export interface ProjectSnapshot {
   modelPack?: Record<string, boolean>;
   /** Named bbox selections (CLI --sel + recipe args). Optional for back-compat. */
   selections?: Record<string, SelectionDef>;
+  /** Saved stamps (Place tab library). Optional for back-compat. */
+  stamps?: Record<string, StampDef>;
   generatedSkies?: GeneratedSky[];
   editor?: EditorState;
 }
@@ -108,6 +123,21 @@ export function parseProjectFile(text: string): ProjectFile {
       const sel = s as Record<string, unknown>;
       if (!/^[\w-]+$/.test(name) || typeof sel !== "object" || sel === null || !v3(sel["min"]) || !v3(sel["max"])) {
         throw new Error(`project file has malformed "selections" entry "${name}"`);
+      }
+    }
+  }
+  if (p["stamps"] !== undefined) {
+    if (typeof p["stamps"] !== "object" || p["stamps"] === null || Array.isArray(p["stamps"])) {
+      throw new Error('project file has malformed "stamps" section');
+    }
+    const v3 = (v: unknown): v is [number, number, number] =>
+      Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n));
+    for (const [name, s] of Object.entries(p["stamps"] as Record<string, unknown>)) {
+      const st = s as Record<string, unknown>;
+      if (!/^[\w-]+$/.test(name) || typeof st !== "object" || st === null ||
+        typeof st["name"] !== "string" || !v3(st["anchor"]) || !v3(st["size"]) ||
+        !Array.isArray(st["entities"]) || !Array.isArray(st["worldBrushes"]) || !Array.isArray(st["src"])) {
+        throw new Error(`project file has malformed "stamps" entry "${name}"`);
       }
     }
   }

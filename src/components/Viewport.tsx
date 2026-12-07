@@ -35,6 +35,7 @@ import { allChains, chainFrom, chainPoints, nearestSegment, traceChain } from ".
 import { pointInBrush, pushOut, resolvePath, SimEngine, type SimSide } from "../lib/sim";
 import { getThumbnailUrl } from "../lib/assets";
 import { isModelRef, modelBasename, modelKeyFromRef, MODEL_DROP_CLASSNAME } from "../lib/modelPlace";
+import { isStampRef, stampIdFromRef } from "../lib/stamps";
 import { getModelView, modelCacheVersion, peekModelGeometry, peekModelView } from "../lib/models/cache";
 import SimHud from "./SimHud";
 
@@ -778,6 +779,12 @@ export default function Viewport() {
           const gid = glassIdFromRef(st.placeArmed);
           return gid ? [...glassDef(gid).size] as V3 : null;
         }
+        const stampId = stampIdFromRef(st.placeArmed);
+        if (stampId) {
+          const stamp = useProject.getState().stamps[stampId];
+          if (stamp) return [...stamp.size] as V3;
+          return [16, 16, 16];
+        }
         const modelKey = modelKeyFromRef(st.placeArmed);
         if (modelKey) {
           const g = peekModelGeometry(modelKey);
@@ -829,29 +836,48 @@ export default function Viewport() {
       }
       const t = toolRef.current;
       if (t === "place" && st.placeArmed) {
+        // Repeat key re-arms whatever landed here last.
+        const noteDrop = () => {
+          const s = useProject.getState();
+          if (s.placeArmed) s.setLastDrop({ ref: s.placeArmed, texture: s.paintTexture });
+        };
         if (isKitRef(st.placeArmed)) {
           const kid = kitIdFromRef(st.placeArmed);
-          if (kid) { st.placeKit(kid, p); return true; }
-          return false;
+          if (!kid) return false;
+          st.placeKit(kid, p);
+          noteDrop();
+          return true;
         } else if (isBrickRef(st.placeArmed)) {
           const bid = brickIdFromRef(st.placeArmed);
           if (!bid) return false;
           const def = brickDef(bid);
           const at = dockedPointForBrick(p, hit);
-          return st.placeBrick(def, at, st.paintTexture ?? def.texture, dropYawRef.current, quiet).length > 0;
+          const landed = st.placeBrick(def, at, st.paintTexture ?? def.texture, dropYawRef.current, quiet).length > 0;
+          if (landed) noteDrop();
+          return landed;
         } else if (isGlassRef(st.placeArmed)) {
           const gid = glassIdFromRef(st.placeArmed);
           if (!gid) return false;
           const def = glassDef(gid);
           const at = dockedPointForBrick(p, hit);
-          return st.placeGlass(def, at, st.paintTexture ?? def.texture, dropYawRef.current, quiet) !== null;
+          const landed = st.placeGlass(def, at, st.paintTexture ?? def.texture, dropYawRef.current, quiet) !== null;
+          if (landed) noteDrop();
+          return landed;
         } else if (isModelRef(st.placeArmed)) {
           const key = modelKeyFromRef(st.placeArmed);
           if (!key) return false;
           st.placeEntityWithFields(MODEL_DROP_CLASSNAME, p, { model: key });
+          noteDrop();
           return true;
+        } else if (isStampRef(st.placeArmed)) {
+          const sid = stampIdFromRef(st.placeArmed);
+          if (!sid) return false;
+          const landed = st.placeStamp(sid, p, dropYawRef.current, quiet);
+          if (landed) noteDrop();
+          return landed;
         } else {
           st.placeEntity(st.placeArmed, p);
+          noteDrop();
           return true;
         }
       }
@@ -1480,13 +1506,20 @@ export default function Viewport() {
       if (p && hit0) {
         items.push({ label: "Place path_corner here", action: () => { const s2 = useProject.getState(); const tn = uniqueStem(s2.mapDoc.entities, "path"); s2.placeEntityWithFields("path_corner", p, { targetname: tn }); } });
         items.push({ label: "Place light here", action: () => useProject.getState().placeEntity("light", p) });
+        if (st.selectedIds.length || st.selectedWorld.length) {
+          const n = st.selectedIds.length + st.selectedWorld.length;
+          items.push({ label: `Mirror-copy selection across X (${n})`, action: () => useProject.getState().mirrorSelection("x") });
+          items.push({ label: `Mirror-copy selection across Y (${n})`, action: () => useProject.getState().mirrorSelection("y") });
+        }
         if (st.placeArmed) {
           const kid = kitIdFromRef(st.placeArmed);
           const bid = brickIdFromRef(st.placeArmed);
           const gid = glassIdFromRef(st.placeArmed);
           const mid = modelKeyFromRef(st.placeArmed);
+          const stampId = stampIdFromRef(st.placeArmed);
+          const stampName = stampId ? useProject.getState().stamps[stampId]?.name ?? stampId : null;
           items.push({
-            label: kid ? `Drop ${kitDef(kid).label} here` : bid ? `Drop ${brickDef(bid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : gid ? `Drop ${glassDef(gid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : mid ? `Drop ${modelBasename(mid)} here (misc_model)` : `Drop ${st.placeArmed} here`,
+            label: kid ? `Drop ${kitDef(kid).label} here` : bid ? `Drop ${brickDef(bid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : gid ? `Drop ${glassDef(gid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : mid ? `Drop ${modelBasename(mid)} here (misc_model)` : stampName ? `Drop stamp "${stampName}" here` : `Drop ${st.placeArmed} here`,
             action: () => {
               const s2 = useProject.getState();
               if (kid) s2.placeKit(kid, p);
@@ -1522,6 +1555,7 @@ export default function Viewport() {
                 s2.placeGlass(def, at, s2.paintTexture ?? def.texture, dropYawRef.current);
               }
               else if (mid) s2.placeEntityWithFields(MODEL_DROP_CLASSNAME, p, { model: mid });
+              else if (stampId) s2.placeStamp(stampId, p, dropYawRef.current);
               else if (s2.placeArmed) s2.placeEntity(s2.placeArmed, p);
             }
           });
@@ -2209,7 +2243,9 @@ export default function Viewport() {
       // Mirror of dropArmedAt docking, but probe-only (never commits).
       const bref = placeArmed ? brickIdFromRef(placeArmed) : null;
       const gref = placeArmed ? glassIdFromRef(placeArmed) : null;
-      if (bref || gref || (copyGhost && tool === "copy")) {
+      const sref = placeArmed ? stampIdFromRef(placeArmed) : null;
+      const stampSize = sref ? useProject.getState().stamps[sref]?.size : undefined;
+      if (bref || gref || stampSize || (copyGhost && tool === "copy")) {
         let probe: ContactBox | null = null;
         if (bref) {
           try {
@@ -2222,6 +2258,8 @@ export default function Viewport() {
             const built = buildGlassBrush(raw, glassDef(gref), "ghost/probe", dropYaw);
             probe = brushContactBox(built);
           } catch { probe = null; }
+        } else if (stampSize) {
+          probe = { min: [raw[0] - stampSize[0] / 2, raw[1] - stampSize[1] / 2, raw[2] - stampSize[2] / 2] as V3, max: [raw[0] + stampSize[0] / 2, raw[1] + stampSize[1] / 2, raw[2] + stampSize[2] / 2] as V3 };
         } else if (copyGhost) {
           const sz = copyGhost.size;
           probe = { min: [raw[0] - sz[0] / 2, raw[1] - sz[1] / 2, raw[2]] as V3, max: [raw[0] + sz[0] / 2, raw[1] + sz[1] / 2, raw[2] + sz[2]] as V3 };
@@ -2261,10 +2299,13 @@ export default function Viewport() {
       const modelKey = modelKeyFromRef(placeArmed);
       const modelGeo = modelKey ? peekModelGeometry(modelKey) : undefined;
       const modelBounds = modelGeo?.boundingBox ?? null;
-      const def = kitId || brick || glass || modelGeo ? undefined : getEntityDef(placeArmed);
+      const stampId = stampIdFromRef(placeArmed);
+      const stamp = stampId ? useProject.getState().stamps[stampId] : undefined;
+      const def = kitId || brick || glass || modelGeo || stamp ? undefined : getEntityDef(placeArmed);
       const size: V3 = kitId ? kitDef(kitId).footprint
         : brick ? brick.size
         : glass ? glass.size
+        : stamp ? [...stamp.size] as V3
         : modelBounds
           ? [Math.max(modelBounds.max.x - modelBounds.min.x, 8), Math.max(modelBounds.max.y - modelBounds.min.y, 8), Math.max(modelBounds.max.z - modelBounds.min.z, 8)]
         : def?.bbox
@@ -2318,7 +2359,10 @@ export default function Viewport() {
           : modelGeo
             // Model origin sits at the drop point (feet on the ground), not centered.
             ? [{ size, at: rotAt(docked[0], docked[1], docked[2]) }]
-            : [{ size, at: rotAt(docked[0], docked[1], docked[2] + 8) }];
+            : stamp
+              // Stamp anchor is the fragment center — center the preview on the drop point.
+              ? [{ size, at: rotAt(docked[0], docked[1], docked[2]) }]
+              : [{ size, at: rotAt(docked[0], docked[1], docked[2] + 8) }];
       for (const gb of ghostBoxes) {
         const mesh = modelGeo
           ? new THREE.Mesh(
@@ -2340,8 +2384,10 @@ export default function Viewport() {
           ? blocked ? `${glass.size.join("×")} · blocked — overlaps solid (O allows)` : `${glass.size.join("×")} · ${glass.classname}${glass.breakable ? ` health ${glass.health}` : ""} · ${dropYaw}° — click or drag to drop`
           : modelGeo
             ? `${Math.round((modelGeo.index ? modelGeo.index.count / 3 : modelGeo.attributes.position.count / 3))} tris · misc_model — click or drag to drop`
-            : `${dropYaw}° — ${rotKey}+wheel rotates, click or drag to drop`;
-      const tag = makeTag(brick ? brick.label : glass ? glass.label : kitId ? kitDef(kitId).label : modelKey ? modelBasename(modelKey) : placeArmed.replace(/^NPC_/, ""), tagSub, ghostCss);
+            : stamp
+              ? `${stamp.worldBrushes.length} brushes · ${stamp.entities.length} entities — click or drag to stamp`
+              : `${dropYaw}° — ${rotKey}+wheel rotates, click or drag to drop`;
+      const tag = makeTag(brick ? brick.label : glass ? glass.label : kitId ? kitDef(kitId).label : modelKey ? modelBasename(modelKey) : stamp ? `stamp ${stamp.name}` : placeArmed.replace(/^NPC_/, ""), tagSub, ghostCss);
       tag.position.set(0, 0, 44);
       grp.add(tag);
       scene.add(grp);
@@ -2735,6 +2781,18 @@ export default function Viewport() {
       const next = st.cutMode === "in" ? "out" : "in";
       st.setCutMode(next);
       st.showToast(next === "in" ? "Cut In: keep only the rect" : "Cut Out: remove the rect (punch hole)");
+    },
+    "selection:mirrorY": () => {
+      const st = useProject.getState();
+      if (!st.sim.playing) st.mirrorSelection("y");
+    },
+    "selection:mirrorX": () => {
+      const st = useProject.getState();
+      if (!st.sim.playing) st.mirrorSelection("x");
+    },
+    "place:repeatLast": () => {
+      const st = useProject.getState();
+      if (!st.sim.playing) st.repeatLastDrop();
     },
     "selection:delete": (ev) => {
       ev.preventDefault(); // Backspace must not navigate back when the canvas has focus
