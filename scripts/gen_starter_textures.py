@@ -151,9 +151,64 @@ def teal(rnd):
         d.line([x, 0, x, SIZE], fill="#0a4a49")
     return speckle(img, rnd, ["#12a09e", "#0a5554"], 500, 1, 2)
 
+def snow(rnd):
+    img = blotches(canvas("#dfe8f2"), rnd, ["#cfdcea", "#eef4fb"], 22, 12, 34)
+    return speckle(img, rnd, ["#ffffff", "#b9c9dc"], 2200, 1, 2)
+
+def mud(rnd):
+    img = blotches(canvas("#4a3626"), rnd, ["#3a2a1e", "#5a4530"], 24, 10, 30)
+    img = speckle(img, rnd, ["#2e2117", "#6b543a"], 2600, 1, 3)
+    # shallow puddle sheen: sparse darker blue-grey flecks
+    return speckle(img, rnd, ["#3d4448"], 180, 1, 3)
+
+def stone(rnd):
+    from PIL import ImageDraw
+    img = canvas("#5f6266")
+    d = ImageDraw.Draw(img)
+    # staggered flagstone courses; wrapped in both axes so the pattern tiles
+    rows, rh = 4, SIZE // 4
+    for r in range(rows):
+        y0 = r * rh
+        off = (r % 2) * (SIZE // 4)
+        for cx in range(-1, 3):
+            x0 = cx * (SIZE // 2) + off
+            for dx in (-SIZE, 0, SIZE):
+                for dy in (-SIZE, 0, SIZE):
+                    d.rectangle([x0 + dx + 2, y0 + dy + 2, x0 + dx + SIZE // 2 - 2, y0 + dy + rh - 2],
+                                fill=rnd.choice(["#75787d", "#6b6e73", "#7f8287"]))
+    img = speckle(img, rnd, ["#54575c", "#8b8e93"], 3200, 1, 2)
+    return speckle(img, rnd, ["#43464a"], 500, 1, 3)
+
+def planks(rnd):
+    from PIL import ImageDraw
+    img = canvas("#6e4f2e")
+    d = ImageDraw.Draw(img)
+    # horizontal boards with staggered butt joints; wrapped vertically
+    boards, bh = 4, SIZE // 4
+    for b in range(boards):
+        y0 = b * bh
+        shade = rnd.choice(["#6b4c2c", "#75552f", "#654828"])
+        for dy in (-SIZE, 0, SIZE):
+            d.rectangle([-4, y0 + dy + 1, SIZE + 4, y0 + dy + bh - 1], fill=shade)
+            # grain streaks (wrapped in x so the pattern tiles)
+            for _ in range(26):
+                gx = rnd.randrange(SIZE)
+                gy = y0 + dy + rnd.randint(3, bh - 3)
+                gl = rnd.randint(8, 42)
+                for dx in (-SIZE, 0, SIZE):
+                    d.line([gx + dx, gy, gx + dx + gl, gy], fill=rnd.choice(["#5d4226", "#7d5c35"]))
+            # butt joint, kept clear of the tile edges
+            jx = rnd.randrange(8, SIZE - 8)
+            d.line([jx + 0, y0 + dy + 1, jx + 0, y0 + dy + bh - 1], fill="#3c2a18", width=2)
+    for y in range(0, SIZE + bh, bh):
+        for dy in (-SIZE, 0, SIZE):
+            d.line([-4, y + dy, SIZE + 4, y + dy], fill="#3c2a18", width=2)
+    return speckle(img, rnd, ["#54381f", "#84643c"], 1400, 1, 2)
+
 GEN = {"grass": grass, "leaf": leaf, "dirt": dirt, "sand": sand, "sand_wet": sand_wet,
        "rock": rock, "bark": bark, "water": water, "metal": metal, "console": console,
-       "gold": gold, "teal": teal}
+       "gold": gold, "teal": teal,
+       "snow": snow, "mud": mud, "stone": stone, "planks": planks}
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)

@@ -32,6 +32,16 @@ import starterSandWet from "../assets/textures/starter/sand_wet.png";
 import starterWater from "../assets/textures/starter/water.png";
 import starterGold from "../assets/textures/starter/gold.png";
 import starterTeal from "../assets/textures/starter/teal.png";
+import starterMud from "../assets/textures/starter/mud.png";
+import starterPlanks from "../assets/textures/starter/planks.png";
+import starterSnow from "../assets/textures/starter/snow.png";
+import starterStone from "../assets/textures/starter/stone.png";
+import ambientRockCliff from "../assets/textures/ambient/rock_cliff.png";
+import ambientForestGround from "../assets/textures/ambient/forest_ground.png";
+import ambientMetalPlate from "../assets/textures/ambient/metal_plate.png";
+import ambientConcreteWall from "../assets/textures/ambient/concrete_wall.png";
+import ambientPavingPlaza from "../assets/textures/ambient/paving_plaza.png";
+import ambientWoodParquet from "../assets/textures/ambient/wood_parquet.png";
 import kenneyGreenWall from "../assets/textures/kenney/green_wall.png";
 import kenneyGreenFloor from "../assets/textures/kenney/green_floor.png";
 import kenneyGreenCeil from "../assets/textures/kenney/green_ceil.png";
@@ -47,6 +57,21 @@ import kenneyLightFloor from "../assets/textures/kenney/light_floor.png";
 import kenneyLightCeil from "../assets/textures/kenney/light_ceil.png";
 import kenneyLightDoor from "../assets/textures/kenney/light_door.png";
 import kenneyLightWindow from "../assets/textures/kenney/light_window.png";
+import kenneyDarkWall from "../assets/textures/kenney/dark_wall.png";
+import kenneyDarkFloor from "../assets/textures/kenney/dark_floor.png";
+import kenneyDarkCeil from "../assets/textures/kenney/dark_ceil.png";
+import kenneyDarkDoor from "../assets/textures/kenney/dark_door.png";
+import kenneyDarkWindow from "../assets/textures/kenney/dark_window.png";
+import kenneyPurpleWall from "../assets/textures/kenney/purple_wall.png";
+import kenneyPurpleFloor from "../assets/textures/kenney/purple_floor.png";
+import kenneyPurpleCeil from "../assets/textures/kenney/purple_ceil.png";
+import kenneyPurpleDoor from "../assets/textures/kenney/purple_door.png";
+import kenneyPurpleWindow from "../assets/textures/kenney/purple_window.png";
+import kenneyRedWall from "../assets/textures/kenney/red_wall.png";
+import kenneyRedFloor from "../assets/textures/kenney/red_floor.png";
+import kenneyRedCeil from "../assets/textures/kenney/red_ceil.png";
+import kenneyRedDoor from "../assets/textures/kenney/red_door.png";
+import kenneyRedWindow from "../assets/textures/kenney/red_window.png";
 // Engine-safe pack copies (JPG — JKA resolves shader -> .tga/.jpg, never .png).
 // PNGs stay the editor preview/paint source; the packer ships these JPG bytes.
 import starterBarkJpg from "../assets/textures/starter/bark.jpg";
@@ -61,6 +86,10 @@ import starterSandWetJpg from "../assets/textures/starter/sand_wet.jpg";
 import starterWaterJpg from "../assets/textures/starter/water.jpg";
 import starterGoldJpg from "../assets/textures/starter/gold.jpg";
 import starterTealJpg from "../assets/textures/starter/teal.jpg";
+import starterMudJpg from "../assets/textures/starter/mud.jpg";
+import starterPlanksJpg from "../assets/textures/starter/planks.jpg";
+import starterSnowJpg from "../assets/textures/starter/snow.jpg";
+import starterStoneJpg from "../assets/textures/starter/stone.jpg";
 import kenneyGreenWallJpg from "../assets/textures/kenney/green_wall.jpg";
 import kenneyGreenFloorJpg from "../assets/textures/kenney/green_floor.jpg";
 import kenneyGreenCeilJpg from "../assets/textures/kenney/green_ceil.jpg";
@@ -76,6 +105,27 @@ import kenneyLightFloorJpg from "../assets/textures/kenney/light_floor.jpg";
 import kenneyLightCeilJpg from "../assets/textures/kenney/light_ceil.jpg";
 import kenneyLightDoorJpg from "../assets/textures/kenney/light_door.jpg";
 import kenneyLightWindowJpg from "../assets/textures/kenney/light_window.jpg";
+import kenneyDarkWallJpg from "../assets/textures/kenney/dark_wall.jpg";
+import kenneyDarkFloorJpg from "../assets/textures/kenney/dark_floor.jpg";
+import kenneyDarkCeilJpg from "../assets/textures/kenney/dark_ceil.jpg";
+import kenneyDarkDoorJpg from "../assets/textures/kenney/dark_door.jpg";
+import kenneyDarkWindowJpg from "../assets/textures/kenney/dark_window.jpg";
+import kenneyPurpleWallJpg from "../assets/textures/kenney/purple_wall.jpg";
+import kenneyPurpleFloorJpg from "../assets/textures/kenney/purple_floor.jpg";
+import kenneyPurpleCeilJpg from "../assets/textures/kenney/purple_ceil.jpg";
+import kenneyPurpleDoorJpg from "../assets/textures/kenney/purple_door.jpg";
+import kenneyPurpleWindowJpg from "../assets/textures/kenney/purple_window.jpg";
+import kenneyRedWallJpg from "../assets/textures/kenney/red_wall.jpg";
+import kenneyRedFloorJpg from "../assets/textures/kenney/red_floor.jpg";
+import kenneyRedCeilJpg from "../assets/textures/kenney/red_ceil.jpg";
+import kenneyRedDoorJpg from "../assets/textures/kenney/red_door.jpg";
+import kenneyRedWindowJpg from "../assets/textures/kenney/red_window.jpg";
+import ambientRockCliffJpg from "../assets/textures/ambient/rock_cliff.jpg";
+import ambientForestGroundJpg from "../assets/textures/ambient/forest_ground.jpg";
+import ambientMetalPlateJpg from "../assets/textures/ambient/metal_plate.jpg";
+import ambientConcreteWallJpg from "../assets/textures/ambient/concrete_wall.jpg";
+import ambientPavingPlazaJpg from "../assets/textures/ambient/paving_plaza.jpg";
+import ambientWoodParquetJpg from "../assets/textures/ambient/wood_parquet.jpg";
 
 /** Web backend storage: picked .pk3 bytes + their entry lists for on-demand extract. */
 const webPk3s = new Map<string, { data: Uint8Array; entries: Map<string, ZipEntry> }>();
@@ -112,6 +162,16 @@ const BUILTIN_FILES: Record<string, string> = {
   "textures/embeemap_starter/water.png": starterWater,
   "textures/embeemap_starter/gold.png": starterGold,
   "textures/embeemap_starter/teal.png": starterTeal,
+  "textures/embeemap_starter/mud.png": starterMud,
+  "textures/embeemap_starter/planks.png": starterPlanks,
+  "textures/embeemap_starter/snow.png": starterSnow,
+  "textures/embeemap_starter/stone.png": starterStone,
+  "textures/embeemap_ambient/rock_cliff.png": ambientRockCliff,
+  "textures/embeemap_ambient/forest_ground.png": ambientForestGround,
+  "textures/embeemap_ambient/metal_plate.png": ambientMetalPlate,
+  "textures/embeemap_ambient/concrete_wall.png": ambientConcreteWall,
+  "textures/embeemap_ambient/paving_plaza.png": ambientPavingPlaza,
+  "textures/embeemap_ambient/wood_parquet.png": ambientWoodParquet,
   "textures/kenney/green_wall.png": kenneyGreenWall,
   "textures/kenney/green_floor.png": kenneyGreenFloor,
   "textures/kenney/green_ceil.png": kenneyGreenCeil,
@@ -127,6 +187,21 @@ const BUILTIN_FILES: Record<string, string> = {
   "textures/kenney/light_ceil.png": kenneyLightCeil,
   "textures/kenney/light_door.png": kenneyLightDoor,
   "textures/kenney/light_window.png": kenneyLightWindow,
+  "textures/kenney/dark_wall.png": kenneyDarkWall,
+  "textures/kenney/dark_floor.png": kenneyDarkFloor,
+  "textures/kenney/dark_ceil.png": kenneyDarkCeil,
+  "textures/kenney/dark_door.png": kenneyDarkDoor,
+  "textures/kenney/dark_window.png": kenneyDarkWindow,
+  "textures/kenney/purple_wall.png": kenneyPurpleWall,
+  "textures/kenney/purple_floor.png": kenneyPurpleFloor,
+  "textures/kenney/purple_ceil.png": kenneyPurpleCeil,
+  "textures/kenney/purple_door.png": kenneyPurpleDoor,
+  "textures/kenney/purple_window.png": kenneyPurpleWindow,
+  "textures/kenney/red_wall.png": kenneyRedWall,
+  "textures/kenney/red_floor.png": kenneyRedFloor,
+  "textures/kenney/red_ceil.png": kenneyRedCeil,
+  "textures/kenney/red_door.png": kenneyRedDoor,
+  "textures/kenney/red_window.png": kenneyRedWindow,
   "textures/embeemap_starter/bark.jpg": starterBarkJpg,
   "textures/embeemap_starter/console.jpg": starterConsoleJpg,
   "textures/embeemap_starter/dirt.jpg": starterDirtJpg,
@@ -139,6 +214,16 @@ const BUILTIN_FILES: Record<string, string> = {
   "textures/embeemap_starter/water.jpg": starterWaterJpg,
   "textures/embeemap_starter/gold.jpg": starterGoldJpg,
   "textures/embeemap_starter/teal.jpg": starterTealJpg,
+  "textures/embeemap_starter/mud.jpg": starterMudJpg,
+  "textures/embeemap_starter/planks.jpg": starterPlanksJpg,
+  "textures/embeemap_starter/snow.jpg": starterSnowJpg,
+  "textures/embeemap_starter/stone.jpg": starterStoneJpg,
+  "textures/embeemap_ambient/rock_cliff.jpg": ambientRockCliffJpg,
+  "textures/embeemap_ambient/forest_ground.jpg": ambientForestGroundJpg,
+  "textures/embeemap_ambient/metal_plate.jpg": ambientMetalPlateJpg,
+  "textures/embeemap_ambient/concrete_wall.jpg": ambientConcreteWallJpg,
+  "textures/embeemap_ambient/paving_plaza.jpg": ambientPavingPlazaJpg,
+  "textures/embeemap_ambient/wood_parquet.jpg": ambientWoodParquetJpg,
   "textures/kenney/green_wall.jpg": kenneyGreenWallJpg,
   "textures/kenney/green_floor.jpg": kenneyGreenFloorJpg,
   "textures/kenney/green_ceil.jpg": kenneyGreenCeilJpg,
@@ -153,7 +238,22 @@ const BUILTIN_FILES: Record<string, string> = {
   "textures/kenney/light_floor.jpg": kenneyLightFloorJpg,
   "textures/kenney/light_ceil.jpg": kenneyLightCeilJpg,
   "textures/kenney/light_door.jpg": kenneyLightDoorJpg,
-  "textures/kenney/light_window.jpg": kenneyLightWindowJpg
+  "textures/kenney/light_window.jpg": kenneyLightWindowJpg,
+  "textures/kenney/dark_wall.jpg": kenneyDarkWallJpg,
+  "textures/kenney/dark_floor.jpg": kenneyDarkFloorJpg,
+  "textures/kenney/dark_ceil.jpg": kenneyDarkCeilJpg,
+  "textures/kenney/dark_door.jpg": kenneyDarkDoorJpg,
+  "textures/kenney/dark_window.jpg": kenneyDarkWindowJpg,
+  "textures/kenney/purple_wall.jpg": kenneyPurpleWallJpg,
+  "textures/kenney/purple_floor.jpg": kenneyPurpleFloorJpg,
+  "textures/kenney/purple_ceil.jpg": kenneyPurpleCeilJpg,
+  "textures/kenney/purple_door.jpg": kenneyPurpleDoorJpg,
+  "textures/kenney/purple_window.jpg": kenneyPurpleWindowJpg,
+  "textures/kenney/red_wall.jpg": kenneyRedWallJpg,
+  "textures/kenney/red_floor.jpg": kenneyRedFloorJpg,
+  "textures/kenney/red_ceil.jpg": kenneyRedCeilJpg,
+  "textures/kenney/red_door.jpg": kenneyRedDoorJpg,
+  "textures/kenney/red_window.jpg": kenneyRedWindowJpg
 };
 
 function registerBuiltinTextures() {

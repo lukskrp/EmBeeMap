@@ -5,8 +5,8 @@ Usage:
     python scripts/fetch_kenney.py <path-to-kenney_prototype-textures.zip>
 
 The upstream pack (Kenney "Prototype Textures" v1.0, CC0 1.0) ships 6 colors x
-13 patterns. EmBeeMap bundles 3 colors (Green/Orange/Light) x 5 patterns, renamed
-by map role:
+13 patterns. EmBeeMap bundles all 6 colors (Green/Orange/Light + Dark/Purple/Red)
+x 5 patterns, renamed by map role:
 
     texture_01.png -> <color>_wall.png    (WALL grid)
     texture_05.png -> <color>_floor.png   (diagonal grid)
@@ -29,7 +29,7 @@ import zipfile
 from pathlib import Path
 
 ROLES = {"01": "wall", "05": "floor", "10": "ceil", "12": "door", "13": "window"}
-COLORS = ["Green", "Orange", "Light"]
+COLORS = ["Green", "Orange", "Light", "Dark", "Purple", "Red"]
 
 def main() -> None:
     if len(sys.argv) != 2:

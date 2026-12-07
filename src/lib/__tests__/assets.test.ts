@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { zipSync } from "fflate";
 import CREDITS from "../../../CREDITS.md?raw";
 import { addWebPk3s, assetIndex, BUILTIN_PACK_TEXTURES, findTextureRefs, removeAssetRoot, searchTextures } from "../assets";
-import { kashyyykPresets } from "../../types/presets";
+import { embeemapPresets, kashyyykPresets } from "../../types/presets";
 
 function testPk3(): File {
   const bytes = zipSync({
@@ -36,17 +36,31 @@ describe("assets index", () => {
     expect(findTextureRefs("textures/embeemap_starter/grass")).toHaveLength(2);
     expect(findTextureRefs("textures/embeemap_starter/grass")[0].rootId).toBe("builtin:starter");
     expect(searchTextures("starter").length).toBeGreaterThanOrEqual(10);
-    // every Kashyyyk preset texture resolves, so E16 stays quiet out of the box
-    for (const p of kashyyykPresets()) {
+    // every Kashyyyk + generic preset texture resolves, so E16 stays quiet out of the box
+    for (const p of [...kashyyykPresets(), ...embeemapPresets()]) {
       for (const t of p.textures) {
         expect(findTextureRefs(t), `${p.name} → ${t}`).not.toHaveLength(0);
       }
     }
+    // Set 2 generated textures index exactly like set 1 (preview + pack bytes).
+    for (const t of ["textures/embeemap_starter/snow", "textures/embeemap_starter/mud", "textures/embeemap_starter/stone", "textures/embeemap_starter/planks"]) {
+      const refs = findTextureRefs(t);
+      expect(refs, t).toHaveLength(2);
+      expect(refs[0].rootId).toBe("builtin:starter");
+      expect(BUILTIN_PACK_TEXTURES, t).toContain(`${t}.jpg`);
+    }
+    // Ambient CC0 pack: same indexing + pack contract as the other builtins.
+    for (const t of ["textures/embeemap_ambient/rock_cliff", "textures/embeemap_ambient/forest_ground", "textures/embeemap_ambient/metal_plate", "textures/embeemap_ambient/concrete_wall", "textures/embeemap_ambient/paving_plaza", "textures/embeemap_ambient/wood_parquet"]) {
+      const refs = findTextureRefs(t);
+      expect(refs, t).toHaveLength(2);
+      expect(refs[0].rootId).toBe("builtin:starter");
+      expect(BUILTIN_PACK_TEXTURES, t).toContain(`${t}.jpg`);
+    }
   });
 
-  it("always indexes the Kenney blockout set too — 3 colors × 5 roles", () => {
+  it("always indexes the Kenney blockout set too — 6 colors × 5 roles", () => {
     const roles = ["wall", "floor", "ceil", "door", "window"];
-    for (const color of ["green", "orange", "light"]) {
+    for (const color of ["green", "orange", "light", "dark", "purple", "red"]) {
       for (const role of roles) {
         const key = `textures/kenney/${color}_${role}`;
         const refs = findTextureRefs(key);
@@ -54,7 +68,7 @@ describe("assets index", () => {
         expect(refs[0].rootId).toBe("builtin:starter");
       }
     }
-    expect(searchTextures("textures/kenney").length).toBe(15);
+    expect(searchTextures("textures/kenney").length).toBe(30);
   });
 
   it("auto-packs engine-safe JPGs for every bundled texture, PNGs stay preview-only", async () => {

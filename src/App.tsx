@@ -28,7 +28,7 @@ import { readAutosave, writeAutosaveText } from "./lib/autosave";
 import { isTauri, scanTauriAssetDir } from "./lib/assets";
 import { brickRef } from "./lib/bricks";
 import Toast from "./components/Toast";
-import { kashyyykPresets } from "./types/presets";
+import { kashyyykPresets, embeemapPresets } from "./types/presets";
 import { createEmptyMap, NEW_MAP_PRESETS, type NewMapPreset } from "./lib/newmap";
 import { createEmptySiege } from "./types/siege";
 import { createDefaultTeamConfig } from "./lib/mbtc";
@@ -113,7 +113,7 @@ export default function App() {
         [t2]: createDefaultTeamConfig(t2, "Team 2", 2)
       },
       icarusScripts: [tutorialScaleScript()],
-      presets: kashyyykPresets()
+      presets: [...kashyyykPresets(), ...embeemapPresets()]
     });
     useProject.getState().setTool("select");
     setShowNew(false);

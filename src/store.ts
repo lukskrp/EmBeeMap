@@ -21,7 +21,7 @@ import { setTopHeight, topFaceIndex, type TerraformFalloff, type TerraformMode }
 import { cutBrushPieces, type CutMode, type CutRect } from "./lib/clip";
 import { defaultLayers, type LayerId, type LayerStates } from "./lib/layers";
 import type { Brush } from "./types/entities";
-import { kashyyykPresets, type Preset } from "./types/presets";
+import { kashyyykPresets, embeemapPresets, type Preset } from "./types/presets";
 import type { PackExtra } from "./lib/pack";
 
 export type PaintTool = "select" | "move" | "box" | "face" | "place" | "copy" | "terraform";
@@ -686,7 +686,7 @@ export const useProject = create<ProjectState>((set) => ({
     return st.mapDoc.worldBrushes.some((o) => brushesOverlap(brush, o));
   },
   layers: defaultLayers(),
-  presets: kashyyykPresets(),
+  presets: [...kashyyykPresets(), ...embeemapPresets()],
   generatedSkies: [],
   addGeneratedSky: (sky) =>
     withHistoryLabel("edit-field", () => set((st) => ({
@@ -832,7 +832,7 @@ export const useProject = create<ProjectState>((set) => ({
       siege: p.siege,
       teamConfigs: p.teamConfigs,
       icarusScripts: p.icarusScripts,
-      presets: Array.isArray(p.presets) && p.presets.length > 0 ? p.presets as Preset[] : kashyyykPresets(),
+      presets: Array.isArray(p.presets) && p.presets.length > 0 ? p.presets as Preset[] : [...kashyyykPresets(), ...embeemapPresets()],
       generatedSkies: Array.isArray(p.generatedSkies)
         ? (p.generatedSkies as GeneratedSky[]).filter((s) => s && typeof s.name === "string" && typeof s.description === "string")
         : [],
