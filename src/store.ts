@@ -259,7 +259,7 @@ interface ProjectState {
   moveDialogOpen: boolean;
   setMoveDialogOpen: (open: boolean) => void;
   /** Show the per-brush view tint under textured faces too. Default OFF:
-   * textured faces sit on neutral grey so true paint reads; flat mode
+   * textured faces sit on khaki so true paint reads; flat mode
    * always shows the tint. Persisted like showEnv. */
   tintInTextured: boolean;
   setTintInTextured: (v: boolean) => void;

@@ -219,7 +219,8 @@ export default function EventGraph() {
       >
         <Background color="#2a2f37" />
         <MiniMap pannable zoomable style={{ background: "#14161a", width: 120, height: 80 }} />
-        <Controls />
+        {/* top-left: the bottom-left corner is taken by the collapse notice below */}
+        <Controls position="top-left" />
       </ReactFlow>
       <div style={{ position: "absolute", right: 8, top: 8, display: "flex", gap: 6 }}>
         <button
@@ -232,7 +233,7 @@ export default function EventGraph() {
         </button>
       </div>
       {(collapsedGroups.length > 0 || expandedGroups.length > 0) && (
-        <div style={{ position: "absolute", right: 8, bottom: 8, display: "flex", gap: 4, flexWrap: "wrap", maxWidth: "60%", justifyContent: "flex-end" }}>
+        <div style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: 8, display: "flex", gap: 4, flexWrap: "wrap", maxWidth: "60%", justifyContent: "center" }}>
           {collapsedGroups.map((g) => (
             <button key={g.id} className="secondary" style={{ fontSize: 11 }} title="expand group into member nodes" onClick={() => setExpandedGroups((p) => [...p, g.id])}>
               ▦ {g.name} +

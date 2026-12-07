@@ -214,7 +214,7 @@ export default function TexturePanel() {
           (e.g. <code>textures/mymap/wall01.jpg</code>), or re-texture the faces above.
         </p>
       )}
-      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 12 }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 12, position: "sticky", bottom: 0, background: "#1a1e24", padding: "6px 0", borderTop: "1px solid #2a2f37" }}>
         <button className="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>‹</button>
         page {page + 1}/{pages} ({results.length})
         <button className="secondary" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>›</button>

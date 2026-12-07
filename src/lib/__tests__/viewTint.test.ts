@@ -34,11 +34,11 @@ describe("view tint", () => {
     expect(a).not.toContain("brushTint");
   });
 
-  it("option A: textured mode defaults to neutral grey, tint only when toggled", () => {
+  it("option A: textured mode defaults to khaki, tint only when toggled", () => {
     // Flat mode always shows the tint.
     expect(worldBaseColor({ showTextures: false, tintInTextured: false, tint: null })).toBe(hexToInt(DEFAULT_WORLD_TINT));
     expect(worldBaseColor({ showTextures: false, tintInTextured: true, tint: "#C9B99A" })).toBe(hexToInt("#C9B99A"));
-    // Textured + toggle OFF (default): neutral grey, custom tints hidden too.
+    // Textured + toggle OFF (default): khaki fallback, custom tints hidden too.
     expect(worldBaseColor({ showTextures: true, tintInTextured: false, tint: null })).toBe(hexToInt(NEUTRAL_TEXTURED_BASE));
     expect(worldBaseColor({ showTextures: true, tintInTextured: false, tint: "#C9B99A" })).toBe(hexToInt(NEUTRAL_TEXTURED_BASE));
     // Textured + toggle ON: legacy tinted look.
