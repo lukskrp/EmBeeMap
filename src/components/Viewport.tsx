@@ -2794,6 +2794,11 @@ export default function Viewport() {
       const st = useProject.getState();
       if (!st.sim.playing) st.repeatLastDrop();
     },
+    "palette:open": (ev) => {
+      ev.preventDefault(); // keep Ctrl+K from reaching the browser chrome
+      const st = useProject.getState();
+      if (!st.sim.playing) st.setPaletteOpen(true);
+    },
     "selection:delete": (ev) => {
       ev.preventDefault(); // Backspace must not navigate back when the canvas has focus
       const st = useProject.getState();

@@ -25,6 +25,7 @@ export type ShortcutId =
   | "place:repeatLast"
   | "selection:mirrorX"
   | "selection:mirrorY"
+  | "palette:open"
   | "escape";
 
 export interface KeyBinding {
@@ -69,6 +70,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "place:repeatLast", label: "Repeat last drop", hint: "D", description: "Re-arms whatever landed last, with its texture.", defaults: [{ key: "d", ctrl: false, shift: false, strict: false }] },
   { id: "selection:mirrorX", label: "Mirror-copy selection across X", hint: "M", description: "Duplicates the selection mirrored across its X center (fresh ids, remapped links).", defaults: [{ key: "m", ctrl: false, shift: false, strict: false }] },
   { id: "selection:mirrorY", label: "Mirror-copy selection across Y", hint: "Shift+M", description: "Duplicates the selection mirrored across its Y center.", defaults: [{ key: "m", ctrl: false, shift: true, strict: true }] },
+  { id: "palette:open", label: "Command palette", hint: "Ctrl+K", description: "Fuzzy-search every action, tab, place entry, texture, model, and entity.", defaults: [{ key: "k", ctrl: true, shift: false, strict: true }] },
   { id: "escape", label: "Cancel / exit", hint: "Esc", description: "Closes menu, cancels drag/armed tool, clears selection — or exits play.", defaults: [{ key: "Escape", ctrl: false, shift: false, strict: false }] },
 ];
 

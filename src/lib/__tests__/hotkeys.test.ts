@@ -48,7 +48,8 @@ describe("hotkey registry", () => {
       "tool:select", "tool:move", "tool:box", "tool:face", "tool:copy", "tool:terraform",
       "box:toggleMode", "cut:toggleSide",
       "selection:delete", "selection:group", "selection:mirrorX", "selection:mirrorY",
-      "sim:pauseToggle", "edit:undo", "edit:redo", "place:allowOverlap", "place:faceSnap", "place:repeatLast", "escape"
+      "sim:pauseToggle", "edit:undo", "edit:redo", "place:allowOverlap", "place:faceSnap", "place:repeatLast",
+      "palette:open", "escape"
     ]));
     for (const s of SHORTCUTS) {
       expect(s.label.length).toBeGreaterThan(0);

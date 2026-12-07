@@ -11,7 +11,8 @@ import WorkflowChecklist from "./components/WorkflowChecklist";
 import ToolRail from "./components/ToolRail";
 import MapSetupDialog from "./components/MapSetupDialog";
 import ShortcutsDialog from "./components/ShortcutsDialog";
-import { useProject } from "./store";
+import CommandPalette from "./components/CommandPalette";
+import { useProject, type AsideTab, type DrawerTab } from "./store";
 import layersIcon from "./assets/categories/layers.png";
 import placeTabIcon from "./assets/categories/place.png";
 import inspectorIcon from "./assets/categories/inspector.png";
@@ -35,10 +36,7 @@ import { createDefaultTeamConfig } from "./lib/mbtc";
 import { tutorialScaleScript } from "./types/icarus";
 import { isSoftwareRenderer } from "./lib/glInfo";
 
-type Tab = "layers" | "place" | "inspector" | "textures" | "pack";
-type DrawerTab = "graph" | "console" | "checklist";
-
-const TAB_ICONS: Record<Tab, string> = {
+const TAB_ICONS: Record<AsideTab, string> = {
   layers: layersIcon, place: placeTabIcon, inspector: inspectorIcon, textures: texturesIcon, pack: packIcon
 };
 const DRAWER_ICONS: Record<DrawerTab, string> = {
@@ -56,28 +54,19 @@ export default function App() {
   const mapDoc = useProject((s) => s.mapDoc);
   const siege = useProject((s) => s.siege);
   const setMapName = useProject((s) => s.setMapName);
-  const [tab, setTab] = useState<Tab>("place");
-  const [drawerTab, setDrawerTab] = useState<DrawerTab>("checklist");
+  const tab = useProject((s) => s.asideTab);
+  const setTab = useProject((s) => s.setAsideTab);
+  const drawerTab = useProject((s) => s.drawerTab);
+  const setDrawerTab = useProject((s) => s.setDrawerTab);
   const [log, setLog] = useState<string[]>([]);
   const [status, setStatus] = useState("");
   const [drawerH, setDrawerH] = useState(420);
-  // Bottom drawer: default open until first toggled (first-run onboarding), then sticky.
-  const [drawerOpen, setDrawerOpen] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem("emmeemap.drawer") !== "closed";
-    } catch {
-      return true;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem("emmeemap.drawer", drawerOpen ? "open" : "closed");
-    } catch {
-      /* private mode — drawer just won't stick */
-    }
-  }, [drawerOpen]);
+  // Bottom drawer: default open until first toggled (first-run onboarding), then sticky (persisted in the store).
+  const drawerOpen = useProject((s) => s.drawerOpen);
+  const setDrawerOpen = useProject((s) => s.setDrawerOpen);
   const [showSetup, setShowSetup] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const paletteOpen = useProject((s) => s.paletteOpen);
   const assetVersion = useProject((s) => s.assetVersion);
   const rendererInfo = useProject((s) => s.rendererInfo);
   const glStats = useProject((s) => s.glStats);
@@ -417,7 +406,7 @@ export default function App() {
         </div>
         <aside style={{ width: 400, borderLeft: "1px solid #2a2f37", padding: 12, overflowY: "auto" }}>
           <div className="tabs">
-            {(["layers", "place", "inspector", "textures", "pack"] as Tab[]).map((t) => (
+            {(["layers", "place", "inspector", "textures", "pack"] as AsideTab[]).map((t) => (
               <button key={t} className={tab === t ? "" : "secondary"} onClick={() => setTab(t)}>
                 <img src={TAB_ICONS[t]} alt="" style={tabGlyph} /> {t}
               </button>
@@ -432,6 +421,7 @@ export default function App() {
       </div>
       {showSetup && <MapSetupDialog onClose={() => setShowSetup(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
+      {paletteOpen && <CommandPalette />}
       <Toast />
       {showNew && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setShowNew(false)}>

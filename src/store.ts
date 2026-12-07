@@ -60,6 +60,11 @@ import { createDefaultTeamConfig } from "./lib/mbtc";
 import type { GeneratedSky } from "./types/sky";
 import { buildSampleMap, buildSampleSiege } from "./lib/sample";
 
+/** Toolbox tab ids (aside panel). */
+export type AsideTab = "layers" | "place" | "inspector" | "textures" | "pack";
+/** Bottom drawer tab ids. */
+export type DrawerTab = "graph" | "console" | "checklist";
+
 /** Editor-only brick provenance per world brush (parallel to mapDoc.worldBrushes).
  * `null` = free geometry (box paint). Bricks carry their def id + yaw; rotated
  * ones translate rigidly on resize instead of stretching. */
@@ -223,6 +228,17 @@ interface ProjectState {
   deleteGeneratedSky: (name: string) => void;
   /** Set a worldspawn key (sky / message) — undoable, exported to .map. */
   setWorldSpawn: (key: string, value: string) => void;
+  /** Toolbox tab (layers/place/inspector/textures/pack). */
+  asideTab: AsideTab;
+  setAsideTab: (t: AsideTab) => void;
+  /** Bottom drawer tab (graph/console/checklist) + visibility. */
+  drawerTab: DrawerTab;
+  setDrawerTab: (t: DrawerTab) => void;
+  drawerOpen: boolean;
+  setDrawerOpen: (open: boolean) => void;
+  /** Command palette (Ctrl+K) visibility. */
+  paletteOpen: boolean;
+  setPaletteOpen: (open: boolean) => void;
   sim: SimState;
   simStart: (side: 1 | 2) => void;
   /** Play Here: start at an explicit origin (Alt+click a spawn), current side kept. */
@@ -1124,6 +1140,20 @@ export const useProject = create<ProjectState>((set) => ({
       ...(tool === "place" ? null : { placeArmed: null }),
       ...(tool === "copy" ? null : { copyGhost: null })
     }),
+  asideTab: "place" as AsideTab,
+  setAsideTab: (asideTab) => set({ asideTab }),
+  drawerTab: "checklist" as DrawerTab,
+  setDrawerTab: (drawerTab) => set({ drawerTab }),
+  drawerOpen: (() => {
+    try { return localStorage.getItem("emmeemap.drawer") !== "closed"; }
+    catch { return true; }
+  })(),
+  setDrawerOpen: (drawerOpen) => {
+    try { localStorage.setItem("emmeemap.drawer", drawerOpen ? "open" : "closed"); } catch { /* private mode — session only */ }
+    set({ drawerOpen });
+  },
+  paletteOpen: false,
+  setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   placeArmed: brickRef("floor") as string | null,
   // Arming switches to the Place tool: Select itself is never armed.
   armPlacement: (classname) => set({ placeArmed: classname, tool: "place" as PaintTool }),
