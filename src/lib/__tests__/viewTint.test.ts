@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_WORLD_TINT, NEUTRAL_TEXTURED_BASE, SELECTION_BLUE, TINT_PRESETS, hexToInt, normalizeHex, worldBaseColor, worldEdgeColor } from "../viewTint";
+import { DEFAULT_WORLD_TINT, NEUTRAL_TEXTURED_BASE, SELECTION_BLUE, TINT_PRESETS, hexToInt, normalizeHex, overlayFallbackColor, worldBaseColor, worldEdgeColor } from "../viewTint";
 import { serializeMap } from "../mapParser";
 import { buildSampleMap } from "../sample";
 
@@ -52,5 +52,12 @@ describe("view tint", () => {
     expect(worldEdgeColor({ showTextures: true, tintInTextured: false, tint: null, selected: false })).toBe(0x000000);
     expect(worldEdgeColor({ showTextures: true, tintInTextured: false, tint: "#C9B99A", selected: false })).toBe(0x000000);
     expect(worldEdgeColor({ showTextures: true, tintInTextured: true, tint: null, selected: false })).toBe(hexToInt(DEFAULT_WORLD_TINT));
+  });
+
+  it("overlays fall back to the brush base, never white (glass excepted)", () => {
+    const clay = hexToInt(NEUTRAL_TEXTURED_BASE);
+    expect(overlayFallbackColor({ selected: false, tint: clay, glassy: false })).toBe(clay);
+    expect(overlayFallbackColor({ selected: true, tint: clay, glassy: false })).toBe(SELECTION_BLUE);
+    expect(overlayFallbackColor({ selected: false, tint: clay, glassy: true })).toBe(0xffffff);
   });
 });

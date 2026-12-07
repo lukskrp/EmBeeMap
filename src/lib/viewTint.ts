@@ -63,6 +63,22 @@ export function worldBaseColor(opts: {
 }
 
 /**
+ * Overlay fallback: the color a per-face textured overlay shows while its
+ * thumbnail loads — and forever when the texture can't be resolved (no asset
+ * root, missing file). Non-glass faces blend into the brush base (clay when
+ * unselected, blue when selected) instead of flashing white; glass stays
+ * white-translucent so the glass look never changes.
+ */
+export function overlayFallbackColor(opts: {
+  selected: boolean;
+  tint: number;
+  glassy: boolean;
+}): number {
+  if (opts.glassy) return 0xffffff;
+  return opts.selected ? SELECTION_BLUE : opts.tint;
+}
+
+/**
  * Matching edge rule: selected is always blue; flat mode is always black;
  * textured mode follows the tint only when the toggle is ON, else black.
  */
