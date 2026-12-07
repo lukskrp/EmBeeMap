@@ -43,6 +43,7 @@ import {
 } from "./ops/common";
 import { parseRecipe, runRecipeSteps, RecipeStepError } from "./ops/recipe";
 import { selectionSaveOp, selectionListOp, selectionDeleteOp, selectionSaveArgs } from "./ops/selections";
+import { snapshotSaveOp, snapshotListOp, snapshotRestoreOp, snapshotDeleteOp } from "./ops/snapshots";
 import { serializeProject } from "../../src/lib/projectFile";
 
 export interface ToolDef {
@@ -597,6 +598,26 @@ export const TOOLS: ToolDef[] = [
     name: "selection_delete",
     description: "Delete a saved bbox selection from the project file.",
     inputSchema: { type: "object", properties: { project: PROJECT, ...WRITE, name: s("selection name") }, required: ["project", "name"] },
+  },
+  {
+    name: "snapshot_save",
+    description: "Save the project as a named snapshot sidecar (snapshots/<name>.embeemap.json next to the project — byte-identical, directly openable). Overwrites same-named snapshots.",
+    inputSchema: { type: "object", properties: { project: PROJECT, name: s("snapshot name [A-Za-z0-9_-], max 48") }, required: ["project", "name"] },
+  },
+  {
+    name: "snapshot_list",
+    description: "List saved snapshot sidecars for a project. Read-only.",
+    inputSchema: { type: "object", properties: { project: PROJECT }, required: ["project"] },
+  },
+  {
+    name: "snapshot_restore",
+    description: "Replace a project with a saved snapshot (whole-file restore; validate the result after). Writes through out (new file) or inPlace.",
+    inputSchema: { type: "object", properties: { project: PROJECT, ...WRITE, name: s("snapshot name") }, required: ["project", "name"] },
+  },
+  {
+    name: "snapshot_delete",
+    description: "Delete a saved snapshot sidecar.",
+    inputSchema: { type: "object", properties: { project: PROJECT, name: s("snapshot name") }, required: ["project", "name"] },
   },
 ];
 
@@ -1308,6 +1329,70 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       if (!delName) throw new CodedError("USAGE", "name is required");
       return selectionDeleteOp(proj, { name: delName });
     });
+    case "snapshot_save": {
+      const project = str(args["project"]);
+      const snapName = str(args["name"]);
+      if (!project) throw new CodedError("USAGE", "project is required");
+      if (!snapName) throw new CodedError("USAGE", "name is required");
+      try {
+        return {
+          ok: true, data: snapshotSaveOp(project, snapName),
+          error: null, code: null, validation: validateNow(loadProjectFile(project).file),
+        } as Envelope<unknown>;
+      } catch (e) {
+        if (e instanceof CodedError) {
+          return { ok: false, data: null, error: e.message, code: e.code, validation: validateNow(loadProjectFile(project).file) };
+        }
+        throw e;
+      }
+    }
+    case "snapshot_list": {
+      const project = str(args["project"]);
+      if (!project) throw new CodedError("USAGE", "project is required");
+      const proj = loadProjectFile(project);
+      return {
+        ok: true, data: snapshotListOp(project),
+        error: null, code: null, validation: validateNow(proj.file),
+      } as Envelope<unknown>;
+    }
+    case "snapshot_restore": {
+      const project = str(args["project"]);
+      const snapName = str(args["name"]);
+      if (!project) throw new CodedError("USAGE", "project is required");
+      if (!snapName) throw new CodedError("USAGE", "name is required");
+      const target = writeTarget(args, name);
+      const proj = load(args);
+      try {
+        const summary = snapshotRestoreOp(proj, target, snapName);
+        const dest = target.kind === "in-place" ? project : target.path;
+        return {
+          ok: true, data: summary,
+          error: null, code: null, validation: validateNow(loadProjectFile(dest).file),
+        } as Envelope<unknown>;
+      } catch (e) {
+        if (e instanceof CodedError) {
+          return { ok: false, data: null, error: e.message, code: e.code, validation: validateNow(proj.file) } as Envelope<unknown>;
+        }
+        throw e;
+      }
+    }
+    case "snapshot_delete": {
+      const project = str(args["project"]);
+      const snapName = str(args["name"]);
+      if (!project) throw new CodedError("USAGE", "project is required");
+      if (!snapName) throw new CodedError("USAGE", "name is required");
+      try {
+        return {
+          ok: true, data: snapshotDeleteOp(project, snapName),
+          error: null, code: null, validation: validateNow(loadProjectFile(project).file),
+        } as Envelope<unknown>;
+      } catch (e) {
+        if (e instanceof CodedError) {
+          return { ok: false, data: null, error: e.message, code: e.code, validation: validateNow(loadProjectFile(project).file) };
+        }
+        throw e;
+      }
+    }
     default:
       throw new CodedError("USAGE", `unknown tool "${name}"`);
   }

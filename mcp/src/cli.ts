@@ -40,9 +40,10 @@ import { overlapResolveOp } from "./ops/resolve";
 import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
 import { readFileSync } from "node:fs";
+import { selectionSaveOp, selectionListOp, selectionDeleteOp, selectionSaveArgs } from "./ops/selections";
 import { parseRecipe, runRecipeSteps, RecipeStepError, type RecipeStepResult } from "./ops/recipe";
 import { stampPlaceOp, mirrorBrushesOp } from "./ops/stamp";
-import { selectionSaveOp, selectionListOp, selectionDeleteOp, selectionSaveArgs } from "./ops/selections";
+import { snapshotSaveOp, snapshotListOp, snapshotRestoreOp, snapshotDeleteOp } from "./ops/snapshots";
 import { CodedError, type Envelope } from "./envelope";
 import { commitChange, normalizeEditorArrays, parseNumber, parseSide, parseVec3, resolveRegion, resolveWriteTarget, validateNow } from "./ops/common";
 import { serializeProject } from "../../src/lib/projectFile";
@@ -162,6 +163,10 @@ usage: embee [--json] <command> [options]
   selection-save --project F --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)
   selection-list --project F
   selection-delete --project F --name NAME (--out F | --in-place)
+  snapshot-save --project F --name NAME
+  snapshot-list --project F
+  snapshot-restore --project F --name NAME (--out F | --in-place)
+  snapshot-delete --project F --name NAME
   completion --shell bash|powershell|zsh
   help [command] | version
 exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/IO errors`,
@@ -214,6 +219,10 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "selection-save": "usage: embee [--json] selection-save --project <file> --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)",
   "selection-list": "usage: embee [--json] selection-list --project <file>",
   "selection-delete": "usage: embee [--json] selection-delete --project <file> --name NAME (--out F | --in-place)",
+  "snapshot-save": "usage: embee [--json] snapshot-save --project <file> --name NAME",
+  "snapshot-list": "usage: embee [--json] snapshot-list --project <file>",
+  "snapshot-restore": "usage: embee [--json] snapshot-restore --project <file> --name NAME (--out F | --in-place)",
+  "snapshot-delete": "usage: embee [--json] snapshot-delete --project <file> --name NAME",
   "completion": "usage: embee completion --shell bash|powershell|zsh",
 };
 
@@ -1694,6 +1703,96 @@ async function main(): Promise<number> {
         const { envelope } = runMutating(cmd, opts, (proj) => selectionDeleteOp(proj, { name }));
         finishMutating(envelope, flags.json, false);
         return envelope.ok ? 0 : 1;
+      }
+      case "snapshot-save": {
+        checkOpts(opts, cmd, ["project", "name"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const name = optString(opts, "name");
+        if (!name) throw new CodedError("USAGE", "missing --name NAME");
+        let env: Envelope<unknown>;
+        try {
+          env = { ok: true, data: snapshotSaveOp(project, name), error: null, code: null, validation: validateNow(loadProjectFile(project).file) };
+        } catch (e) {
+          if (e instanceof CodedError) {
+            env = { ok: false, data: null, error: e.message, code: e.code, validation: { errors: [], warnings: [] } };
+            if (flags.json) console.log(JSON.stringify(env));
+            else console.error(`error: ${e.message}`);
+            return e.code === "VALIDATION" ? 1 : 2;
+          }
+          throw e;
+        }
+        if (flags.json) console.log(JSON.stringify(env));
+        else {
+          const d = env.data as { name: string; path: string; bytes: number; updated: boolean };
+          console.log(`${d.updated ? "updated" : "saved"} snapshot "${d.name}" → ${d.path} (${(d.bytes / 1024).toFixed(1)} KB)`);
+        }
+        return 0;
+      }
+      case "snapshot-list": {
+        checkOpts(opts, cmd, ["project"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const env: Envelope<unknown> = {
+          ok: true, data: snapshotListOp(project),
+          error: null, code: null, validation: validateNow(loadProjectFile(project).file),
+        };
+        if (flags.json) console.log(JSON.stringify(env));
+        else {
+          const d = env.data as { count: number; snapshots: { name: string; savedAt: string | null; bytes: number }[] };
+          console.log(`${d.count} snapshot${d.count === 1 ? "" : "s"}`);
+          for (const s of d.snapshots) console.log(`  ${s.name} — ${s.savedAt ?? "unknown date"} · ${(s.bytes / 1024).toFixed(1)} KB`);
+        }
+        return 0;
+      }
+      case "snapshot-restore": {
+        checkOpts(opts, cmd, ["project", "name", "out", "in-place"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const name = optString(opts, "name");
+        if (!name) throw new CodedError("USAGE", "missing --name NAME");
+        const target = resolveWriteTarget({ out: optString(opts, "out"), inPlace: optFlag(opts, "in-place") }, cmd);
+        const proj = loadProjectFile(project);
+        let env: Envelope<unknown>;
+        try {
+          env = { ok: true, data: snapshotRestoreOp(proj, target, name), error: null, code: null, validation: validateNow(loadProjectFile(target.kind === "in-place" ? project : target.path).file) };
+        } catch (e) {
+          if (e instanceof CodedError) {
+            env = { ok: false, data: null, error: e.message, code: e.code, validation: { errors: [], warnings: [] } };
+            if (flags.json) console.log(JSON.stringify(env));
+            else console.error(`error: ${e.message}`);
+            return e.code === "VALIDATION" ? 1 : 2;
+          }
+          throw e;
+        }
+        if (flags.json) console.log(JSON.stringify(env));
+        else {
+          const d = env.data as { name: string; path: string };
+          console.log(`restored snapshot "${d.name}" → ${d.path}`);
+        }
+        return 0;
+      }
+      case "snapshot-delete": {
+        checkOpts(opts, cmd, ["project", "name"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const name = optString(opts, "name");
+        if (!name) throw new CodedError("USAGE", "missing --name NAME");
+        let env: Envelope<unknown>;
+        try {
+          env = { ok: true, data: snapshotDeleteOp(project, name), error: null, code: null, validation: validateNow(loadProjectFile(project).file) };
+        } catch (e) {
+          if (e instanceof CodedError) {
+            env = { ok: false, data: null, error: e.message, code: e.code, validation: { errors: [], warnings: [] } };
+            if (flags.json) console.log(JSON.stringify(env));
+            else console.error(`error: ${e.message}`);
+            return e.code === "VALIDATION" ? 1 : 2;
+          }
+          throw e;
+        }
+        if (flags.json) console.log(JSON.stringify(env));
+        else console.log(`deleted snapshot "${name}"`);
+        return 0;
       }
       case "completion": {
         checkOpts(opts, cmd, ["shell"]);

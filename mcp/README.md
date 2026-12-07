@@ -68,6 +68,10 @@ run --project F --recipe R.json [--dry-run] (--out F | --in-place | --stdout)
 selection-save --project F --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)
 selection-list --project F
 selection-delete --project F --name NAME (--out F | --in-place)
+snapshot-save --project F --name NAME
+snapshot-list --project F
+snapshot-restore --project F --name NAME (--out F | --in-place)
+snapshot-delete --project F --name NAME
 completion --shell bash|powershell|zsh
 help [command] | version
 ```
@@ -137,6 +141,35 @@ Selections live in the project file (`selections` section; the editor
 preserves them on save) and resolve on every region-capable command, MCP tool,
 and recipe step. `--region` and `--sel` are mutually exclusive.
 
+## Named snapshots (checkpoints)
+
+A snapshot is the whole project saved as `snapshots/<name>.embeemap.json`
+next to the project file — directly openable, byte-exact on restore.
+Restoring replaces the target file (in the editor it loads like an open
+project, so undo history resets).
+
+```sh
+node mcp/dist/cli.js snapshot-save --project m.embeemap.json --name before-terrace
+node mcp/dist/cli.js snapshot-list --project m.embeemap.json
+node mcp/dist/cli.js snapshot-restore --project m.embeemap.json --name before-terrace --out o.embeemap.json
+node mcp/dist/cli.js snapshot-delete --project m.embeemap.json --name before-terrace
+```
+
+In the editor: the drawer's **snapshots** tab lists sidecars with
+save/restore/delete (web preview: in-memory for the session, no disk
+sidecars).
+
+## Cordon / region compile
+
+Compile only a slice of the map for fast iteration: pick the current
+selection or a saved selection as the cordon, then **Compile region** (header,
+next to Compile). World brushes are clipped to the box (axis-aligned;
+crossing non-axis brushes are kept whole when their center is inside),
+point entities inside and overlapping brush entities are kept, everything
+else is dropped — then compiled as `<map>_region.bsp` with `devmap
+<map>_region` ready to run. Boundary faces show void (no auto sky shell);
+the release .bsp and the pack job are never touched.
+
 ## Saved stamps + mirroring
 
 Stamps are named fragments of dropped geometry, saved in the editor (Place
@@ -169,12 +202,12 @@ node mcp/dist/cli.js place-brick --project mymap.embeemap.json --brick floor --a
 node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --plane xy --rect 576,576,768,768 --mode out --out draft.embeemap.json
 ```
 
-## MCP tools (50)
+## MCP tools (54)
 
 Read: `project_validate`, `project_inspect`, `project_read`, `map_export`,
 `siege_export`, `palette_list`, `registry_list`, `sky_list`, `faces_query`,
 `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`,
-`pack_readiness`, `project_diff`, `capture_zone`, `selection_list`.
+`pack_readiness`, `project_diff`, `capture_zone`, `selection_list`, `snapshot_list`.
 Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `kit_place`, `entity_place`, `brush_cut`, `field_set`, `brush_move`,
 `brush_delete`, `entity_delete`, `siege_objective_add`, `sky_set`,
@@ -182,7 +215,8 @@ Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `teamconfig_class_add`, `teamconfig_class_remove`, `project_pack`, `skybox_place`,
 `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `dressing_follow`,
 `align_brushes`, `distribute_brushes`, `array_place`, `run_recipe`,
-`selection_save`, `selection_delete`, `stamp_place`, `mirror_brushes`.
+`selection_save`, `selection_delete`, `stamp_place`, `mirror_brushes`,
+`snapshot_save`, `snapshot_restore`, `snapshot_delete`.
 
 Every tool result is `{ content: [{ type: "text", text: "<envelope JSON>" }], isError }`
 where `isError` mirrors `envelope.ok`. Stdout carries protocol messages only.

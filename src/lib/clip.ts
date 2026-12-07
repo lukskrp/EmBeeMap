@@ -137,6 +137,26 @@ function texturedBox(min: V3, max: V3, src: Brush): Brush {
 }
 
 /**
+ * Clip one axis-aligned brush to an AABB (cordon/region compile). Returns the
+ * cropped brush with per-face textures preserved, or null when nothing usable
+ * remains (miss, sliver, or non-axis-aligned input — the caller decides the
+ * fallback). Throws never.
+ */
+export function clipBrushToBox(brush: Brush, min: V3, max: V3): Brush | null {
+  if (!isAxisAlignedBrush(brush)) return null;
+  const bb = brushBounds(brush);
+  if (!bb) return null;
+  const lo: V3 = [Math.max(bb.min[0], min[0]), Math.max(bb.min[1], min[1]), Math.max(bb.min[2], min[2])];
+  const hi: V3 = [Math.min(bb.max[0], max[0]), Math.min(bb.max[1], max[1]), Math.min(bb.max[2], max[2])];
+  if (hi[0] - lo[0] < MIN_CUT || hi[1] - lo[1] < MIN_CUT || hi[2] - lo[2] < MIN_CUT) return null;
+  try {
+    return texturedBox(lo, hi, brush);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Through-cut one axis-aligned brush. Returns 1+ brushes (inclusive: exactly
  * 1) or an empty array when the rect misses / would delete the brush.
  * Throws never — invalid input yields [].

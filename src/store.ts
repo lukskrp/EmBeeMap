@@ -7,6 +7,7 @@ import { assetIndex } from "./lib/assets";
 import type { IcarusScript } from "./types/icarus";
 import { createScript, tutorialScaleScript } from "./types/icarus";
 import type { ProjectFile, EditorGroup, SelectionDef, StampDef } from "./lib/projectFile";
+import { serializeProject } from "./lib/projectFile";
 import { uniqueStampName, captureStampFragment, buildStampPlacement, mirrorBrush, mirrorFragmentEntities, remapTargetnames, stampFootprint } from "./lib/stamps";
 import { moveEntities, translateBrush, cloneBrush, resizeBrush, collectFollows, brushHasVolume, unionBBox, brushBBox, entityAnchor, FACE_EPS, type V3 as GizmoV3 } from "./lib/gizmo";
 import { brushesOverlap } from "./lib/overlap";
@@ -63,7 +64,7 @@ import { buildSampleMap, buildSampleSiege } from "./lib/sample";
 /** Toolbox tab ids (aside panel). */
 export type AsideTab = "layers" | "place" | "inspector" | "textures" | "pack";
 /** Bottom drawer tab ids. */
-export type DrawerTab = "graph" | "console" | "checklist";
+export type DrawerTab = "graph" | "console" | "checklist" | "snapshots";
 
 /** Editor-only brick provenance per world brush (parallel to mapDoc.worldBrushes).
  * `null` = free geometry (box paint). Bricks carry their def id + yaw; rotated
@@ -220,6 +221,12 @@ interface ProjectState {
   stampSeq: number;
   seenStamps: Record<string, number>;
   markStampSeen: (id: string) => void;
+  /** Named project snapshots (sidecar files in the project dir; session-only in web preview). */
+  snapshots: ProjectSnapshotMeta[];
+  refreshSnapshots: (dir: string) => Promise<void>;
+  saveSnapshot: (dir: string, name?: string) => Promise<string | null>;
+  restoreSnapshot: (dir: string, name: string) => Promise<string>;
+  deleteSnapshot: (dir: string, name: string) => Promise<void>;
   /** Named bbox selections carried from the project file (CLI --sel + recipes). */
   selections: Record<string, SelectionDef>;
   /** AI/procedural skybox recipes (bytes derived at pack time). */
@@ -335,6 +342,16 @@ const persist = (key: string, value: string | null) => {
     /* private mode etc. — settings just don't persist */
   }
 };
+
+/** Named project snapshot metadata (sidecar files in the project dir). */
+export interface ProjectSnapshotMeta { name: string; savedAt: string; bytes: number }
+
+/** In-memory snapshots for the web preview (no project dir there). */
+const webSnapshots = new Map<string, { text: string; savedAt: string }>();
+
+const isDesktop = (): boolean => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+const snapshotFileName = (name: string): string => `${name}.embeemap.json`;
 
 // ---- Undo/redo journal (Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y) ----
 // Snapshot-based: every set() that swaps a document slice pushes the PREVIOUS
@@ -959,6 +976,126 @@ export const useProject = create<ProjectState>((set) => ({
   seenStamps: {} as Record<string, number>,
   markStampSeen: (id) =>
     set((st) => ({ seenStamps: { ...st.seenStamps, [id]: st.stampSeq } })),
+  snapshots: [],
+  refreshSnapshots: async (dir) => {
+    if (!isDesktop()) {
+      set({
+        snapshots: [...webSnapshots.entries()].map(([name, s]) => ({
+          name, savedAt: s.savedAt, bytes: s.text.length,
+        })).sort((a, b) => a.name.localeCompare(b.name)),
+      });
+      return;
+    }
+    const snapDir = `${dir.replace(/[\\/]+$/, "")}/snapshots`;
+    try {
+      const { readDir, readTextFile } = await import("@tauri-apps/plugin-fs");
+      const entries = await readDir(snapDir);
+      const out: ProjectSnapshotMeta[] = [];
+      for (const e of entries) {
+        if (e.isDirectory || !e.name.endsWith(".embeemap.json")) continue;
+        try {
+          const text = await readTextFile(`${snapDir}/${e.name}`);
+          const parsed = JSON.parse(text) as { savedAt?: unknown };
+          out.push({
+            name: e.name.slice(0, -".embeemap.json".length),
+            savedAt: typeof parsed.savedAt === "string" ? parsed.savedAt : new Date(0).toISOString(),
+            bytes: text.length,
+          });
+        } catch { /* skip unreadable sidecars */ }
+      }
+      out.sort((a, b) => a.name.localeCompare(b.name));
+      set({ snapshots: out });
+    } catch {
+      set({ snapshots: [] }); // no snapshots dir yet
+    }
+  },
+  saveSnapshot: async (dir, name) => {
+    const clean = (name ?? "").trim() || `snap-${Date.now().toString(36)}`;
+    if (!/^[\w-]{1,48}$/.test(clean)) {
+      set({ toast: { id: Date.now(), text: `Bad snapshot name "${clean}" — use letters, digits, _ (max 48)` } });
+      return null;
+    }
+    const st = useProject.getState();
+    const text = serializeProject({
+      mapDoc: st.mapDoc, siege: st.siege, teamConfigs: st.teamConfigs,
+      icarusScripts: st.icarusScripts, presets: st.presets, generatedSkies: st.generatedSkies,
+      modelPack: st.modelPack, selections: st.selections, stamps: st.stamps,
+      editor: { layers: st.layers, groups: st.groups, brushTint: st.brushTint, brushSrc: st.brushSrc },
+    });
+    const savedAt = new Date().toISOString();
+    if (!isDesktop()) {
+      webSnapshots.set(clean, { text, savedAt });
+      set((s) => ({
+        snapshots: [...s.snapshots.filter((x) => x.name !== clean), { name: clean, savedAt, bytes: text.length }]
+          .sort((a, b) => a.name.localeCompare(b.name)),
+        toast: { id: Date.now(), text: `Snapshot "${clean}" kept for this session (web preview has no project dir)` },
+      }));
+      return clean;
+    }
+    try {
+      const { mkdir, writeTextFile } = await import("@tauri-apps/plugin-fs");
+      const snapDir = `${dir.replace(/[\\/]+$/, "")}/snapshots`;
+      await mkdir(snapDir, { recursive: true });
+      const existed = st.snapshots.some((x) => x.name === clean);
+      await writeTextFile(`${snapDir}/${snapshotFileName(clean)}`, text);
+      set((s) => ({
+        snapshots: [...s.snapshots.filter((x) => x.name !== clean), { name: clean, savedAt, bytes: text.length }]
+          .sort((a, b) => a.name.localeCompare(b.name)),
+        toast: { id: Date.now(), text: existed ? `Snapshot "${clean}" updated` : `Snapshot "${clean}" saved` },
+      }));
+      return clean;
+    } catch (e) {
+      set({ toast: { id: Date.now(), text: `Snapshot save failed: ${String(e)}` } });
+      return null;
+    }
+  },
+  restoreSnapshot: async (dir, name) => {
+    let text: string;
+    if (isDesktop()) {
+      const snapDir = `${dir.replace(/[\\/]+$/, "")}/snapshots`;
+      try {
+        const { readTextFile } = await import("@tauri-apps/plugin-fs");
+        text = await readTextFile(`${snapDir}/${snapshotFileName(name)}`);
+      } catch {
+        const msg = `Snapshot "${name}" not found`;
+        useProject.getState().showToast(msg);
+        return msg;
+      }
+    } else {
+      const hit = webSnapshots.get(name);
+      if (!hit) {
+        const msg = `Snapshot "${name}" not found`;
+        useProject.getState().showToast(msg);
+        return msg;
+      }
+      text = hit.text;
+    }
+    try {
+      const { parseProjectFile } = await import("./lib/projectFile");
+      useProject.getState().loadProject(parseProjectFile(text));
+      const msg = `Restored snapshot "${name}"`;
+      useProject.getState().showToast(msg);
+      return msg;
+    } catch (e) {
+      const msg = `Snapshot "${name}" is corrupt: ${e instanceof Error ? e.message : String(e)}`;
+      useProject.getState().showToast(msg);
+      return msg;
+    }
+  },
+  deleteSnapshot: async (dir, name) => {
+    if (isDesktop()) {
+      try {
+        const { remove } = await import("@tauri-apps/plugin-fs");
+        await remove(`${dir.replace(/[\\/]+$/, "")}/snapshots/${snapshotFileName(name)}`);
+      } catch (e) {
+        useProject.getState().showToast(`Snapshot delete failed: ${String(e)}`);
+        return;
+      }
+    } else {
+      webSnapshots.delete(name);
+    }
+    set((s) => ({ snapshots: s.snapshots.filter((x) => x.name !== name) }));
+  },
   sim: { playing: false, side: 1 as 1 | 2, objectivesDone: {}, messages: [], roundOver: null, timeLeft: null, avatar: null, runId: 0, paused: false, dirty: false },
   simStart: (side) => {
     if (!hasPlayedOnce()) markPlayedOnce();

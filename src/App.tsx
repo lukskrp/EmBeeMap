@@ -12,6 +12,8 @@ import ToolRail from "./components/ToolRail";
 import MapSetupDialog from "./components/MapSetupDialog";
 import ShortcutsDialog from "./components/ShortcutsDialog";
 import CommandPalette from "./components/CommandPalette";
+import SnapshotsPanel from "./components/SnapshotsPanel";
+import snapshotsIcon from "./assets/categories/snapshots.png";
 import { useProject, type AsideTab, type DrawerTab } from "./store";
 import layersIcon from "./assets/categories/layers.png";
 import placeTabIcon from "./assets/categories/place.png";
@@ -24,6 +26,8 @@ import checklistIcon from "./assets/categories/checklist.png";
 import { validateProject } from "./lib/validation";
 import { saveProject, compileCurrentMap } from "./lib/tauriActions";
 import { serializeMapForCompiler } from "./lib/mapParser";
+import { brushBBox, entityAnchor } from "./lib/gizmo";
+import { buildCordonDoc } from "./lib/cordon";
 import { serializeProject, parseProjectFile } from "./lib/projectFile";
 import { readAutosave, writeAutosaveText } from "./lib/autosave";
 import { isTauri, scanTauriAssetDir } from "./lib/assets";
@@ -40,7 +44,7 @@ const TAB_ICONS: Record<AsideTab, string> = {
   layers: layersIcon, place: placeTabIcon, inspector: inspectorIcon, textures: texturesIcon, pack: packIcon
 };
 const DRAWER_ICONS: Record<DrawerTab, string> = {
-  graph: graphIcon, console: consoleIcon, checklist: checklistIcon
+  graph: graphIcon, console: consoleIcon, checklist: checklistIcon, snapshots: snapshotsIcon
 };
 /** Decorative tab glyphs — empty alt keeps button accessible names (and tests) on the text. */
 const tabGlyph = { width: 15, height: 15, verticalAlign: -2 } as const;
@@ -78,6 +82,71 @@ export default function App() {
   const [newName, setNewName] = useState("mymap");
   const [compiling, setCompiling] = useState(false);
   const compilingRef = useRef(false); // single-flight sidecar: no interleaved logs
+  const [regionSrc, setRegionSrc] = useState("__selection");
+  const selections = useProject((s) => s.selections);
+
+  /** Cordon compile: carve the region (selection bbox or saved selection) down
+   * to a clipped scratch map and compile it as <name>_region. Never touches
+   * the release .bsp or the pack job. */
+  const compileRegion = async () => {
+    if (compilingRef.current) return;
+    const st = useProject.getState();
+    let box: { min: [number, number, number]; max: [number, number, number] } | null = null;
+    let label = "";
+    if (regionSrc === "__selection") {
+      let min: [number, number, number] | null = null;
+      let max: [number, number, number] | null = null;
+      const eat = (p: [number, number, number]) => {
+        if (!min || !max) { min = [...p]; max = [...p]; return; }
+        for (let a = 0; a < 3; a++) {
+          if (p[a] < (min as number[])[a]) (min as number[])[a] = p[a];
+          if (p[a] > (max as number[])[a]) (max as number[])[a] = p[a];
+        }
+      };
+      for (const id of st.selectedIds) {
+        const e = st.mapDoc.entities.find((x) => x.id === id);
+        if (e) { const a = entityAnchor(e); if (a) eat(a); }
+      }
+      for (const i of st.selectedWorld) {
+        const b = st.mapDoc.worldBrushes[i];
+        if (!b) continue;
+        const bb = brushBBox(b);
+        if (bb) { eat(bb.min); eat(bb.max); }
+      }
+      if (!min || !max) {
+        setStatus("Select brushes/entities first (or pick a saved selection as the cordon source)");
+        return;
+      }
+      box = { min, max };
+      label = "selection";
+    } else {
+      const sel = st.selections[regionSrc];
+      if (!sel) {
+        setStatus(`Selection "${regionSrc}" is gone — pick another cordon source`);
+        return;
+      }
+      box = { min: [...sel.min], max: [...sel.max] };
+      label = regionSrc;
+    }
+    const carved = buildCordonDoc(st.mapDoc, box);
+    if (!carved.mapDoc.worldBrushes.length) {
+      setStatus(`Cordon "${label}" is empty — nothing to compile`);
+      return;
+    }
+    compilingRef.current = true;
+    setCompiling(true);
+    try {
+      setDrawerTab("console");
+      setDrawerOpen(true);
+      setLog((l) => [...l, `$ cordon compile "${label}": ${carved.worldKept} kept, ${carved.worldClipped} clipped, ${carved.worldDropped} dropped, ${carved.entities} entities`]);
+      const gd = st.gameDir;
+      const name = `${st.mapDoc.mapName}_region`;
+      const r = await compileCurrentMap(serializeMapForCompiler(carved.mapDoc), name, "full", (line) => setLog((l) => [...l, line]), gd);
+      setStatus(`region BSP → ${r} — devmap ${name} to walk it (scratch build; the release .bsp still comes from full Compile)`);
+      setLog((l) => [...l, `devmap ${name} — scratch BSP, pack untouched`]);
+    } catch (e) { setStatus(String(e)); }
+    finally { compilingRef.current = false; setCompiling(false); }
+  };
   const [preset, setPreset] = useState<NewMapPreset>("room");
   const openRef = useRef<HTMLInputElement>(null);
   const [projectDir, setProjectDir] = useState<string>(() => {
@@ -319,6 +388,11 @@ export default function App() {
           } catch (e) { setStatus(String(e)); }
           finally { compilingRef.current = false; setCompiling(false); }
         }}>{compiling ? "Compiling…" : "Compile (q3map2)"}</button>
+        <select value={regionSrc} onChange={(e) => setRegionSrc(e.target.value)} title="Cordon source: current selection or a saved selection" style={{ fontSize: 12, maxWidth: 140 }}>
+          <option value="__selection">selection</option>
+          {Object.keys(selections).sort().map((n) => <option key={n} value={n}>sel: {n}</option>)}
+        </select>
+        <button className="secondary" disabled={compiling} onClick={compileRegion} title="Compile only this region (clipped scratch BSP named <map>_region — pack untouched)">Compile region</button>
         </span>
       </header>
 
@@ -348,7 +422,7 @@ export default function App() {
             <button className="secondary" style={{ fontSize: 12 }} onClick={() => setDrawerOpen(false)} title="Hide the bottom drawer entirely">
               ▾ drawer
             </button>
-            {(["graph", "console", "checklist"] as DrawerTab[]).map((t) => (
+            {(["graph", "console", "checklist", "snapshots"] as DrawerTab[]).map((t) => (
               <button key={t} className={drawerTab === t ? "" : "secondary"} style={{ fontSize: 12 }} onClick={() => { setDrawerTab(t); setDrawerOpen(true); }}>
                 <img src={DRAWER_ICONS[t]} alt="" style={tabGlyph} /> {t}{t === "console" && (errs + warns > 0 ? ` (${errs + warns})` : "")}
               </button>
@@ -393,6 +467,7 @@ export default function App() {
                 </div>
               )}
               {drawerTab === "checklist" && <div style={{ height: "100%", overflowY: "auto" }}><WorkflowChecklist /></div>}
+        {drawerTab === "snapshots" && <div style={{ height: "100%", overflowY: "auto" }}><SnapshotsPanel projectDir={projectDir} /></div>}
             </div>
           )}
             </>

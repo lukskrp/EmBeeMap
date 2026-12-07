@@ -334,4 +334,32 @@ describe("bundled CLI under plain node", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("snapshot commands round-trip through sidecar files", () => {
+    const dir = mkdtempSync(join(tmpdir(), "embee-snap-"));
+    try {
+      const proj = join(dir, "p.embeemap.json");
+      copyFileSync(td("minimal-valid.embeemap.json"), proj);
+      const s = run(["snapshot-save", "--project", proj, "--name", "v1", "--json"]);
+      expect(s.status).toBe(0);
+      expect(JSON.parse(s.stdout).ok).toBe(true);
+      expect(existsSync(join(dir, "snapshots", "v1.embeemap.json"))).toBe(true);
+      const l = run(["snapshot-list", "--project", proj, "--json"]);
+      expect(JSON.parse(l.stdout).data.count).toBe(1);
+      // mutate, then restore over a copy
+      const mutated = JSON.parse(readFileSync(proj, "utf8"));
+      mutated.mapDoc.mapName = "mutated_name";
+      writeFileSync(proj, JSON.stringify(mutated));
+      const out = join(dir, "o.embeemap.json");
+      const r = run(["snapshot-restore", "--project", proj, "--name", "v1", "--out", out, "--json"]);
+      expect(r.status).toBe(0);
+      expect(JSON.parse(readFileSync(out, "utf8")).mapDoc.mapName).toBe("fixture_minimal");
+      const d = run(["snapshot-delete", "--project", proj, "--name", "v1", "--json"]);
+      expect(d.status).toBe(0);
+      expect(JSON.parse(d.stdout).ok).toBe(true);
+      expect(existsSync(join(dir, "snapshots", "v1.embeemap.json"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
