@@ -11,6 +11,8 @@ import { moveEntities, translateBrush, cloneBrush, resizeBrush, collectFollows, 
 import { brushesOverlap } from "./lib/overlap";
 import { snapShift, unionContact, brushContactBox, type ContactBox } from "./lib/contact";
 import { buildPlacedEntity, isNpcClassname, npcDropFields } from "./lib/palette";
+import { applyValidationFix } from "./lib/validationFixes";
+import type { IssueFix } from "./lib/validation";
 import { brickRef, buildBrickBrushes, type BrickDef } from "./lib/bricks";
 import { hasPlayedOnce, hasSeenBrickToast, markDroppedBrick, markMovedOnce, markPlayedOnce, markSeenBrickToast } from "./lib/firstRun";
 import { DEFAULT_WORLD_TINT, normalizeHex } from "./lib/viewTint";
@@ -156,6 +158,8 @@ interface ProjectState {
   selectGroup: (id: string) => void;
   updateEntityField: (id: string, key: string, value: string) => void;
   updateEntityOrigin: (id: string, origin: [number, number, number]) => void;
+  /** One-click validation fix: pure applier + one journaled set (undoable). Returns the toast text. */
+  applyIssueFix: (fix: IssueFix) => string;
   updatePlaneTexture: (entityId: string, brushIndex: number, planeIndex: number, texture: string) => void;
   applyTextureToBrush: (ref: BrushRef, texture: string) => void;
   packJob: PackJob;
@@ -588,6 +592,29 @@ export const useProject = create<ProjectState>((set) => ({
         )
       }
     }))),
+  applyIssueFix: (fix) => {
+    const st = useProject.getState();
+    if (fix.needsPaintTexture && !st.paintTexture) {
+      const msg = "Arm a paint texture first (Textures tab) — the fix re-points to it";
+      st.showToast(msg);
+      return msg;
+    }
+    const res = applyValidationFix(
+      { mapDoc: st.mapDoc, presets: st.presets },
+      fix,
+      { paintTexture: st.paintTexture }
+    );
+    if (!res.ok) {
+      const msg = `Fix failed: ${res.error}`;
+      st.showToast(msg);
+      return msg;
+    }
+    withHistoryLabel(`fix ${fix.kind}`, () =>
+      set({ mapDoc: res.snapshot.mapDoc, presets: res.snapshot.presets }));
+    const msg = `Fixed: ${res.applied}`;
+    st.showToast(msg);
+    return msg;
+  },
   updateEntityOrigin: (id, origin) =>
     withHistoryLabel("edit-field", () => set((st) => ({
       mapDoc: {

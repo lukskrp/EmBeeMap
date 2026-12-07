@@ -10,7 +10,30 @@ import { skyShaderName } from "../types/sky";
 import type { GeneratedSky } from "../types/sky";
 import { isKnownSky } from "./sky";
 
-export interface Issue { code: string; severity: "error" | "warn" | "confirm"; message: string }
+export interface Issue { code: string; severity: "error" | "warn" | "confirm"; message: string; fix?: IssueFix }
+
+/** One-click fix descriptors: data only (no store access), so validation stays
+ * pure/headless. The editor applies them via applyValidationFix + a journaled
+ * store set; fixes needing a texture read the armed paint texture at apply
+ * time. Codes without a safe automatic resolution carry no fix. */
+export type FixKind =
+  | "add-intermission"
+  | "top-up-spawns"
+  | "clear-target"
+  | "repoint-faces"
+  | "retrigger-faces"
+  | "repoint-preset";
+
+export interface IssueFix {
+  kind: FixKind;
+  /** Button label, e.g. "re-point 12 faces". */
+  label: string;
+  /** Dry-run preview shown as the button tooltip. */
+  preview: string;
+  /** When true the apply step needs an armed paint texture. */
+  needsPaintTexture?: boolean;
+  payload: Record<string, string | number>;
+}
 
 export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScript[] = [], presets: Preset[] = [], generatedSkies: GeneratedSky[] = []): Issue[] {
   const issues: Issue[] = [];
@@ -18,15 +41,24 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
 
   // E1 intermission
   if (byClass("info_player_intermission").length + byClass("info_player_intermission_red").length + byClass("info_player_intermission_blue").length === 0) {
-    issues.push({ code: "E1", severity: "error", message: "Missing info_player_intermission (need >=1)." });
+    issues.push({
+      code: "E1", severity: "error", message: "Missing info_player_intermission (need >=1).",
+      fix: { kind: "add-intermission", label: "add intermission", preview: "adds info_player_intermission at 0 -400 64", payload: {} }
+    });
   }
   // E2 spawns
   const t1 = byClass("info_player_siegeteam1").length + byClass("info_player_siegeteam1_authentic").length;
   const t2 = byClass("info_player_siegeteam2").length + byClass("info_player_siegeteam2_authentic").length;
-  if (t1 === 0) issues.push({ code: "E2", severity: "error", message: "No info_player_siegeteam1 spawns." });
-  else if (t1 < 16) issues.push({ code: "E2", severity: "warn", message: `Only ${t1} Team1 spawns (recommend 32, min 16).` });
-  if (t2 === 0) issues.push({ code: "E2", severity: "error", message: "No info_player_siegeteam2 spawns." });
-  else if (t2 < 16) issues.push({ code: "E2", severity: "warn", message: `Only ${t2} Team2 spawns (recommend 32, min 16).` });
+  const spawnFix = (side: "1" | "2", have: number): IssueFix => ({
+    kind: "top-up-spawns",
+    label: `top up Team ${side} to 16`,
+    preview: `adds ${16 - have} spawn(s) in a row at y=${side === "1" ? -440 : 440} — reposition with Move`,
+    payload: { side, have, want: 16 }
+  });
+  if (t1 === 0) issues.push({ code: "E2", severity: "error", message: "No info_player_siegeteam1 spawns.", fix: spawnFix("1", t1) });
+  else if (t1 < 16) issues.push({ code: "E2", severity: "warn", message: `Only ${t1} Team1 spawns (recommend 32, min 16).`, fix: spawnFix("1", t1) });
+  if (t2 === 0) issues.push({ code: "E2", severity: "error", message: "No info_player_siegeteam2 spawns.", fix: spawnFix("2", t2) });
+  else if (t2 < 16) issues.push({ code: "E2", severity: "warn", message: `Only ${t2} Team2 spawns (recommend 32, min 16).`, fix: spawnFix("2", t2) });
 
   // Build targetname set (roundbegin/over excluded from dangling check)
   const names = new Set<string>();
@@ -65,7 +97,10 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
       // roundover_target="siegeend" conventionally maps to target_siege_end entity; flag only if no such entity
       const hasSiegeEnd = byClass("target_siege_end").length > 0;
       if (!(t === "siegeend" && hasSiegeEnd)) {
-        issues.push({ code: "E5", severity: "error", message: `${e.classname} ${e.id}: target "${t}" matches no targetname in map.` });
+        issues.push({
+          code: "E5", severity: "error", message: `${e.classname} ${e.id}: target "${t}" matches no targetname in map.`,
+          fix: { kind: "clear-target", label: "clear dangling target", preview: `removes target "${t}" from ${e.id}`, payload: { entityId: e.id } }
+        });
       }
     }
   }
@@ -95,10 +130,13 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
     };
     addFaces(doc.worldBrushes.map((b) => ({ planes: b.planes })));
     for (const e of doc.entities) addFaces(e.brushes);
-    for (const [tex] of faceTextures) {
+    for (const [tex, n] of faceTextures) {
       const k = normalizeTexKey(tex);
       if (!assetIndex.textures[k] && !assetIndex.shaders[k]) {
-        issues.push({ code: "E13", severity: "warn", message: `Texture "${tex}" not found in asset index — attach it in the Pack tab or re-texture.` });
+        issues.push({
+          code: "E13", severity: "warn", message: `Texture "${tex}" not found in asset index — attach it in the Pack tab or re-texture.`,
+          fix: { kind: "repoint-faces", label: `re-point ${n} face${n === 1 ? "" : "s"}`, preview: `"${tex}" → armed paint texture (${n} face${n === 1 ? "" : "s"})`, needsPaintTexture: true, payload: { from: tex, count: n } }
+        });
       }
     }
   }
@@ -106,7 +144,10 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
     if ((e.classname === "trigger_once" || e.classname === "trigger_multiple" || e.classname === "trigger_capture") && e.brushes) {
       const nonTrigger = e.brushes.flatMap((b) => b.planes).filter((p) => p.texture !== "system/trigger");
       if (nonTrigger.length > 0) {
-        issues.push({ code: "W107", severity: "warn", message: `${e.classname} ${e.id}: ${nonTrigger.length} face(s) not system/trigger (found ${[...new Set(nonTrigger.map((p) => p.texture))].slice(0, 3).join(", ")}).` });
+        issues.push({
+          code: "W107", severity: "warn", message: `${e.classname} ${e.id}: ${nonTrigger.length} face(s) not system/trigger (found ${[...new Set(nonTrigger.map((p) => p.texture))].slice(0, 3).join(", ")}).`,
+          fix: { kind: "retrigger-faces", label: `repaint ${nonTrigger.length} faces system/trigger`, preview: `${e.id}: ${nonTrigger.length} face(s) → system/trigger`, payload: { entityId: e.id, count: nonTrigger.length } }
+        });
       }
     }
   }
@@ -122,7 +163,10 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
         const k = normalizeTexKey(t);
         const isBase = k.startsWith("textures/") && !k.includes("kashyyyk") && !k.includes("mymap") && !k.includes("custom") && !k.includes("embeemap_starter");
         if (!assetIndex.textures[k] && !assetIndex.shaders[k]) {
-          issues.push({ code: "E16", severity: "warn", message: `Preset "${p.name}": "${t}" not in asset index — scan the owning assets${isBase ? " (base-game path; redistributing base assets needs a license check)" : ""} or re-point the preset` });
+          issues.push({
+            code: "E16", severity: "warn", message: `Preset "${p.name}": "${t}" not in asset index — scan the owning assets${isBase ? " (base-game path; redistributing base assets needs a license check)" : ""} or re-point the preset`,
+            fix: { kind: "repoint-preset", label: "re-point preset", preview: `preset "${p.name}": "${t}" → armed paint texture`, needsPaintTexture: true, payload: { presetId: p.id, from: t } }
+          });
         }
       }
     }

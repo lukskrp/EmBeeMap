@@ -204,6 +204,7 @@ export default function App() {
 
   const presets = useProject((s) => s.presets);
   const generatedSkies = useProject((s) => s.generatedSkies);
+  const paintTexture = useProject((s) => s.paintTexture);
   const issues = useMemo(() => validateProject(mapDoc, siege, icarusScripts, presets, generatedSkies), [mapDoc, siege, assetVersion, icarusScripts, presets, generatedSkies]);
   const errs = issues.filter((i) => i.severity === "error").length;
   const warns = issues.filter((i) => i.severity !== "error").length;
@@ -389,6 +390,16 @@ export default function App() {
                   {issues.map((i, n) => (
                     <div key={n} style={{ fontSize: 12, color: i.severity === "error" ? "#f87171" : "#fbbf24" }}>
                       {i.severity.toUpperCase()} {i.code}: {i.message}
+                      {i.fix && (
+                        <button
+                          className="secondary"
+                          style={{ fontSize: 11, marginLeft: 8 }}
+                          title={i.fix.needsPaintTexture && !paintTexture ? "arm a paint texture first (Textures tab)" : i.fix.preview}
+                          onClick={() => useProject.getState().applyIssueFix(i.fix!)}
+                        >
+                          fix: {i.fix.label}
+                        </button>
+                      )}
                     </div>
                   ))}
                   <h4>Compile log (click an entry to jump to its entity)</h4>
