@@ -120,14 +120,17 @@ export default function App() {
     setTab("place");
   };
 
-  const projectText = () => {
+  const projectSnapshot = () => {
     const s = useProject.getState();
-    return serializeProject({
+    return {
       mapDoc, siege, teamConfigs, icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
-      modelPack: s.modelPack,
+      modelPack: s.modelPack, selections: s.selections,
       editor: { layers, groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc }
-    });
+    };
   };
+
+  const projectText = () => serializeProject(projectSnapshot());
+
   const downloadProject = (name: string) => {
     const text = projectText();
     const a = document.createElement("a");
@@ -215,13 +218,7 @@ export default function App() {
   const lastAutosaved = useRef("");
   useEffect(() => {
     const snap = () => {
-      const s = useProject.getState();
-      const text = serializeProject({
-        mapDoc: s.mapDoc, siege: s.siege, teamConfigs: s.teamConfigs,
-        icarusScripts: s.icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
-        modelPack: s.modelPack,
-        editor: { layers: s.layers, groups: s.groups, brushTint: s.brushTint }
-      });
+      const text = serializeProject(projectSnapshot());
       if (text === lastAutosaved.current) return;
       if (writeAutosaveText(text)) lastAutosaved.current = text;
     };

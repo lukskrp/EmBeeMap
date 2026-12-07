@@ -64,6 +64,54 @@ export function parseVec3(raw: string | undefined, name: string, snap8: boolean)
 
 export const snap8round = (v: number): number => Math.round(v / 8) * 8;
 
+export interface RegionBox { min: V3; max: V3 }
+
+/** Selection names: the same charset project files enforce. */
+export function isSelectionName(name: string): boolean {
+  return /^[\w-]+$/.test(name);
+}
+
+/** Six finite numbers as "x0,y0,z0,x1,y1,z1" or [x0,y0,z0,x1,y1,z1]. */
+export function parseRegion6(raw: unknown, what = "region"): RegionBox {
+  const parts = typeof raw === "string"
+    ? raw.split(",").map((s) => Number(s.trim()))
+    : Array.isArray(raw)
+      ? raw.map((p) => (typeof p === "string" ? Number(p.trim()) : p))
+      : [];
+  if (parts.length !== 6 || parts.some((n) => typeof n !== "number" || !Number.isFinite(n))) {
+    throw new CodedError("USAGE", `${what} must be six finite numbers "x0,y0,z0,x1,y1,z1", got ${typeof raw === "string" ? `"${raw}"` : "an invalid value"}`);
+  }
+  const [x0, y0, z0, x1, y1, z1] = parts as number[];
+  return { min: [x0, y0, z0], max: [x1, y1, z1] };
+}
+
+/**
+ * Region resolution shared by CLI, MCP tools, and recipes: an explicit region
+ * or a saved selection name (--sel), never both. Selections live in the
+ * project file (`selection-save`), so GUI intent travels with the map.
+ */
+export function resolveRegion(
+  o: { region?: unknown; sel?: unknown },
+  file: ProjectFile,
+  what = "--region/--sel"
+): RegionBox | undefined {
+  const sel = o.sel === undefined || o.sel === null ? undefined : String(o.sel);
+  if (sel !== undefined && o.region !== undefined) {
+    throw new CodedError("USAGE", `use one of --region or --sel, not both (${what})`);
+  }
+  if (sel !== undefined) {
+    if (!isSelectionName(sel)) throw new CodedError("USAGE", `--sel must match [A-Za-z0-9_-]+ (got "${sel}")`);
+    const found = file.selections?.[sel];
+    if (!found) {
+      const known = Object.keys(file.selections ?? {});
+      throw new CodedError("USAGE", `no selection "${sel}" in this project${known.length ? ` (have: ${known.join(", ")})` : " (none saved — see selection-save)"}`);
+    }
+    return { min: [...found.min] as V3, max: [...found.max] as V3 };
+  }
+  if (o.region === undefined) return undefined;
+  return parseRegion6(o.region);
+}
+
 export function normYaw(yaw: number): number {
   return ((Math.round(yaw / 30) * 30) % 360 + 360) % 360;
 }

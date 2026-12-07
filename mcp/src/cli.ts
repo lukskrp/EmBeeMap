@@ -39,8 +39,11 @@ import { paintFacesOp } from "./ops/paint";
 import { overlapResolveOp } from "./ops/resolve";
 import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
+import { readFileSync } from "node:fs";
+import { parseRecipe, runRecipeSteps, RecipeStepError, type RecipeStepResult } from "./ops/recipe";
+import { selectionSaveOp, selectionListOp, selectionDeleteOp, selectionSaveArgs } from "./ops/selections";
 import { CodedError, type Envelope } from "./envelope";
-import { commitChange, normalizeEditorArrays, parseNumber, parseSide, parseVec3, resolveWriteTarget, validateNow } from "./ops/common";
+import { commitChange, normalizeEditorArrays, parseNumber, parseSide, parseVec3, resolveRegion, resolveWriteTarget, validateNow } from "./ops/common";
 import { serializeProject } from "../../src/lib/projectFile";
 import type { LoadedProject } from "./project";
 import appPkg from "../../package.json";
@@ -136,22 +139,27 @@ usage: embee [--json] <command> [options]
   pack-project --project F --out F.pk3 [--bsp F.bsp] [--long-name T] [--arena-type MB] [--fraglimit N] [--include-map-source]
   skybox-place --project F --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)
   brush-box --project F --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)
-  paint-faces --project F --to TEX [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] [--region x0,y0,z0,x1,y1,z1] [--dry-run] (--out F | --in-place | --stdout)
-  faces-query --project F [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--region x0,y0,z0,x1,y1,z1] [--group-by brush] [--limit N]
-  brush-query --project F [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture TEX] [--origin BRICK] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]
-  entity-query --project F [--classname C] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1] [--search Q] [--xref NAME] [--limit N]
-  support-scan --project F [--drop N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
-  enclosure-scan --project F [--region x0,y0,z0,x1,y1,z1] [--depth N] [--min-area N] [--limit N]
-  light-scan --project F [--spacing N] [--eye N] [--dark N] [--min-area N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
+  paint-faces --project F --to TEX [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--dry-run] (--out F | --in-place | --stdout)
+  faces-query --project F [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--group-by brush] [--limit N]
+  brush-query --project F [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--texture TEX] [--origin BRICK] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]
+  entity-query --project F [--classname C] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--search Q] [--xref NAME] [--limit N]
+  support-scan --project F [--drop N] [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--limit N]
+  enclosure-scan --project F [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--depth N] [--min-area N] [--limit N]
+  light-scan --project F [--spacing N] [--eye N] [--dark N] [--min-area N] [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--limit N]
   pack-readiness --project F [--limit N]
   project-diff --project NEW --against OLD [--limit N]
   capture-zone --project F --at x,y,z [--side 1|2] [--stem NAME] [--size N] [--height N] [--radius N] [--usetime N] [--spawnflags N] [--texture T] [--light N] [--allow-overlaps] [--dry-run] (--out F | --in-place | --stdout)
-  dressing-follow --project F --brick ID [--anchor SUBSTR] [--region ...] [--offset dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
-  align-brushes --project F --axis x|y --edge min|max|center [--to N] [--region ... | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)
-  distribute-brushes --project F --axis x|y --mode center|edge [--region ... | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)
+  dressing-follow --project F --brick ID [--anchor SUBSTR] [--region ... | --sel NAME] [--offset dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
+  align-brushes --project F --axis x|y --edge min|max|center [--to N] [--region ... | --sel NAME | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)
+  distribute-brushes --project F --axis x|y --mode center|edge [--region ... | --sel NAME | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)
   array-place --project F --brick ID --at x,y,z --along dx,dy,dz --count N [--rows R --row-step dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
   worldspawn-set --project F --key K [--value V | --delete] (--out F | --in-place | --stdout)
   overlap-resolve --project F [--max-rounds N] [--strict] (--out F | --in-place | --stdout)
+  run --project F --recipe R.json [--dry-run] (--out F | --in-place | --stdout)
+  selection-save --project F --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)
+  selection-list --project F
+  selection-delete --project F --name NAME (--out F | --in-place)
+  completion --shell bash|powershell|zsh
   help [command] | version
 exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/IO errors`,
   validate: "usage: embee [--json] validate --project <file.embeemap.json>",
@@ -197,6 +205,11 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "array-place": "usage: embee [--json] array-place --project <file> --brick <id> --at x,y,z --along dx,dy,dz --count N [--rows R --row-step dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)",
   "worldspawn-set": "usage: embee [--json] worldspawn-set --project <file> --key K [--value V | --delete] (--out F | --in-place | --stdout)",
   "overlap-resolve": "usage: embee [--json] overlap-resolve --project <file> [--max-rounds N] [--strict] (--out F | --in-place | --stdout)",
+  "run": "usage: embee [--json] run --project <file> --recipe <file.json> [--dry-run] (--out F | --in-place | --stdout)",
+  "selection-save": "usage: embee [--json] selection-save --project <file> --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)",
+  "selection-list": "usage: embee [--json] selection-list --project <file>",
+  "selection-delete": "usage: embee [--json] selection-delete --project <file> --name NAME (--out F | --in-place)",
+  "completion": "usage: embee completion --shell bash|powershell|zsh",
 };
 
 function humanIssues(env: Envelope<unknown>): string[] {
@@ -238,9 +251,52 @@ function parseTeam(raw: string | undefined): "team1" | "team2" {
 }
 
 function checkOpts(opts: Record<string, unknown>, cmd: string, allowed: string[]): void {
+  // --format is a global output switch honored by the list/scan commands.
+  const allow = new Set([...allowed, "format"]);
   for (const k of Object.keys(opts)) {
-    if (!allowed.includes(k)) throw new CodedError("USAGE", `--${k} does not apply to ${cmd} (see: embee help ${cmd})`);
+    if (!allow.has(k)) throw new CodedError("USAGE", `--${k} does not apply to ${cmd} (see: embee help ${cmd})`);
   }
+}
+
+/** Closest known command by edit distance (typo recovery for 44+ commands). */
+export function suggestCommand(cmd: string, candidates: string[]): string | null {
+  const dist = (a: string, b: string): number => {
+    const m = a.length, n = b.length;
+    if (!m) return n;
+    if (!n) return m;
+    const d: number[][] = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]);
+    for (let j = 1; j <= n; j++) d[0][j] = j;
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++) {
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+    }
+    return d[m][n];
+  };
+  let best: string | null = null;
+  let bestD = Infinity;
+  for (const c of candidates) {
+    const v = dist(cmd, c);
+    if (v < bestD) { bestD = v; best = c; }
+  }
+  if (best === null) return null;
+  // Tolerance scales with length: short names need near-exact matches.
+  return bestD <= Math.max(2, Math.floor(best.length / 2)) ? best : null;
+}
+
+/** Shell completion scripts generated from the live command list. */
+export function completionScript(shell: string, commands: string[]): string {
+  const list = commands.filter((c) => c && c !== "help").sort();
+  if (shell === "bash") {
+    return `# embee bash completion: source this file or drop it in /etc/bash_completion.d/\n_embee() {\n  local cur cmds="${list.join(" ")}"\n  COMPREPLY=()\n  cur="\${COMP_WORDS[COMP_CWORD]}"\n  if [ "$COMP_CWORD" -eq 1 ]; then\n    COMPREPLY=( $(compgen -W "$cmds" -- "$cur") )\n  else\n    COMPREPLY=( $(compgen -W "--project --out --in-place --stdout --dry-run --format --sel --region --at --limit --help --json" -- "$cur") )\n  fi\n  return 0\n}\ncomplete -F _embee embee\n`;
+  }
+  if (shell === "powershell") {
+    return `# embee PowerShell completion: dot-source this file from $PROFILE\nRegister-ArgumentCompleter -Native -CommandName embee -ScriptBlock {\n  param($wordToComplete, $commandAst, $cursorPosition)\n  $commands = @(${list.map((c) => `'${c}'`).join(", ")})\n  $flags = @('--project','--out','--in-place','--stdout','--dry-run','--format','--sel','--region','--at','--limit','--help','--json')\n  $list = if ($commandAst.ToString() -match '^\\s*embee\\s+\\S+\\s') { $flags } else { $commands }\n  $list | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {\n    [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)\n  }\n}\n`;
+  }
+  if (shell === "zsh") {
+    return `#compdef embee\n# embee zsh completion: drop in a $fpath dir and run compinit\n_embee() {\n  local -a commands flags\n  commands=(${list.map((c) => `'${c}:embee command'`).join("\n  ")})\n  flags=(--project --out --in-place --stdout --dry-run --format --sel --region --at --limit --help --json)\n  if (( CURRENT == 2 )); then\n    _describe 'command' commands\n  else\n    _values 'flags' $flags\n  fi\n}\n_embee\n`;
+  }
+  throw new CodedError("USAGE", `--shell must be bash, powershell, or zsh (got "${shell}")`);
 }
 
 function finishMutating(env: Envelope<Record<string, unknown>>, json: boolean, raw: boolean): void {
@@ -248,7 +304,84 @@ function finishMutating(env: Envelope<Record<string, unknown>>, json: boolean, r
   else printMutating(env, raw);
 }
 
-function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }): void {
+/** Aligned-column tables for --format table (list/scan commands). Falls back to
+ * human text when the shape is unexpected. Long cells truncate at 64 chars. */
+function printTable(cmd: string, env: Envelope<unknown>): boolean {
+  const d = env.data as Record<string, unknown> | null;
+  if (!d) return false;
+  const cell = (v: unknown): string => {
+    const s = Array.isArray(v) ? `[${v.join(",")}]` : String(v ?? "");
+    return s.length > 64 ? s.slice(0, 61) + "..." : s;
+  };
+  const table = (headers: string[], rows: unknown[][]) => {
+    const cells = rows.map((r) => r.map(cell));
+    const widths = headers.map((h, i) => Math.max(h.length, ...cells.map((r) => r[i].length)));
+    const line = (cs: string[]) => cs.map((c, i) => c.padEnd(widths[i])).join("  ");
+    console.log(line(headers));
+    console.log(widths.map((w) => "-".repeat(Math.max(w, 1))).join("  "));
+    for (const r of cells) console.log(line(r));
+  };
+  try {
+    if (cmd === "faces-query") {
+      const dd = d as unknown as {
+        groups: { brush: number; faces: number; factoryFaces: number; paintedFaces: number; textures: string[] }[] | null;
+        matches: { brush: number; face: number; texture: string; area: number | null }[];
+      };
+      if (dd.groups !== null) {
+        table(["brush", "faces", "factory", "painted", "textures"],
+          dd.groups.map((g) => [g.brush, g.faces, g.factoryFaces, g.paintedFaces, g.textures.join(",")]));
+      } else {
+        table(["brush", "face", "texture", "area"],
+          dd.matches.map((m) => [m.brush, m.face, m.texture, m.area === null ? "-" : `~${m.area}`]));
+      }
+      return true;
+    }
+    if (cmd === "brush-query") {
+      const dd = d as unknown as {
+        matches: { brush: number; dims: number[]; volume: number; faces: number; factoryFaces: number; at: number[] }[];
+      };
+      table(["brush", "dims", "vol", "faces", "factory", "at"],
+        dd.matches.map((m) => [m.brush, `[${m.dims.join(",")}]`, m.volume, m.faces, m.factoryFaces, `[${m.at.join(",")}]`]));
+      return true;
+    }
+    if (cmd === "entity-query") {
+      const dd = d as unknown as {
+        matches: { id: string; classname: string; origin: number[]; targetname: string | null }[];
+      };
+      table(["id", "classname", "origin", "targetname"],
+        dd.matches.map((m) => [m.id, m.classname, `[${m.origin.join(",")}]`, m.targetname ?? "-"]));
+      return true;
+    }
+    if (cmd === "support-scan" || cmd === "enclosure-scan") {
+      const dd = d as unknown as {
+        findings: { status: string; kind: string; id: string; at: number[]; detail: string }[];
+      };
+      table(["status", "kind", "id", "at", "detail"],
+        dd.findings.map((f) => [f.status, f.kind, f.id, `[${f.at.join(",")}]`, f.detail]));
+      return true;
+    }
+    if (cmd === "light-scan") {
+      const dd = d as unknown as {
+        findings: { level: number; at: number[]; nearestBrush: number | null }[];
+      };
+      table(["level", "at", "brush"],
+        dd.findings.map((f) => [f.level, `[${f.at.join(",")}]`, f.nearestBrush === null ? "-" : `#${f.nearestBrush}`]));
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }, table = false): void {
+  if (table) {
+    if (cmd === "faces-query" || cmd === "brush-query" || cmd === "entity-query" ||
+        cmd === "support-scan" || cmd === "enclosure-scan" || cmd === "light-scan") {
+      if (printTable(cmd, env)) return;
+    }
+    // table is advisory: commands without a table layout fall back to human text.
+  }
   if (cmd === "validate") {
     for (const l of humanIssues(env)) console.log(l);
     const n = env.validation.errors.length, m = env.validation.warnings.length;
@@ -481,6 +614,35 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
     }
     return;
   }
+  if (cmd === "run") {
+    const d = env.data as {
+      recipe?: string; applied?: number; dryRun?: boolean;
+      steps: { step: number; op: string; note?: string; ok: boolean; error?: string }[];
+    } | null;
+    if (d) {
+      console.log(`recipe ${d.recipe ?? ""} — ${d.applied ?? d.steps.filter((s) => s.ok).length}/${d.steps.length} steps ok${d.dryRun ? " (dry run — no write)" : ""}`);
+      for (const s of d.steps) {
+        console.log(`  ${s.ok ? "ok" : "FAIL"} ${s.step}. ${s.op}${s.note ? ` — ${s.note}` : ""}${s.error ? `: ${s.error}` : ""}`);
+      }
+    } else if (!env.ok) {
+      console.log(env.error);
+    }
+    for (const l of humanIssues(env)) console.log(l);
+    return;
+  }
+  if (cmd === "selection-list") {
+    const d = env.data as {
+      count: number;
+      selections: { name: string; min: number[]; max: number[]; note: string | null }[];
+    } | null;
+    if (d) {
+      console.log(`${d.count} selection${d.count === 1 ? "" : "s"}`);
+      for (const s of d.selections) {
+        console.log(`  ${s.name} [${s.min.join(",")}] → [${s.max.join(",")}]${s.note ? ` — ${s.note}` : ""}`);
+      }
+    }
+    return;
+  }
 }
 
 function runMutating(
@@ -560,7 +722,10 @@ async function main(): Promise<number> {
   const { cmd, rest, flags, opts } = parseArgs(process.argv.slice(2));
   if (cmd === "" || flags.help) {
     const topic = cmd === "" ? "" : cmd;
-    if (topic && !(topic in HELP)) return usageError(`unknown command "${topic}". ${HELP[""]}`);
+    if (topic && !(topic in HELP)) {
+      const sug = suggestCommand(topic, Object.keys(HELP).filter((k) => k));
+      return usageError(`unknown command "${topic}".${sug ? ` did you mean "${sug}"?` : ""} ${HELP[""]}`);
+    }
     console.log(HELP[topic] ?? HELP[""]);
     return 0;
   }
@@ -569,6 +734,12 @@ async function main(): Promise<number> {
     return 0;
   }
   try {
+    // --format json is the long form of --json; table selects column output on list/scan commands.
+    const formatS = optString(opts, "format");
+    if (formatS !== undefined) {
+      if (formatS === "json") flags.json = true;
+      else if (formatS !== "table") throw new CodedError("USAGE", `--format must be json or table (got "${formatS}")`);
+    }
     if (rest.length > 0) return usageError(`unexpected argument "${rest[0]}"`);
     const needOut = cmd === "export-map" || cmd === "export-siege";
     if (needOut && opts["out"] !== undefined && opts["stdout"] !== undefined) {
@@ -623,7 +794,7 @@ async function main(): Promise<number> {
         return 0;
       }
       case "faces-query": {
-        checkOpts(opts, cmd, ["project", "from", "unpainted", "at", "index", "radius", "normal", "region", "group-by", "limit"]);
+        checkOpts(opts, cmd, ["project", "from", "unpainted", "at", "index", "radius", "normal", "region", "sel", "group-by", "limit"]);
         const project = optString(opts, "project");
         if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
         const atS = optString(opts, "at");
@@ -634,16 +805,9 @@ async function main(): Promise<number> {
         const limitS = optString(opts, "limit");
         const radiusS = optString(opts, "radius");
         if (atS !== undefined && indexS !== undefined) throw new CodedError("USAGE", "use one of --at or --index, not both");
-        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-        if (regionS !== undefined) {
-          const parts = regionS.split(",").map((s) => Number(s.trim()));
-          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
-            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
-          }
-          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
-        }
-        if (groupByS !== undefined && groupByS !== "brush") throw new CodedError("USAGE", '--group-by must be brush');
         const proj = loadProjectFile(project);
+        const region = resolveRegion({ region: regionS, sel: optString(opts, "sel") }, proj.file);
+        if (groupByS !== undefined && groupByS !== "brush") throw new CodedError("USAGE", '--group-by must be brush');
         const env: Envelope<unknown> = {
           ok: true,
           data: facesQueryOp(proj, {
@@ -663,11 +827,11 @@ async function main(): Promise<number> {
           console.log(JSON.stringify(env));
           return 0;
         }
-        printHuman(cmd, env, {});
+        printHuman(cmd, env, {}, optString(opts, "format") === "table");
         return 0;
       }
       case "brush-query": {
-        checkOpts(opts, cmd, ["project", "at", "index", "radius", "region", "texture", "origin", "unpainted", "min-size", "max-size", "limit"]);
+        checkOpts(opts, cmd, ["project", "at", "index", "radius", "region", "sel", "texture", "origin", "unpainted", "min-size", "max-size", "limit"]);
         const project = optString(opts, "project");
         if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
         const atS = optString(opts, "at");
@@ -678,15 +842,8 @@ async function main(): Promise<number> {
         const maxSizeS = optString(opts, "max-size");
         const limitS = optString(opts, "limit");
         if (atS !== undefined && indexS !== undefined) throw new CodedError("USAGE", "use one of --at or --index, not both");
-        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-        if (regionS !== undefined) {
-          const parts = regionS.split(",").map((s) => Number(s.trim()));
-          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
-            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
-          }
-          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
-        }
         const proj = loadProjectFile(project);
+        const region = resolveRegion({ region: regionS, sel: optString(opts, "sel") }, proj.file);
         const env: Envelope<unknown> = {
           ok: true,
           data: brushQueryOp(proj, {
@@ -707,26 +864,19 @@ async function main(): Promise<number> {
           console.log(JSON.stringify(env));
           return 0;
         }
-        printHuman(cmd, env, {});
+        printHuman(cmd, env, {}, optString(opts, "format") === "table");
         return 0;
       }
       case "entity-query": {
-        checkOpts(opts, cmd, ["project", "classname", "targetname", "id", "side", "region", "search", "xref", "limit"]);
+        checkOpts(opts, cmd, ["project", "classname", "targetname", "id", "side", "region", "sel", "search", "xref", "limit"]);
         const project = optString(opts, "project");
         if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
         const sideS = optString(opts, "side");
         const side = sideS === undefined ? undefined : sideS === "1" ? 1 : sideS === "2" ? 2 : usageError("--side must be 1 or 2") as 1 | 2;
         const regionS = optString(opts, "region");
         const limitS = optString(opts, "limit");
-        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-        if (regionS !== undefined) {
-          const parts = regionS.split(",").map((s) => Number(s.trim()));
-          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
-            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
-          }
-          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
-        }
         const proj = loadProjectFile(project);
+        const region = resolveRegion({ region: regionS, sel: optString(opts, "sel") }, proj.file);
         const env: Envelope<unknown> = {
           ok: true,
           data: entityQueryOp(proj, {
@@ -745,25 +895,18 @@ async function main(): Promise<number> {
           console.log(JSON.stringify(env));
           return 0;
         }
-        printHuman(cmd, env, {});
+        printHuman(cmd, env, {}, optString(opts, "format") === "table");
         return 0;
       }
       case "support-scan": {
-        checkOpts(opts, cmd, ["project", "drop", "region", "limit"]);
+        checkOpts(opts, cmd, ["project", "drop", "region", "sel", "limit"]);
         const project = optString(opts, "project");
         if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
         const dropS = optString(opts, "drop");
         const regionS = optString(opts, "region");
         const limitS = optString(opts, "limit");
-        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-        if (regionS !== undefined) {
-          const parts = regionS.split(",").map((s) => Number(s.trim()));
-          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
-            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
-          }
-          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
-        }
         const proj = loadProjectFile(project);
+        const region = resolveRegion({ region: regionS, sel: optString(opts, "sel") }, proj.file);
         const env: Envelope<unknown> = {
           ok: true,
           data: supportScanOp(proj, {
@@ -777,26 +920,19 @@ async function main(): Promise<number> {
           console.log(JSON.stringify(env));
           return 0;
         }
-        printHuman(cmd, env, {});
+        printHuman(cmd, env, {}, optString(opts, "format") === "table");
         return 0;
       }
       case "enclosure-scan": {
-        checkOpts(opts, cmd, ["project", "region", "depth", "min-area", "limit"]);
+        checkOpts(opts, cmd, ["project", "region", "sel", "depth", "min-area", "limit"]);
         const project = optString(opts, "project");
         if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
         const depthS = optString(opts, "depth");
         const minAreaS = optString(opts, "min-area");
         const regionS = optString(opts, "region");
         const limitS = optString(opts, "limit");
-        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-        if (regionS !== undefined) {
-          const parts = regionS.split(",").map((s) => Number(s.trim()));
-          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
-            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
-          }
-          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
-        }
         const proj = loadProjectFile(project);
+        const region = resolveRegion({ region: regionS, sel: optString(opts, "sel") }, proj.file);
         const env: Envelope<unknown> = {
           ok: true,
           data: enclosureScanOp(proj, {
@@ -811,11 +947,11 @@ async function main(): Promise<number> {
           console.log(JSON.stringify(env));
           return 0;
         }
-        printHuman(cmd, env, {});
+        printHuman(cmd, env, {}, optString(opts, "format") === "table");
         return 0;
       }
       case "light-scan": {
-        checkOpts(opts, cmd, ["project", "spacing", "eye", "dark", "min-area", "region", "limit"]);
+        checkOpts(opts, cmd, ["project", "spacing", "eye", "dark", "min-area", "region", "sel", "limit"]);
         const project = optString(opts, "project");
         if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
         const spacingS = optString(opts, "spacing");
@@ -824,15 +960,8 @@ async function main(): Promise<number> {
         const minAreaS = optString(opts, "min-area");
         const regionS = optString(opts, "region");
         const limitS = optString(opts, "limit");
-        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-        if (regionS !== undefined) {
-          const parts = regionS.split(",").map((s) => Number(s.trim()));
-          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
-            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
-          }
-          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
-        }
         const proj = loadProjectFile(project);
+        const region = resolveRegion({ region: regionS, sel: optString(opts, "sel") }, proj.file);
         const env: Envelope<unknown> = {
           ok: true,
           data: lightScanOp(proj, {
@@ -849,7 +978,7 @@ async function main(): Promise<number> {
           console.log(JSON.stringify(env));
           return 0;
         }
-        printHuman(cmd, env, {});
+        printHuman(cmd, env, {}, optString(opts, "format") === "table");
         return 0;
       }
       case "place-brick": {
@@ -1151,7 +1280,7 @@ async function main(): Promise<number> {
         return envelope.ok ? 0 : 1;
       }
       case "paint-faces": {
-        checkOpts(opts, cmd, ["project", "to", "from", "unpainted", "at", "index", "radius", "face", "normal", "region", "dry-run", "out", "stdout", "in-place"]);
+        checkOpts(opts, cmd, ["project", "to", "from", "unpainted", "at", "index", "radius", "face", "normal", "region", "sel", "dry-run", "out", "stdout", "in-place"]);
         const to = optString(opts, "to");
         if (!to) throw new CodedError("USAGE", "missing --to <shader>");
         const indexS = optString(opts, "index");
@@ -1166,15 +1295,7 @@ async function main(): Promise<number> {
         if (dry && (opts["out"] !== undefined || optFlag(opts, "in-place") === true || opts["stdout"] !== undefined)) {
           throw new CodedError("USAGE", "paint-faces --dry-run takes no write target (drop --out/--in-place/--stdout)");
         }
-        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-        if (regionS !== undefined) {
-          const parts = regionS.split(",").map((s) => Number(s.trim()));
-          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
-            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
-          }
-          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
-        }
-        const buildArgs = () => ({
+        const buildArgs = (proj: LoadedProject) => ({
           to,
           from: optString(opts, "from"),
           unpainted: optFlag(opts, "unpainted") === true,
@@ -1183,7 +1304,7 @@ async function main(): Promise<number> {
           radius: radiusS === undefined ? undefined : parseNumber(radiusS, "--radius"),
           face: faceS === undefined ? undefined : parseNumber(faceS, "--face"),
           normal: normalS === undefined ? undefined : parseVec3(normalS, "--normal", false),
-          region,
+          region: resolveRegion({ region: regionS, sel: optString(opts, "sel") }, proj.file),
         });
         if (dry) {
           const project = optString(opts, "project");
@@ -1191,7 +1312,7 @@ async function main(): Promise<number> {
           const proj = loadProjectFile(project);
           let env: Envelope<unknown>;
           try {
-            const summary = paintFacesOp(proj, buildArgs());
+            const summary = paintFacesOp(proj, buildArgs(proj));
             env = { ok: true, data: { ...summary, dryRun: true }, error: null, code: null, validation: validateNow(proj.file) };
           } catch (e) {
             if (e instanceof CodedError) {
@@ -1208,7 +1329,7 @@ async function main(): Promise<number> {
           }
           return env.ok ? 0 : 1;
         }
-        const { envelope } = runMutating(cmd, opts, (proj) => paintFacesOp(proj, buildArgs()));
+        const { envelope } = runMutating(cmd, opts, (proj) => paintFacesOp(proj, buildArgs(proj)));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;
       }
@@ -1244,25 +1365,17 @@ async function main(): Promise<number> {
         return envelope.ok ? 0 : 1;
       }
       case "dressing-follow": {
-        checkOpts(opts, cmd, ["project", "brick", "anchor", "region", "offset", "texture", "yaw", "allow-overlaps", "limit", "dry-run", "out", "stdout", "in-place"]);
+        checkOpts(opts, cmd, ["project", "brick", "anchor", "region", "sel", "offset", "texture", "yaw", "allow-overlaps", "limit", "dry-run", "out", "stdout", "in-place"]);
         const brick = optString(opts, "brick");
         if (!brick) throw new CodedError("USAGE", "missing --brick <id>");
         const regionS = optString(opts, "region");
         const offsetS = optString(opts, "offset");
         const yawS = optString(opts, "yaw");
         const limitS = optString(opts, "limit");
-        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-        if (regionS !== undefined) {
-          const parts = regionS.split(",").map((s) => Number(s.trim()));
-          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
-            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
-          }
-          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
-        }
-        const buildArgs = () => ({
+        const buildArgs = (proj: LoadedProject) => ({
           brick,
           anchor: optString(opts, "anchor"),
-          region,
+          region: resolveRegion({ region: regionS, sel: optString(opts, "sel") }, proj.file),
           offset: offsetS === undefined ? undefined : parseVec3(offsetS, "--offset", false),
           texture: optString(opts, "texture"),
           yaw: yawS === undefined ? undefined : parseNumber(yawS, "--yaw"),
@@ -1270,58 +1383,50 @@ async function main(): Promise<number> {
           limit: limitS === undefined ? undefined : parseNumber(limitS, "--limit"),
         });
         if (optFlag(opts, "dry-run") === true) {
-          const { code, envelope } = runPreview(cmd, opts, (proj) => dressingFollowOp(proj, buildArgs()));
+          const { code, envelope } = runPreview(cmd, opts, (proj) => dressingFollowOp(proj, buildArgs(proj)));
           return finishPreview({ code, envelope }, flags.json, cmd);
         }
-        const { envelope } = runMutating(cmd, opts, (proj) => dressingFollowOp(proj, buildArgs()));
+        const { envelope } = runMutating(cmd, opts, (proj) => dressingFollowOp(proj, buildArgs(proj)));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;
       }
       case "align-brushes":
       case "distribute-brushes": {
         const isAlign = cmd === "align-brushes";
-        checkOpts(opts, cmd, ["project", "axis", "edge", "mode", "to", "region", "texture", "origin", "at", "radius", "dry-run", "out", "stdout", "in-place"]);
+        checkOpts(opts, cmd, ["project", "axis", "edge", "mode", "to", "region", "sel", "texture", "origin", "at", "radius", "dry-run", "out", "stdout", "in-place"]);
         const axisS = optString(opts, "axis");
         if (axisS !== "x" && axisS !== "y") throw new CodedError("USAGE", "--axis must be x or y");
         const atS = optString(opts, "at");
         const radiusS = optString(opts, "radius");
         const regionS = optString(opts, "region");
-        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-        if (regionS !== undefined) {
-          const parts = regionS.split(",").map((s) => Number(s.trim()));
-          if (parts.length !== 6 || parts.some((n) => !Number.isFinite(n))) {
-            throw new CodedError("USAGE", `--region must be six finite numbers "x0,y0,z0,x1,y1,z1", got "${regionS}"`);
-          }
-          region = { min: [parts[0], parts[1], parts[2]], max: [parts[3], parts[4], parts[5]] };
-        }
-        const sel = {
+        const sel = (proj: LoadedProject) => ({
           at: atS === undefined ? undefined : parseVec3(atS, "--at", true),
           radius: radiusS === undefined ? undefined : parseNumber(radiusS, "--radius"),
-          region,
+          region: resolveRegion({ region: regionS, sel: optString(opts, "sel") }, proj.file),
           texture: optString(opts, "texture"),
           origin: optString(opts, "origin"),
-        };
+        });
         if (isAlign) {
           const edgeS = optString(opts, "edge");
           if (edgeS !== "min" && edgeS !== "max" && edgeS !== "center") throw new CodedError("USAGE", "--edge must be min, max, or center");
           const toS = optString(opts, "to");
-          const buildArgs = () => ({ ...sel, axis: axisS as "x" | "y", edge: edgeS as "min" | "max" | "center", to: toS === undefined ? undefined : parseNumber(toS, "--to") });
+          const buildArgs = (proj: LoadedProject) => ({ ...sel(proj), axis: axisS as "x" | "y", edge: edgeS as "min" | "max" | "center", to: toS === undefined ? undefined : parseNumber(toS, "--to") });
           if (optFlag(opts, "dry-run") === true) {
-            const { code, envelope } = runPreview(cmd, opts, (proj) => alignBrushesOp(proj, buildArgs()));
+            const { code, envelope } = runPreview(cmd, opts, (proj) => alignBrushesOp(proj, buildArgs(proj)));
             return finishPreview({ code, envelope }, flags.json, cmd);
           }
-          const { envelope } = runMutating(cmd, opts, (proj) => alignBrushesOp(proj, buildArgs()));
+          const { envelope } = runMutating(cmd, opts, (proj) => alignBrushesOp(proj, buildArgs(proj)));
           finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
           return envelope.ok ? 0 : 1;
         }
         const modeS = optString(opts, "mode");
         if (modeS !== "center" && modeS !== "edge") throw new CodedError("USAGE", "--mode must be center or edge");
-        const buildArgs = () => ({ ...sel, axis: axisS as "x" | "y", mode: modeS as "center" | "edge" });
+        const buildArgs = (proj: LoadedProject) => ({ ...sel(proj), axis: axisS as "x" | "y", mode: modeS as "center" | "edge" });
         if (optFlag(opts, "dry-run") === true) {
-          const { code, envelope } = runPreview(cmd, opts, (proj) => distributeBrushesOp(proj, buildArgs()));
+          const { code, envelope } = runPreview(cmd, opts, (proj) => distributeBrushesOp(proj, buildArgs(proj)));
           return finishPreview({ code, envelope }, flags.json, cmd);
         }
-        const { envelope } = runMutating(cmd, opts, (proj) => distributeBrushesOp(proj, buildArgs()));
+        const { envelope } = runMutating(cmd, opts, (proj) => distributeBrushesOp(proj, buildArgs(proj)));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;
       }
@@ -1435,8 +1540,128 @@ async function main(): Promise<number> {
         }
         return env.ok ? 0 : 1;
       }
-      default:
-        return usageError(`unknown command "${cmd}". ${HELP[""]}`);
+      case "run": {
+        checkOpts(opts, cmd, ["project", "recipe", "dry-run", "out", "stdout", "in-place"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const recipePath = optString(opts, "recipe");
+        if (!recipePath) throw new CodedError("USAGE", "missing --recipe <file.json>");
+        let recipeText: string;
+        try {
+          recipeText = readFileSync(recipePath, "utf8");
+        } catch {
+          throw new CodedError("IO", `cannot read recipe: ${recipePath}`);
+        }
+        const recipe = parseRecipe(recipeText, recipePath);
+        const dry = optFlag(opts, "dry-run") === true;
+        if (dry && (opts["out"] !== undefined || optFlag(opts, "in-place") === true || opts["stdout"] !== undefined)) {
+          throw new CodedError("USAGE", "run --dry-run takes no write target (drop --out/--in-place/--stdout)");
+        }
+        const summarize = (results: RecipeStepResult[]) => ({
+          kind: "run",
+          recipe: recipe.name ?? recipePath,
+          steps: results,
+          applied: results.filter((r) => r.ok).length,
+        });
+        if (dry) {
+          const live = loadProjectFile(project);
+          const file = JSON.parse(JSON.stringify(live.file)) as typeof live.file;
+          const clone: LoadedProject = { ...live, file };
+          try {
+            const results = runRecipeSteps(clone, recipe.steps);
+            const env: Envelope<unknown> = {
+              ok: true, data: { ...summarize(results), dryRun: true },
+              error: null, code: null, validation: validateNow(clone.file),
+            };
+            if (flags.json) console.log(JSON.stringify(env));
+            else printHuman(cmd, env, {});
+            return 0;
+          } catch (e) {
+            if (e instanceof RecipeStepError) {
+              const env: Envelope<unknown> = {
+                ok: false, data: { recipe: recipe.name ?? recipePath, steps: e.results, dryRun: true },
+                error: e.message, code: e.code, validation: validateNow(clone.file),
+              };
+              if (flags.json) console.log(JSON.stringify(env));
+              else printHuman(cmd, env, {});
+              return e.code === "VALIDATION" ? 1 : 2;
+            }
+            throw e;
+          }
+        }
+        const proj = loadProjectFile(project);
+        normalizeEditorArrays(proj.file);
+        const before = validateNow(proj.file).errors;
+        try {
+          const results = runRecipeSteps(proj, recipe.steps);
+          const target = resolveWriteTarget(
+            { out: optString(opts, "out"), inPlace: optFlag(opts, "in-place"), stdout: optFlag(opts, "stdout") },
+            cmd
+          );
+          const env = commitChange(proj, before, target, summarize(results), serializeProject);
+          if (flags.json) console.log(JSON.stringify(env));
+          else if (target.kind === "stdout") printMutating(env, true);
+          else printHuman(cmd, env, {});
+          return env.ok ? 0 : 1;
+        } catch (e) {
+          if (e instanceof RecipeStepError) {
+            const env: Envelope<unknown> = {
+              ok: false, data: { recipe: recipe.name ?? recipePath, steps: e.results },
+              error: e.message, code: e.code, validation: validateNow(proj.file),
+            };
+            if (flags.json) console.log(JSON.stringify(env));
+            else printHuman(cmd, env, {});
+            return e.code === "VALIDATION" ? 1 : 2;
+          }
+          throw e;
+        }
+      }
+      case "selection-save": {
+        checkOpts(opts, cmd, ["project", "name", "region", "note", "out", "in-place"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const name = optString(opts, "name");
+        const regionS = optString(opts, "region");
+        if (!name) throw new CodedError("USAGE", "missing --name NAME");
+        if (!regionS) throw new CodedError("USAGE", "missing --region x0,y0,z0,x1,y1,z1");
+        const { envelope } = runMutating(cmd, opts, (proj) =>
+          selectionSaveOp(proj, selectionSaveArgs({ name, region: regionS, note: optString(opts, "note") })));
+        finishMutating(envelope, flags.json, false);
+        return envelope.ok ? 0 : 1;
+      }
+      case "selection-list": {
+        checkOpts(opts, cmd, ["project"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true, data: selectionListOp(proj),
+          error: null, code: null, validation: validateNow(proj.file),
+        };
+        if (flags.json) console.log(JSON.stringify(env));
+        else printHuman(cmd, env, {});
+        return 0;
+      }
+      case "selection-delete": {
+        checkOpts(opts, cmd, ["project", "name", "out", "in-place"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const name = optString(opts, "name");
+        if (!name) throw new CodedError("USAGE", "missing --name NAME");
+        const { envelope } = runMutating(cmd, opts, (proj) => selectionDeleteOp(proj, { name }));
+        finishMutating(envelope, flags.json, false);
+        return envelope.ok ? 0 : 1;
+      }
+      case "completion": {
+        checkOpts(opts, cmd, ["shell"]);
+        const shell = optString(opts, "shell") ?? "bash";
+        console.log(completionScript(shell, Object.keys(HELP)));
+        return 0;
+      }
+      default: {
+        const sug = suggestCommand(cmd, Object.keys(HELP).filter((k) => k));
+        return usageError(`unknown command "${cmd}".${sug ? ` did you mean "${sug}"?` : ""} ${HELP[""]}`);
+      }
     }
   } catch (e) {
     if (e instanceof CodedError) {

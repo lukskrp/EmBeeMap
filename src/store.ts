@@ -6,7 +6,7 @@ import type { AssetRootRef } from "./lib/assets";
 import { assetIndex } from "./lib/assets";
 import type { IcarusScript } from "./types/icarus";
 import { createScript, tutorialScaleScript } from "./types/icarus";
-import type { ProjectFile, EditorGroup } from "./lib/projectFile";
+import type { ProjectFile, EditorGroup, SelectionDef } from "./lib/projectFile";
 import { moveEntities, translateBrush, cloneBrush, resizeBrush, collectFollows, brushHasVolume, unionBBox, brushBBox, entityAnchor, rotateBrushYaw, rotatePointZ, FACE_EPS, type V3 as GizmoV3 } from "./lib/gizmo";
 import { brushesOverlap } from "./lib/overlap";
 import { snapShift, unionContact, brushContactBox, type ContactBox } from "./lib/contact";
@@ -197,6 +197,8 @@ interface ProjectState {
   /** Pack-on-demand toggles for imported models (persisted in the project file). */
   modelPack: Record<string, boolean>;
   setModelPack: (key: string, on: boolean) => void;
+  /** Named bbox selections carried from the project file (CLI --sel + recipes). */
+  selections: Record<string, SelectionDef>;
   /** AI/procedural skybox recipes (bytes derived at pack time). */
   generatedSkies: GeneratedSky[];
   addGeneratedSky: (sky: GeneratedSky) => void;
@@ -767,6 +769,7 @@ export const useProject = create<ProjectState>((set) => ({
   modelPack: {},
   setModelPack: (key, on) =>
     set((st) => ({ modelPack: { ...st.modelPack, [key]: on } })),
+  selections: {},
   sim: { playing: false, side: 1 as 1 | 2, objectivesDone: {}, messages: [], roundOver: null, timeLeft: null, avatar: null, runId: 0, paused: false, dirty: false },
   simStart: (side) => {
     if (!hasPlayedOnce()) markPlayedOnce();
@@ -883,6 +886,12 @@ export const useProject = create<ProjectState>((set) => ({
       presets: Array.isArray(p.presets) && p.presets.length > 0 ? p.presets as Preset[] : [...kashyyykPresets(), ...embeemapPresets()],
       modelPack: (p.modelPack && typeof p.modelPack === "object" && !Array.isArray(p.modelPack))
         ? Object.fromEntries(Object.entries(p.modelPack).filter(([, v]) => typeof v === "boolean")) as Record<string, boolean>
+        : {},
+      selections: (p.selections && typeof p.selections === "object" && !Array.isArray(p.selections))
+        ? Object.fromEntries(
+            Object.entries(p.selections).filter(([, v]) =>
+              v && typeof v === "object" && Array.isArray((v as SelectionDef).min) && Array.isArray((v as SelectionDef).max))
+          ) as Record<string, SelectionDef>
         : {},
       generatedSkies: Array.isArray(p.generatedSkies)
         ? (p.generatedSkies as GeneratedSky[]).filter((s) => s && typeof s.name === "string" && typeof s.description === "string")

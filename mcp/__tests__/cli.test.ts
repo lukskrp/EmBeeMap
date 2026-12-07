@@ -2,7 +2,8 @@
 // and the bundled CLI runs under plain node.
 import { describe, expect, it, beforeAll } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
@@ -189,5 +190,107 @@ describe("bundled CLI under plain node", () => {
     expect(run(["frobnicate"]).status).toBe(2);
     expect(run(["validate"]).status).toBe(2);
     expect(run(["validate", "--project", td("nope.json"), "--json"]).status).toBe(2);
+  });
+
+  it("suggests the closest command on typos", () => {
+    const r = run(["brush-bx", "--project", td("minimal-valid.embeemap.json")]);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/did you mean "brush-box"/);
+  });
+
+  it("completion prints a shell script with the command list", () => {
+    const b = run(["completion", "--shell", "bash"]);
+    expect(b.status).toBe(0);
+    expect(b.stdout).toMatch(/_embee/);
+    expect(b.stdout).toMatch(/brush-box/);
+    expect(run(["completion", "--shell", "fish"]).status).toBe(2);
+  });
+
+  it("selection-save persists and --sel resolves on region commands", () => {
+    const dir = mkdtempSync(join(tmpdir(), "embee-sel-"));
+    try {
+      const proj = join(dir, "p.embeemap.json");
+      copyFileSync(td("minimal-valid.embeemap.json"), proj);
+      const save = run(["selection-save", "--project", proj, "--name", "corner",
+        "--region", "0,0,0,512,512,64", "--in-place", "--json"]);
+      expect(save.status).toBe(0);
+      expect(JSON.parse(save.stdout).ok).toBe(true);
+      const q = run(["brush-query", "--project", proj, "--sel", "corner", "--json"]);
+      expect(q.status).toBe(0);
+      expect(JSON.parse(q.stdout).data.matchingBrushes).toBeGreaterThanOrEqual(1);
+      const missing = run(["brush-query", "--project", proj, "--sel", "nope", "--json"]);
+      expect(missing.status).toBe(2);
+      expect(JSON.parse(missing.stdout).error).toMatch(/no selection "nope"/);
+      const both = run(["brush-query", "--project", proj, "--sel", "corner", "--region", "0,0,0,1,1,1"]);
+      expect(both.status).toBe(2);
+      expect(both.stderr).toMatch(/one of --region or --sel/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("--format table renders columns for list commands", () => {
+    const t = run(["brush-query", "--project", td("minimal-valid.embeemap.json"), "--format", "table"]);
+    expect(t.status).toBe(0);
+    const lines = t.stdout.trim().split("\n");
+    expect(lines[0]).toMatch(/brush\s+dims/);
+    expect(JSON.parse(run(["brush-query", "--project", td("minimal-valid.embeemap.json"), "--format", "json"]).stdout).ok).toBe(true);
+    expect(run(["brush-query", "--project", td("minimal-valid.embeemap.json"), "--format", "yaml"]).status).toBe(2);
+  });
+
+  it("runs a recipe end to end with one write, dry-run writes nothing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "embee-run-"));
+    try {
+      const proj = join(dir, "p.embeemap.json");
+      copyFileSync(td("minimal-valid.embeemap.json"), proj);
+      const recipe = join(dir, "r.json");
+      writeFileSync(recipe, JSON.stringify({
+        version: 1, name: "corner",
+        steps: [
+          { op: "brush-box", args: { min: [600, 600, 0], max: [700, 700, 32], texture: "textures/embeemap_starter/rock" } },
+          { op: "selection-save", args: { name: "corner", region: [600, 600, 0, 900, 900, 128] } },
+          { op: "validate", note: "checkpoint" },
+        ],
+      }));
+      const before = readFileSync(proj, "utf8");
+      const dry = run(["run", "--project", proj, "--recipe", recipe, "--dry-run"]);
+      expect(dry.status).toBe(0);
+      expect(dry.stdout).toMatch(/dry run — no write/);
+      expect(readFileSync(proj, "utf8")).toBe(before); // untouched
+      const out = join(dir, "o.embeemap.json");
+      const live = run(["run", "--project", proj, "--recipe", recipe, "--out", out, "--json"]);
+      expect(live.status).toBe(0);
+      const env = JSON.parse(live.stdout);
+      expect(env.ok).toBe(true);
+      expect(env.data.applied).toBe(3);
+      const saved = JSON.parse(readFileSync(out, "utf8"));
+      expect(saved.selections.corner.max).toEqual([900, 900, 128]);
+      expect(saved.mapDoc.worldBrushes.length).toBeGreaterThan(JSON.parse(before).mapDoc.worldBrushes.length);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("run stops at the first failing step and names it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "embee-runfail-"));
+    try {
+      const proj = join(dir, "p.embeemap.json");
+      copyFileSync(td("minimal-valid.embeemap.json"), proj);
+      const recipe = join(dir, "r.json");
+      writeFileSync(recipe, JSON.stringify({
+        version: 1,
+        steps: [
+          { op: "brush-box", args: { min: [600, 600, 0], max: [700, 700, 32], texture: "textures/embeemap_starter/rock" } },
+          { op: "place-brick", args: { brick: "no-such-brick", at: [0, 0, 0] } },
+        ],
+      }));
+      const out = join(dir, "o.embeemap.json");
+      const r = run(["run", "--project", proj, "--recipe", recipe, "--out", out, "--json"]);
+      expect(r.status).not.toBe(0);
+      expect(JSON.parse(r.stdout).error).toMatch(/step 2 \(place-brick\)/);
+      expect(existsSync(out)).toBe(false); // nothing written on failure
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

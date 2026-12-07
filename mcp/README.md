@@ -47,21 +47,26 @@ skybox-place --project F --min x,y,z --max x,y,z --lid N [--sky S]
 brush-box --project F --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N]
 worldspawn-set --project F --key K [--value V | --delete]
 overlap-resolve --project F [--max-rounds N] [--strict]
-paint-faces --project F --to TEX [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] [--region x0,y0,z0,x1,y1,z1] [--dry-run]
-faces-query --project F [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--region x0,y0,z0,x1,y1,z1] [--group-by brush] [--limit N]
-brush-query --project F [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1] [--texture TEX] [--origin BRICK] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]
-entity-query --project F [--classname C] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1] [--search Q] [--xref NAME] [--limit N]
-support-scan --project F [--drop N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
-enclosure-scan --project F [--region x0,y0,z0,x1,y1,z1] [--depth N] [--min-area N] [--limit N]
-light-scan --project F [--spacing N] [--eye N] [--dark N] [--min-area N] [--region x0,y0,z0,x1,y1,z1] [--limit N]
+paint-faces --project F --to TEX [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--face N | --normal x,y,z] [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--dry-run]
+faces-query --project F [--from TEX] [--unpainted] [--at x,y,z [--radius R] | --index N] [--normal x,y,z] [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--group-by brush] [--limit N]
+brush-query --project F [--at x,y,z [--radius R] | --index N] [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--texture TEX] [--origin BRICK] [--unpainted] [--min-size dx,dy,dz] [--max-size dx,dy,dz] [--limit N]
+entity-query --project F [--classname C] [--targetname T] [--id ID] [--side 1|2] [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--search Q] [--xref NAME] [--limit N]
+support-scan --project F [--drop N] [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--limit N]
+enclosure-scan --project F [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--depth N] [--min-area N] [--limit N]
+light-scan --project F [--spacing N] [--eye N] [--dark N] [--min-area N] [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--limit N]
 pack-readiness --project F [--limit N]
 project-diff --project NEW --against OLD [--limit N]
 capture-zone --project F --at x,y,z [--side 1|2] [--stem NAME] [--size N] [--height N] [--radius N] [--usetime N] [--spawnflags N] [--texture T] [--light N] [--allow-overlaps] [--dry-run] (--out F | --in-place | --stdout)
-dressing-follow --project F --brick ID [--anchor SUBSTR] [--region x0,y0,z0,x1,y1,z1] [--offset dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
-align-brushes --project F --axis x|y --edge min|max|center [--to N] [--region x0,y0,z0,x1,y1,z1 | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)
-distribute-brushes --project F --axis x|y --mode center|edge [--region x0,y0,z0,x1,y1,z1 | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)
+dressing-follow --project F --brick ID [--anchor SUBSTR] [--region ... | --sel NAME] [--offset dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
+align-brushes --project F --axis x|y --edge min|max|center [--to N] [--region ... | --sel NAME | --texture T | --origin BRICK | --at x,y,z] [--dry-run] (--out F | --in-place | --stdout)
+distribute-brushes --project F --axis x|y --mode center|edge [--region ... | --sel NAME | --texture T | --origin BRICK] [--dry-run] (--out F | --in-place | --stdout)
 array-place --project F --brick ID --at x,y,z --along dx,dy,dz --count N [--rows R --row-step dx,dy,dz] [--texture T] [--yaw N] [--allow-overlaps] [--limit N] [--dry-run] (--out F | --in-place | --stdout)
 pack-project --project F --out F.pk3 [--bsp F.bsp] [--long-name T] [--fraglimit N]
+run --project F --recipe R.json [--dry-run] (--out F | --in-place | --stdout)
+selection-save --project F --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)
+selection-list --project F
+selection-delete --project F --name NAME (--out F | --in-place)
+completion --shell bash|powershell|zsh
 help [command] | version
 ```
 
@@ -72,9 +77,62 @@ are resolved per call from `--at x,y,z` (+ optional `--radius`) — there are
 no durable brush indices. Entity targets use stable `--id` or `--targetname`.
 
 Exit codes: `0` ok (warnings allowed) · `1` validation errors **or refusals** · `2` usage/IO errors.
-`--json` prints one envelope object: `{ok, data, error, code, validation:{errors[], warnings[]}}`
+`--json` (or `--format json`) prints one envelope object: `{ok, data, error, code, validation:{errors[], warnings[]}}`
 (except `--stdout`, which emits the artifact/project text; with `--json` the
-envelope carries that text in `data.text`).
+envelope carries that text in `data.text`). `--format table` renders aligned
+columns for the list/scan commands (faces-/brush-/entity-query, support-,
+enclosure- and light-scan); unknown commands suggest the closest match
+(`brush-bx` → did you mean `brush-box`?). `completion --shell
+bash|powershell|zsh` prints a shell completion script generated from the live
+command list.
+
+## Recipes (multi-op jobs, one gate)
+
+A recipe is JSON with `{version: 1, name?, steps: [{op, args?, note?}]}`.
+Ops are CLI command names; args are JSON values (arrays for vecs, numbers for
+numbers). All steps run against one in-memory project with a single
+validate-delta gate at the end; the first failure stops the run and names its
+step. Per-step write targets are rejected — output belongs to the recipe.
+
+```json
+{
+  "version": 1,
+  "name": "beach corner",
+  "steps": [
+    { "op": "brush-box", "args": { "min": [600, 600, 0], "max": [700, 700, 32], "texture": "textures/embeemap_starter/rock" } },
+    { "op": "selection-save", "args": { "name": "corner", "region": [600, 600, 0, 900, 900, 128] } },
+    { "op": "place-brick", "note": "dais slab", "args": { "brick": "floor", "at": [1500, 1500, 0] } },
+    { "op": "paint-faces", "args": { "to": "textures/embeemap_starter/sand", "from": "textures/embeemap_starter/rock", "sel": "corner" } },
+    { "op": "validate", "note": "checkpoint" }
+  ]
+}
+```
+
+```sh
+node mcp/dist/cli.js run --project mymap.embeemap.json --recipe beach.json --dry-run
+node mcp/dist/cli.js run --project mymap.embeemap.json --recipe beach.json --out draft.embeemap.json
+```
+
+Supported step ops: all mutating builders (`place-*`, `brush-box`,
+`skybox-place`, `cut-brush`, `set-field`, `move-brush`, `delete-brush`,
+`delete-entity`, `sky-set/generate`, `siege-*`, `teamconfig-*`,
+`worldspawn-set`, `paint-faces`, `capture-zone`, `dressing-follow`,
+`align/distribute-brushes`, `array-place`, `overlap-resolve`,
+`selection-save/delete`) plus read-only `validate` / `inspect` checkpoints.
+`pack-project` is excluded (different artifact — pack separately).
+
+## Named selections (--sel)
+
+```sh
+node mcp/dist/cli.js selection-save --project m.embeemap.json --name corner --region 600,600,0,900,900,128 --note "fresh corner" --in-place
+node mcp/dist/cli.js selection-list --project m.embeemap.json
+node mcp/dist/cli.js brush-query --project m.embeemap.json --sel corner
+node mcp/dist/cli.js selection-delete --project m.embeemap.json --name corner --in-place
+```
+
+Selections live in the project file (`selections` section; the editor
+preserves them on save) and resolve on every region-capable command, MCP tool,
+and recipe step. `--region` and `--sel` are mutually exclusive.
 
 Examples:
 
@@ -88,19 +146,20 @@ node mcp/dist/cli.js place-brick --project mymap.embeemap.json --brick floor --a
 node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --plane xy --rect 576,576,768,768 --mode out --out draft.embeemap.json
 ```
 
-## MCP tools (44)
+## MCP tools (49)
 
 Read: `project_validate`, `project_inspect`, `project_read`, `map_export`,
 `siege_export`, `palette_list`, `registry_list`, `sky_list`, `faces_query`,
 `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`,
-`pack_readiness`, `project_diff`, `capture_zone`.
+`pack_readiness`, `project_diff`, `capture_zone`, `selection_list`.
 Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `kit_place`, `entity_place`, `brush_cut`, `field_set`, `brush_move`,
 `brush_delete`, `entity_delete`, `siege_objective_add`, `sky_set`,
 `sky_generate`, `siege_block_set`, `teamconfig_set`, `teamconfig_seed`,
 `teamconfig_class_add`, `teamconfig_class_remove`, `project_pack`, `skybox_place`,
 `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `dressing_follow`,
-`align_brushes`, `distribute_brushes`, `array_place`.
+`align_brushes`, `distribute_brushes`, `array_place`, `run_recipe`,
+`selection_save`, `selection_delete`.
 
 Every tool result is `{ content: [{ type: "text", text: "<envelope JSON>" }], isError }`
 where `isError` mirrors `envelope.ok`. Stdout carries protocol messages only.

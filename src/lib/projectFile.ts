@@ -17,6 +17,13 @@ export interface EditorGroup {
   memberIds: string[];
 }
 
+/** Named bbox selection: GUI intent made agent-addressable (--sel / recipe args). */
+export interface SelectionDef {
+  min: [number, number, number];
+  max: [number, number, number];
+  note?: string;
+}
+
 export interface EditorState {
   layers?: Partial<Record<LayerId, { visible?: boolean; locked?: boolean }>>;
   groups?: EditorGroup[];
@@ -37,6 +44,8 @@ export interface ProjectFile {
   presets?: Preset[];
   /** Imported-model pack-on-demand toggles (false = ship without these bytes). */
   modelPack?: Record<string, boolean>;
+  /** Named bbox selections (CLI --sel + recipe args). Optional for back-compat. */
+  selections?: Record<string, SelectionDef>;
   /** AI/procedural skybox recipes (bytes derived at pack time). Optional for back-compat. */
   generatedSkies?: GeneratedSky[];
   /** Editor-only state (never exported to game files). Optional for back-compat. */
@@ -50,6 +59,8 @@ export interface ProjectSnapshot {
   icarusScripts: IcarusScript[];
   presets?: Preset[];
   modelPack?: Record<string, boolean>;
+  /** Named bbox selections (CLI --sel + recipe args). Optional for back-compat. */
+  selections?: Record<string, SelectionDef>;
   generatedSkies?: GeneratedSky[];
   editor?: EditorState;
 }
@@ -86,6 +97,19 @@ export function parseProjectFile(text: string): ProjectFile {
   }
   if (p["presets"] !== undefined && !Array.isArray(p["presets"])) {
     throw new Error('project file has malformed "presets" section');
+  }
+  if (p["selections"] !== undefined) {
+    if (typeof p["selections"] !== "object" || p["selections"] === null || Array.isArray(p["selections"])) {
+      throw new Error('project file has malformed "selections" section');
+    }
+    const v3 = (v: unknown): v is [number, number, number] =>
+      Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n));
+    for (const [name, s] of Object.entries(p["selections"] as Record<string, unknown>)) {
+      const sel = s as Record<string, unknown>;
+      if (!/^[\w-]+$/.test(name) || typeof sel !== "object" || sel === null || !v3(sel["min"]) || !v3(sel["max"])) {
+        throw new Error(`project file has malformed "selections" entry "${name}"`);
+      }
+    }
   }
   if (p["generatedSkies"] !== undefined) {
     if (!Array.isArray(p["generatedSkies"])) throw new Error('project file has malformed "generatedSkies" section');

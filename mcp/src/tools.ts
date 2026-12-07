@@ -27,16 +27,22 @@ import { paintFacesOp } from "./ops/paint";
 import { overlapResolveOp } from "./ops/resolve";
 import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
+import { readFileSync } from "node:fs";
 import { CodedError, type Envelope } from "./envelope";
 import {
   applyWrite,
+  commitChange,
   normalizeEditorArrays,
   parseSide,
   parseVec3,
   previewOp,
+  resolveRegion,
   resolveWriteTarget,
   validateNow,
 } from "./ops/common";
+import { parseRecipe, runRecipeSteps, RecipeStepError } from "./ops/recipe";
+import { selectionSaveOp, selectionListOp, selectionDeleteOp, selectionSaveArgs } from "./ops/selections";
+import { serializeProject } from "../../src/lib/projectFile";
 
 export interface ToolDef {
   name: string;
@@ -105,6 +111,7 @@ export const TOOLS: ToolDef[] = [
       index: { type: "integer", description: "world brush index (immediate use only; indices shift on edit)" },
       radius: { type: "number", description: "search radius when `at` is outside (default 64)" },
       region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "bbox overlap filter [x0,y0,z0,x1,y1,z1]" },
+      sel: s("saved selection name (see selection_save); mutually exclusive with region"),
       texture: s("only brushes with a face carrying this shader"),
       origin: s("only brushes dropped from this brick id"),
       unpainted: b("only brushes with at least one factory-placeholder face"),
@@ -119,6 +126,7 @@ export const TOOLS: ToolDef[] = [
     inputSchema: { type: "object", properties: {
       project: PROJECT,
       region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "only sample points inside [x0,y0,z0,x1,y1,z1]" },
+      sel: s("saved selection name (see selection_save); mutually exclusive with region"),
       depth: { type: "number", description: "how far below a surface kill coverage reaches (default 2048)" },
       minArea: { type: "number", description: "walkable tops below this area are skipped (default 256)" },
       limit: { type: "integer", minimum: 1, maximum: 5000, description: "max listed findings (default 200; counts always full)" },
@@ -134,6 +142,7 @@ export const TOOLS: ToolDef[] = [
       dark: { type: "number", description: "below-threshold cutoff (default ambient*1.05, else 60)" },
       minArea: { type: "number", description: "walkable tops below this area are skipped (default 256)" },
       region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "only sample points inside [x0,y0,z0,x1,y1,z1]" },
+      sel: s("saved selection name (see selection_save); mutually exclusive with region"),
       limit: { type: "integer", minimum: 1, maximum: 5000, description: "max listed dark cells (default 200; counts always full)" },
     }, required: ["project"] },
   },
@@ -161,6 +170,7 @@ export const TOOLS: ToolDef[] = [
       project: PROJECT,
       drop: { type: "number", description: "allowed float above support in units (default 64)" },
       region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "only sample points inside [x0,y0,z0,x1,y1,z1]" },
+      sel: s("saved selection name (see selection_save); mutually exclusive with region"),
       limit: { type: "integer", minimum: 1, maximum: 5000, description: "max listed findings (default 200; counts always full)" },
     }, required: ["project"] },
   },
@@ -193,6 +203,7 @@ export const TOOLS: ToolDef[] = [
       id: s("exact entity id filter"),
       side: { type: "integer", enum: [1, 2], description: "team side filter" },
       region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "origin/brush-bbox overlap filter [x0,y0,z0,x1,y1,z1]" },
+      sel: s("saved selection name (see selection_save); mutually exclusive with region"),
       search: s("free-text substring over id/classname/targetname/fields"),
       xref: s("targetname or id to trace both ways (bare xref focuses bearers + incoming)"),
       limit: { type: "integer", minimum: 1, maximum: 5000, description: "max listed matches (default 200; counts always full)" },
@@ -210,6 +221,7 @@ export const TOOLS: ToolDef[] = [
       radius: { type: "number", description: "search radius when `at` is outside (default 64)" },
       normal: vec("outward face direction, e.g. [0,0,1] for tops"),
       region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "face-bbox overlap filter [x0,y0,z0,x1,y1,z1]" },
+      sel: s("saved selection name (see selection_save); mutually exclusive with region"),
       groupBy: { type: "string", enum: ["brush"], description: "roll up matches per brush (factory-vs-painted counts + stable at locator)" },
       limit: { type: "integer", minimum: 1, maximum: 5000, description: "max matches returned (default 200; counts always full)" },
     }, required: ["project"] },
@@ -228,6 +240,7 @@ export const TOOLS: ToolDef[] = [
       face: { type: "integer", description: "single plane index within the brush" },
       normal: vec("outward face direction, e.g. [0,0,1] for tops"),
       region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "face-bbox overlap filter [x0,y0,z0,x1,y1,z1]" },
+      sel: s("saved selection name (see selection_save); mutually exclusive with region"),
       dryRun: b("preview counts only; mutually exclusive with out/inPlace"),
     }, required: ["project", "to"] },
   },
@@ -239,6 +252,7 @@ export const TOOLS: ToolDef[] = [
       brick: s("brick id to stamp (e.g. lantern)"),
       anchor: s("classname substring for anchors (default light)"),
       region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "only anchors with origin inside [x0,y0,z0,x1,y1,z1]" },
+      sel: s("saved selection name (see selection_save); mutually exclusive with region"),
       offset: vec("drop-point offset from the anchor [dx,dy,dz] (default [0,0,0])"),
       texture: s("optional face shader override"),
       yaw: { type: "number", description: "0-359, normalized to 30-degree stops" },
@@ -253,6 +267,7 @@ export const TOOLS: ToolDef[] = [
     inputSchema: { type: "object", properties: {
       project: PROJECT, ...WRITE,
       region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "bbox overlap selector [x0,y0,z0,x1,y1,z1]" },
+      sel: s("saved selection name (see selection_save); mutually exclusive with region"),
       texture: s("only brushes with a face carrying this shader"),
       origin: s("only brushes dropped from this brick id"),
       axis: { type: "string", enum: ["x", "y"], description: "alignment axis" },
@@ -267,6 +282,7 @@ export const TOOLS: ToolDef[] = [
     inputSchema: { type: "object", properties: {
       project: PROJECT, ...WRITE,
       region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "bbox overlap selector [x0,y0,z0,x1,y1,z1]" },
+      sel: s("saved selection name (see selection_save); mutually exclusive with region"),
       texture: s("only brushes with a face carrying this shader"),
       origin: s("only brushes dropped from this brick id"),
       axis: { type: "string", enum: ["x", "y"], description: "distribution axis" },
@@ -529,6 +545,35 @@ export const TOOLS: ToolDef[] = [
       objdesc: s("optional objective description"),
     }, required: ["project", "team", "index"] },
   },
+  {
+    name: "run_recipe",
+    description: "Run an ordered multi-op recipe (place/paint/build/query steps in one gate): loads the project once, runs every step against the same in-memory doc with the validate-delta gate applied once at the end, then writes once. Stop on first failure (the error names the step). Per-step write targets are rejected — output belongs to the recipe.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      recipe: s("path to a recipe JSON file {version: 1, name?, steps: [{op, args?, note?}]}"),
+      steps: { type: "array", description: "inline steps (alternative to recipe file; exactly one of recipe/steps)" },
+    }, required: ["project"] },
+  },
+  {
+    name: "selection_save",
+    description: "Save a named bbox selection into the project file for reuse via sel on any region-capable op, recipe step, or CLI --sel. Names match [A-Za-z0-9_-]+.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      name: s("selection name"),
+      region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "[x0,y0,z0,x1,y1,z1]" },
+      note: s("optional note (e.g. what the area is for)"),
+    }, required: ["project", "name", "region"] },
+  },
+  {
+    name: "selection_list",
+    description: "List saved bbox selections in the project file. Read-only.",
+    inputSchema: { type: "object", properties: { project: PROJECT }, required: ["project"] },
+  },
+  {
+    name: "selection_delete",
+    description: "Delete a saved bbox selection from the project file.",
+    inputSchema: { type: "object", properties: { project: PROJECT, ...WRITE, name: s("selection name") }, required: ["project", "name"] },
+  },
 ];
 
 function str(v: unknown): string | undefined {
@@ -658,17 +703,7 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       const indexRaw = args["index"];
       const radiusRaw = args["radius"];
       const faceRaw = args["face"];
-      const regionRaw = args["region"];
-      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-      if (regionRaw !== undefined) {
-        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
-        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
-        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
-          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
-        }
-        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
-      }
-      const buildArgs = () => ({
+      const buildArgs = (proj: ReturnType<typeof load>) => ({
         to: to as string,
         from: str(args["from"]),
         unpainted: args["unpainted"] === true,
@@ -677,7 +712,7 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
         radius: typeof radiusRaw === "number" ? radiusRaw : undefined,
         face: typeof faceRaw === "number" ? faceRaw : undefined,
         normal: args["normal"] === undefined ? undefined : parseVec3(vecArg(args["normal"], "normal"), "normal", false),
-        region,
+        region: resolveRegion({ region: args["region"], sel: str(args["sel"]) }, proj.file),
       });
       if (args["dryRun"] === true) {
         if (args["out"] !== undefined || args["inPlace"] === true) {
@@ -685,7 +720,7 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
         }
         const proj = load(args);
         try {
-          const summary = paintFacesOp(proj, buildArgs());
+          const summary = paintFacesOp(proj, buildArgs(proj));
           return {
             ok: true,
             data: { ...summary, dryRun: true },
@@ -698,30 +733,20 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
           throw e;
         }
       }
-      return writeOp(args, name, (proj) => paintFacesOp(proj, buildArgs()));
+      return writeOp(args, name, (proj) => paintFacesOp(proj, buildArgs(proj)));
     }
     case "dressing_follow": {
       if (args["dryRun"] === true && (args["out"] !== undefined || args["inPlace"] === true)) {
         throw new CodedError("USAGE", "dressing_follow: dryRun takes no write target (drop out/inPlace)");
       }
-      const regionRaw = args["region"];
       const offsetRaw = args["offset"];
       const yawRaw = args["yaw"];
       const limitRaw = args["limit"];
-      const buildArgs = () => {
-        let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-        if (regionRaw !== undefined) {
-          const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
-          const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
-          if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
-            throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
-          }
-          region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
-        }
+      const buildArgs = (proj: ReturnType<typeof load>) => {
         return {
           brick: str(args["brick"]) ?? "",
           anchor: str(args["anchor"]),
-          region,
+          region: resolveRegion({ region: args["region"], sel: str(args["sel"]) }, proj.file),
           offset: offsetRaw === undefined ? undefined : parseVec3(vecArg(offsetRaw, "offset"), "offset", false),
           texture: str(args["texture"]),
           yaw: typeof yawRaw === "number" ? yawRaw : undefined,
@@ -731,9 +756,9 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       };
       if (args["dryRun"] === true) {
         const proj = load(args);
-        return previewOp(proj, (p) => dressingFollowOp(p, buildArgs()));
+        return previewOp(proj, (p) => dressingFollowOp(p, buildArgs(p)));
       }
-      return writeOp(args, name, (proj) => dressingFollowOp(proj, buildArgs()));
+      return writeOp(args, name, (proj) => dressingFollowOp(proj, buildArgs(proj)));
     }
     case "align_brushes": {
       if (args["dryRun"] === true && (args["out"] !== undefined || args["inPlace"] === true)) {
@@ -744,20 +769,10 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       const toRaw = args["to"];
       const atRaw = args["at"];
       const radiusRaw = args["radius"];
-      const regionRaw = args["region"];
-      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-      if (regionRaw !== undefined) {
-        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
-        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
-        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
-          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
-        }
-        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
-      }
-      const buildArgs = () => ({
+      const buildArgs = (proj: ReturnType<typeof load>) => ({
         at: atRaw === undefined ? undefined : parseVec3(vecArg(atRaw, "at"), "at", true),
         radius: typeof radiusRaw === "number" ? radiusRaw : undefined,
-        region,
+        region: resolveRegion({ region: args["region"], sel: str(args["sel"]) }, proj.file),
         texture: str(args["texture"]),
         origin: str(args["origin"]),
         axis: (axisRaw === undefined ? undefined : axisRaw) as "x" | "y" | undefined,
@@ -766,9 +781,9 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       });
       if (args["dryRun"] === true) {
         const proj = load(args);
-        return previewOp(proj, (p) => alignBrushesOp(p, buildArgs() as Parameters<typeof alignBrushesOp>[1]));
+        return previewOp(proj, (p) => alignBrushesOp(p, buildArgs(p) as Parameters<typeof alignBrushesOp>[1]));
       }
-      return writeOp(args, name, (proj) => alignBrushesOp(proj, buildArgs() as Parameters<typeof alignBrushesOp>[1]));
+      return writeOp(args, name, (proj) => alignBrushesOp(proj, buildArgs(proj) as Parameters<typeof alignBrushesOp>[1]));
     }
     case "distribute_brushes": {
       if (args["dryRun"] === true && (args["out"] !== undefined || args["inPlace"] === true)) {
@@ -778,20 +793,10 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       const modeRaw = str(args["mode"]);
       const atRaw = args["at"];
       const radiusRaw = args["radius"];
-      const regionRaw = args["region"];
-      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-      if (regionRaw !== undefined) {
-        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
-        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
-        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
-          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
-        }
-        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
-      }
-      const buildArgs = () => ({
+      const buildArgs = (proj: ReturnType<typeof load>) => ({
         at: atRaw === undefined ? undefined : parseVec3(vecArg(atRaw, "at"), "at", true),
         radius: typeof radiusRaw === "number" ? radiusRaw : undefined,
-        region,
+        region: resolveRegion({ region: args["region"], sel: str(args["sel"]) }, proj.file),
         texture: str(args["texture"]),
         origin: str(args["origin"]),
         axis: (axisRaw === undefined ? undefined : axisRaw) as "x" | "y" | undefined,
@@ -799,9 +804,9 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       });
       if (args["dryRun"] === true) {
         const proj = load(args);
-        return previewOp(proj, (p) => distributeBrushesOp(p, buildArgs() as Parameters<typeof distributeBrushesOp>[1]));
+        return previewOp(proj, (p) => distributeBrushesOp(p, buildArgs(p) as Parameters<typeof distributeBrushesOp>[1]));
       }
-      return writeOp(args, name, (proj) => distributeBrushesOp(proj, buildArgs() as Parameters<typeof distributeBrushesOp>[1]));
+      return writeOp(args, name, (proj) => distributeBrushesOp(proj, buildArgs(proj) as Parameters<typeof distributeBrushesOp>[1]));
     }
     case "array_place": {
       if (args["dryRun"] === true && (args["out"] !== undefined || args["inPlace"] === true)) {
@@ -834,17 +839,8 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       const proj = load(args);
       const depthRaw = args["depth"];
       const minAreaRaw = args["minArea"];
-      const regionRaw = args["region"];
-      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-      if (regionRaw !== undefined) {
-        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
-        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
-        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
-          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
-        }
-        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
-      }
       const limitRaw = args["limit"];
+      const region = resolveRegion({ region: args["region"], sel: str(args["sel"]) }, proj.file);
       return {
         ok: true,
         data: enclosureScanOp(proj, {
@@ -862,17 +858,8 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       const eyeRaw = args["eye"];
       const darkRaw = args["dark"];
       const minAreaRaw = args["minArea"];
-      const regionRaw = args["region"];
-      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-      if (regionRaw !== undefined) {
-        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
-        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
-        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
-          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
-        }
-        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
-      }
       const limitRaw = args["limit"];
+      const region = resolveRegion({ region: args["region"], sel: str(args["sel"]) }, proj.file);
       return {
         ok: true,
         data: lightScanOp(proj, {
@@ -953,17 +940,8 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
     case "support_scan": {
       const proj = load(args);
       const dropRaw = args["drop"];
-      const regionRaw = args["region"];
-      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-      if (regionRaw !== undefined) {
-        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
-        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
-        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
-          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
-        }
-        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
-      }
       const limitRaw = args["limit"];
+      const region = resolveRegion({ region: args["region"], sel: str(args["sel"]) }, proj.file);
       return {
         ok: true,
         data: supportScanOp(proj, {
@@ -977,17 +955,8 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
     case "entity_query": {
       const proj = load(args);
       const sideRaw = args["side"];
-      const regionRaw = args["region"];
-      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-      if (regionRaw !== undefined) {
-        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
-        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
-        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
-          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
-        }
-        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
-      }
       const limitRaw = args["limit"];
+      const region = resolveRegion({ region: args["region"], sel: str(args["sel"]) }, proj.file);
       return {
         ok: true,
         data: entityQueryOp(proj, {          classname: str(args["classname"]),
@@ -1006,19 +975,10 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       const indexRaw = args["index"];
       const radiusRaw = args["radius"];
       const limitRaw = args["limit"];
-      const regionRaw = args["region"];
-      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-      if (regionRaw !== undefined) {
-        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
-        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
-        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
-          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
-        }
-        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
-      }
       const minSizeRaw = args["minSize"];
       const maxSizeRaw = args["maxSize"];
       const proj = load(args);
+      const region = resolveRegion({ region: args["region"], sel: str(args["sel"]) }, proj.file);
       return {
         ok: true,
         data: brushQueryOp(proj, {
@@ -1040,18 +1000,9 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       const indexRaw = args["index"];
       const radiusRaw = args["radius"];
       const limitRaw = args["limit"];
-      const regionRaw = args["region"];
-      let region: { min: [number, number, number]; max: [number, number, number] } | undefined;
-      if (regionRaw !== undefined) {
-        const parts = Array.isArray(regionRaw) ? regionRaw : typeof regionRaw === "string" ? regionRaw.split(",").map((x) => x.trim()) : [];
-        const nums = parts.map((p) => (typeof p === "string" ? Number(p) : p));
-        if (nums.length !== 6 || nums.some((x) => typeof x !== "number" || !Number.isFinite(x))) {
-          throw new CodedError("USAGE", 'region must be [x0,y0,z0,x1,y1,z1] or "x0,y0,z0,x1,y1,z1"');
-        }
-        region = { min: [nums[0] as number, nums[1] as number, nums[2] as number], max: [nums[3] as number, nums[4] as number, nums[5] as number] };
-      }
       const groupByRaw = str(args["groupBy"]);
       const proj = load(args);
+      const region = resolveRegion({ region: args["region"], sel: str(args["sel"]) }, proj.file);
       return {
         ok: true,
         data: facesQueryOp(proj, {
@@ -1238,6 +1189,66 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
         message_team2: str(args["message_team2"]),
         objdesc: str(args["objdesc"]),
       });
+    });
+    case "run_recipe": {
+      const recipePath = str(args["recipe"]);
+      const inlineSteps = args["steps"];
+      if ((recipePath === undefined) === (inlineSteps === undefined)) {
+        throw new CodedError("USAGE", "run_recipe needs exactly one of recipe (file path) or steps (inline array)");
+      }
+      let steps: { op: string; args?: Record<string, unknown>; note?: string }[];
+      let label: string;
+      if (recipePath !== undefined) {
+        let text: string;
+        try {
+          text = readFileSync(recipePath, "utf8");
+        } catch {
+          throw new CodedError("IO", `cannot read recipe: ${recipePath}`);
+        }
+        const parsed = parseRecipe(text, recipePath);
+        steps = parsed.steps;
+        label = parsed.name ?? recipePath;
+      } else {
+        if (!Array.isArray(inlineSteps) || inlineSteps.length === 0) {
+          throw new CodedError("USAGE", "run_recipe steps must be a non-empty array");
+        }
+        const parsed = parseRecipe(JSON.stringify({ version: 1, steps: inlineSteps }), "steps");
+        steps = parsed.steps;
+        label = "inline steps";
+      }
+      const target = writeTarget(args, name);
+      const proj = load(args);
+      normalizeEditorArrays(proj.file);
+      const before = validateNow(proj.file).errors;
+      const summarize = (results: { step: number; op: string; ok: boolean }[]) => ({
+        kind: "run_recipe", recipe: label, steps: results, applied: results.filter((r) => r.ok).length,
+      });
+      try {
+        const results = runRecipeSteps(proj, steps);
+        return commitChange(proj, before, target, summarize(results), serializeProject);
+      } catch (e) {
+        if (e instanceof RecipeStepError) {
+          return {
+            ok: false, data: { kind: "run_recipe", recipe: label, steps: e.results },
+            error: e.message, code: e.code, validation: validateNow(proj.file),
+          } as Envelope<unknown>;
+        }
+        throw e;
+      }
+    }
+    case "selection_save": return writeOp(args, name, (proj) =>
+      selectionSaveOp(proj, selectionSaveArgs({ name: args["name"], region: args["region"], note: args["note"] })));
+    case "selection_list": {
+      const proj = load(args);
+      return {
+        ok: true, data: selectionListOp(proj),
+        error: null, code: null, validation: validateNow(proj.file),
+      } as Envelope<unknown>;
+    }
+    case "selection_delete": return writeOp(args, name, (proj) => {
+      const delName = str(args["name"]);
+      if (!delName) throw new CodedError("USAGE", "name is required");
+      return selectionDeleteOp(proj, { name: delName });
     });
     default:
       throw new CodedError("USAGE", `unknown tool "${name}"`);
