@@ -69,12 +69,15 @@ export default function ToolRail() {
       <button className={showEnv ? "" : "secondary"} title="Environment: grass + sky (toggle)" onClick={toggleEnv}>
         <img src={environmentIcon} alt="environment" style={glyph} />
       </button>
-      <div style={{ display: "flex", gap: 6 }}>
-        <button className="secondary" style={{ flex: 1, opacity: undoDepth ? 1 : 0.35 }} disabled={!undoDepth} title="Undo edit (Ctrl+Z)" onClick={undo}>
-          <img src={undoIcon} alt="undo" style={{ width: 18, height: 18 }} />
+      {/* Undo/redo must fit the 64px rail (52px content): 14px icons,
+          tight padding, minWidth 0 — otherwise the redo button spills over
+          the viewport/drawer edge and reads as obfuscated. */}
+      <div style={{ display: "flex", gap: 4 }}>
+        <button className="secondary" style={{ flex: 1, minWidth: 0, padding: "6px 2px", opacity: undoDepth ? 1 : 0.35 }} disabled={!undoDepth} title="Undo edit (Ctrl+Z)" onClick={undo}>
+          <img src={undoIcon} alt="undo" style={{ width: 14, height: 14 }} />
         </button>
-        <button className="secondary" style={{ flex: 1, opacity: redoDepth ? 1 : 0.35 }} disabled={!redoDepth} title="Redo edit (Ctrl+Shift+Z)" onClick={redo}>
-          <img src={redoIcon} alt="redo" style={{ width: 18, height: 18 }} />
+        <button className="secondary" style={{ flex: 1, minWidth: 0, padding: "6px 2px", opacity: redoDepth ? 1 : 0.35 }} disabled={!redoDepth} title="Redo edit (Ctrl+Shift+Z)" onClick={redo}>
+          <img src={redoIcon} alt="redo" style={{ width: 14, height: 14 }} />
         </button>
       </div>
       <div style={{ fontSize: 9, color: "#9aa", textAlign: "center" }}>{playing ? "play" : tool}</div>
