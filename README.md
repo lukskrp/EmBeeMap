@@ -4,6 +4,12 @@ All-in-one map editor for the **Movie Battles II** (JKA Siege) mod — Tauri + R
 
 ![EmBeeMap viewport with the Scen. config tab open](docs/screenshot-main.png)
 
+## Showcase
+
+Hand-drawn in the editor in about 40 minutes — compiles, runs in-game, and its objective completes:
+
+![Hand-built map with NPC spawns, mid-edit in EmBeeMap](docs/showcase-draft-map.png)
+
 ## Features
 
 - **17-layer viewport** — world brushes, entities, imported `.pk3` models (md3/ase/obj mesh, glm/mdr proxies), ghosts, plan inset, RTS view, environment sky/grass
