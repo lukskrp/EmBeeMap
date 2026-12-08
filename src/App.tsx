@@ -94,6 +94,21 @@ export default function App() {
   const [loadingProject, setLoadingProject] = useState<string | null>(null);
   const [compiling, setCompiling] = useState(false);
   const compilingRef = useRef(false); // single-flight sidecar: no interleaved logs
+  // Header action strip: narrower-than-fullscreen windows scroll it instead of
+  // clipping buttons (left cluster stays pinned). Wheel-up = right, wheel-down = left.
+  const actionsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = actionsRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return; // real horizontal scroll passes through
+      if (el.scrollWidth <= el.clientWidth + 1) return; // nothing clipped
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
   const [regionSrc, setRegionSrc] = useState("__selection");
   const selections = useProject((s) => s.selections);
 
@@ -374,14 +389,14 @@ export default function App() {
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       <header style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "nowrap", padding: "8px 12px", borderBottom: "1px solid #2a2f37" }}>
-        <b>EmBeeMap</b>
+        <b style={{ flexShrink: 0 }}>EmBeeMap</b>
         <label style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: "0 0 auto", whiteSpace: "nowrap" }}>Map
           <input value={mapDoc.mapName} onChange={(e) => setMapName(e.target.value.replace(/[^A-Za-z0-9_-]/g, ""))} style={{ width: 160 }} />
         </label>
         <span style={{ fontSize: 12, whiteSpace: "nowrap", flex: "0 0 auto", color: errs ? "#f87171" : "#4ade80" }}>
           {errs === 0 && warns === 0 ? "all checks pass" : errs === 0 ? `ready to play with · ${warns} warning${warns === 1 ? "" : "s"}` : `${errs} errors · ${warns} warnings`}
         </span>
-        <span style={{ flex: 1 }} />
+        <div ref={actionsRef} className="hscroll" title="scroll sideways for more actions (mouse wheel works here)" style={{ flex: 1, minWidth: 0, display: "flex", gap: 8, alignItems: "center", flexWrap: "nowrap", overflowX: "auto", paddingBottom: 2 }}>
         <span className="hgroup" title="project files">
           <button className="secondary" onClick={() => setShowNew(true)}>New</button>
           <button className="secondary" onClick={doOpenProject} title="Load a .embeemap.json project from disk">Load project</button>
@@ -437,6 +452,7 @@ export default function App() {
         </select>
         <button className="secondary" disabled={compiling} onClick={compileRegion} title="Compile only this region (clipped scratch BSP named <map>_region — pack untouched)">Compile region</button>
         </span>
+        </div>
       </header>
 
       <div style={{ display: "flex", flex: 1, minHeight: 0 }}>

@@ -26,6 +26,11 @@ pre { font-size: 12px; }
 /* header button groups */
 .hgroup { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; white-space: nowrap; }
 .hdiv { width: 1px; align-self: stretch; background: var(--border); margin: 2px 2px; }
+/* header action strip: horizontal scroll when the window is narrower than the bar */
+.hscroll { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.hscroll::-webkit-scrollbar { height: 6px; }
+.hscroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+.hscroll::-webkit-scrollbar-track { background: transparent; }
 /* single-row tab bar */
 .tabs { display: flex; gap: 4px; margin-bottom: 8px; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; padding-right: 4px; scrollbar-gutter: stable; }
 .tabs button { font-size: 13px; font-weight: 600; padding: 5px 9px; flex: 0 0 auto; }
