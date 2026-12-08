@@ -7,6 +7,14 @@ export const DEFAULT_WORLD_TINT = "#6AA86A";
  * Earthy clay brown: missing/slow thumbnails read as soil, never green. */
 export const NEUTRAL_TEXTURED_BASE = "#B07A5A";
 
+/** B1 sketch view: architect-diagram paper fill for every world brush.
+ * Tint and textures are ignored — layout is the whole story. */
+export const SKETCH_PAPER = "#E9E4D8";
+
+/** B1 sketch view: dark-slate edges + paper viewport background. */
+export const SKETCH_INK = 0x1F2937;
+export const SKETCH_BACKGROUND = "#EFEAE0";
+
 /** Selection blue (fill + edge), shared by scene build + highlight pass. */
 export const SELECTION_BLUE = 0x60a5fa;
 
@@ -49,6 +57,7 @@ export function tintToInt(tint: string | null | undefined): number {
 
 /**
  * Option A resolver: which base color a world brush gets.
+ * - Sketch mode (B1 architect view): always paper — tint and textures ignored.
  * - Flat mode (textures OFF): always the tint (tint IS the flat view).
  * - Textured mode + toggle ON: tint under the faces (legacy look).
  * - Textured mode + toggle OFF (default): clay-brown earth tone so true paint reads.
@@ -57,7 +66,9 @@ export function worldBaseColor(opts: {
   showTextures: boolean;
   tintInTextured: boolean;
   tint: string | null | undefined;
+  sketch?: boolean;
 }): number {
+  if (opts.sketch) return hexToInt(SKETCH_PAPER);
   if (!opts.showTextures || opts.tintInTextured) return tintToInt(opts.tint);
   return hexToInt(NEUTRAL_TEXTURED_BASE);
 }
@@ -79,16 +90,19 @@ export function overlayFallbackColor(opts: {
 }
 
 /**
- * Matching edge rule: selected is always blue; flat mode is always black;
- * textured mode follows the tint only when the toggle is ON, else black.
+ * Matching edge rule: selected is always blue; sketch mode is always ink;
+ * flat mode is always black; textured mode follows the tint only when the
+ * toggle is ON, else black.
  */
 export function worldEdgeColor(opts: {
   showTextures: boolean;
   tintInTextured: boolean;
   tint: string | null | undefined;
   selected: boolean;
+  sketch?: boolean;
 }): number {
   if (opts.selected) return SELECTION_BLUE;
+  if (opts.sketch) return SKETCH_INK;
   if (!opts.showTextures || !opts.tintInTextured) return 0x000000;
   return tintToInt(opts.tint);
 }

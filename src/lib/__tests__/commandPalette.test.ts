@@ -24,6 +24,7 @@ describe("palette registry", () => {
     expect(actionCommands().some((c) => c.id === "view:xray")).toBe(true);
     expect(actionCommands().some((c) => c.id === "edit:moveBy")).toBe(true);
     expect(searchPalette("plan").some((c) => c.id === "view:planInset")).toBe(true);
+    expect(searchPalette("sketch").some((c) => c.id === "view:sketch")).toBe(true);
     expect(searchPalette("music").some((c) => c.id === "music:toggle")).toBe(true);
     expect(searchPalette("music").some((c) => c.id === "music:next")).toBe(true);
     expect(searchPalette("move selection").some((c) => c.id === "edit:moveBy")).toBe(true);

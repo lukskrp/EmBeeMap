@@ -143,6 +143,11 @@ const EXTRA_ACTIONS: PaletteCommand[] = [
     id: "view:planInset", group: "Action", label: "Toggle plan inset", detail: "top-down viewport corner",
     run: () => { const s = useProject.getState(); if (!s.sim.playing) s.setPlanInset(!s.planInset); },
   },
+  {
+    id: "view:sketch", group: "Action", label: "Toggle sketch view", detail: "architect diagram: paper fills, ink edges",
+    keywords: "sketch architect diagram rooms layout",
+    run: () => { const s = useProject.getState(); if (!s.sim.playing) s.setSketch(!s.sketch); },
+  },
 ];
 
 export function actionCommands(): PaletteCommand[] {

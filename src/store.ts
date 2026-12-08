@@ -266,6 +266,10 @@ interface ProjectState {
    * always shows the tint. Persisted like showEnv. */
   tintInTextured: boolean;
   setTintInTextured: (v: boolean) => void;
+  /** B1 sketch view: texture-less architect diagram (paper fills, ink edges,
+   * paper backdrop, no env). Render-style only — no room detection yet. */
+  sketch: boolean;
+  setSketch: (v: boolean) => void;
   sim: SimState;
   simStart: (side: 1 | 2) => void;
   /** Play Here: start at an explicit origin (Alt+click a spawn), current side kept. */
@@ -1331,6 +1335,12 @@ export const useProject = create<ProjectState>((set) => ({
     set(() => {
       persist("emmeemap.tintInTextured", tintInTextured ? "1" : "0");
       return { tintInTextured };
+    }),
+  sketch: stored("emmeemap.sketch") === "1", // default OFF: full textured viewport
+  setSketch: (sketch) =>
+    set(() => {
+      persist("emmeemap.sketch", sketch ? "1" : "0");
+      return { sketch };
     }),
   placeArmed: brickRef("floor") as string | null,
   // Arming switches to the Place tool: Select itself is never armed.

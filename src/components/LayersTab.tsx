@@ -15,6 +15,8 @@ export default function LayersTab() {
   const setTintInTextured = useProject((s) => s.setTintInTextured);
   const planInset = useProject((s) => s.planInset);
   const setPlanInset = useProject((s) => s.setPlanInset);
+  const sketch = useProject((s) => s.sketch);
+  const setSketch = useProject((s) => s.setSketch);
 
   const counts = useMemo(() => {
     const c = {} as Record<LayerId, number>;
@@ -39,8 +41,11 @@ export default function LayersTab() {
       <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4, fontSize: 12 }} title="OFF (default): textured faces sit on clay-brown so true paint reads. ON: legacy look with the view tint under textures too. Flat mode always shows the tint.">
         <input type="checkbox" checked={tintInTextured} onChange={(e) => setTintInTextured(e.target.checked)} /> Tint in textured mode
       </label>
-      <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8, fontSize: 12 }} title="Square top-down inset in the viewport corner, following the camera target">
+      <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4, fontSize: 12 }} title="Square top-down inset in the viewport corner, following the camera target">
         <input type="checkbox" checked={planInset} onChange={(e) => setPlanInset(e.target.checked)} /> Plan inset — top-down
+      </label>
+      <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8, fontSize: 12 }} title="Texture-less architect diagram: paper fills, ink edges, paper backdrop. Entity markers stay as symbols. No room detection yet (B2).">
+        <input type="checkbox" checked={sketch} onChange={(e) => setSketch(e.target.checked)} /> Sketch view — architect diagram
       </label>
       {LAYER_DEFS.map((d) => {
         const st = layers[d.id] ?? defaultLayers()[d.id];

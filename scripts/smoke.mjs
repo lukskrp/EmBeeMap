@@ -501,6 +501,18 @@ try {
   } catch (e) {
     errors.push(`env toggle failed: ${String(e).split("\n")[0]}`);
   }
+  // B1 sketch view: paper/ink diagram screenshot, then back to textured.
+  try {
+    const sketchBox = page.getByRole("checkbox", { name: /sketch/ }).first();
+    await sketchBox.check();
+    await page.waitForTimeout(1000);
+    await page.screenshot({ path: "scripts/smoke-sketch.png" });
+    await sketchBox.uncheck();
+    await page.waitForTimeout(1000);
+    if (await sketchBox.isChecked()) errors.push("sketch toggle did not switch back off");
+  } catch (e) {
+    errors.push(`sketch toggle failed: ${String(e).split("\n")[0]}`);
+  }
   // Item 3 (friction batch): drawer fully hideable, slim restore bar.
   try {
     await page.getByRole("button", { name: "▾ drawer", exact: true }).click();

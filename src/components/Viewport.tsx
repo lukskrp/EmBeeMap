@@ -30,7 +30,7 @@ import { brickDef, brickIdFromRef, buildBrickBrushes, describeBrush, isBrickRef 
 import { brushContactBox, dockToFace, dominantAxis, snapShift, unionContact, type ContactBox } from "../lib/contact";
 import { cutRectFromDraft } from "../lib/clip";
 import { glassDef, glassIdFromRef, isGlassRef, isGlassTexture, buildGlassBrush } from "../lib/glass";
-import { SELECTION_BLUE, overlayFallbackColor, worldBaseColor, worldEdgeColor } from "../lib/viewTint";
+import { SELECTION_BLUE, SKETCH_BACKGROUND, SKETCH_INK, overlayFallbackColor, worldBaseColor, worldEdgeColor } from "../lib/viewTint";
 import { isKitRef, kitDef, kitIdFromRef, uniqueStem } from "../lib/kits";
 import { allChains, chainFrom, chainPoints, nearestSegment, traceChain } from "../lib/paths";
 import { pointInBrush, pushOut, resolvePath, SimEngine, type SimSide } from "../lib/sim";
@@ -247,6 +247,8 @@ export default function Viewport() {
   const xray = useProject((s) => s.xray);
   const tintInTextured = useProject((s) => s.tintInTextured);
   const setTintInTextured = useProject((s) => s.setTintInTextured);
+  const sketch = useProject((s) => s.sketch);
+  const setSketch = useProject((s) => s.setSketch);
   const planInset = useProject((s) => s.planInset);
   const planHalf = useProject((s) => s.planHalf);
   const setPlanHalf = useProject((s) => s.setPlanHalf);
@@ -460,7 +462,8 @@ export default function Viewport() {
       rendererRef.current = renderer;
     }
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(showEnv ? ENV_COLORS.horizon : 0x0b0e13);
+    // B1 sketch: paper backdrop for the architect diagram (env hides with it).
+    scene.background = new THREE.Color(sketch ? SKETCH_BACKGROUND : showEnv ? ENV_COLORS.horizon : 0x0b0e13);
     sceneRef.current = scene;
     const camera = new THREE.PerspectiveCamera(55, 1, 1, 40000);
     camera.up.set(0, 0, 1); // Z-up world: correct orbiting + meaningful polar limits
@@ -493,7 +496,8 @@ export default function Viewport() {
     const sun = new THREE.DirectionalLight(0xffffff, showEnv ? 1.5 : 1.2);
     sun.position.set(fit.center[0] + 400, fit.center[1] - 600, fit.center[2] + 900);
     scene.add(sun);
-    if (showEnv) {
+    // Sketch hides the living backdrop: the diagram sits on paper + grid.
+    if (showEnv && !sketch) {
       // Hemisphere fill: blue sky bounce above, green ground bounce below.
       scene.add(new THREE.HemisphereLight(0xbfd9ff, 0x3d5a2e, 0.5));
       scene.fog = new THREE.Fog(ENV_COLORS.horizon, fit.dist * 1.5, fit.dist * 4);
@@ -546,7 +550,8 @@ export default function Viewport() {
       // raycast target); overlays are visual only and never enter pickables.
       // This is what makes single-face paint visible: painting the top of a
       // floor slab changes only that polygon's thumbnail, not the whole brush.
-      if (showTextures) {
+      // B1 sketch: no textured overlays — paper fills + ink edges only.
+      if (showTextures && !sketch) {
         try {
           const oriented = orientedPlanes(b);
           b.planes.forEach((pl, pi) => {
@@ -599,7 +604,8 @@ export default function Viewport() {
       group.add(mesh);
       // Flat mode: black definition edges. Textured mode: the edge follows the
       // tint toggle (tint edges only when tint-in-textured is ON, else black).
-      const edgeColor = showTextures && opts.edge !== undefined ? opts.edge : 0x000000;
+      // Sketch mode: ink edges on paper, always.
+      const edgeColor = sketch ? SKETCH_INK : showTextures && opts.edge !== undefined ? opts.edge : 0x000000;
       const wire = brushMesh(b, edgeColor, 1);
       let wireMesh: THREE.Mesh | null = null;
       if (wire) {
@@ -615,6 +621,7 @@ export default function Viewport() {
         showTextures,
         tintInTextured,
         tint: brushTintRef.current[i],
+        sketch,
       });
 
     const edgeOf = (i: number): number =>
@@ -623,6 +630,7 @@ export default function Viewport() {
         tintInTextured,
         tint: brushTintRef.current[i],
         selected: selectedWorldRef.current.includes(i),
+        sketch,
       });
 
     if (layers.world.visible) {
@@ -2047,7 +2055,7 @@ export default function Viewport() {
     // a full geometry rebuild. Draft + hover are excluded the same way.
     // selectedIdsKey (sorted join) keeps the dep stable across array identity changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapDoc, showTextures, layers, assetVersion, viewSeq, snap, camMode, showEnv, modelTick, xray, tintInTextured]);
+  }, [mapDoc, showTextures, layers, assetVersion, viewSeq, snap, camMode, showEnv, modelTick, xray, tintInTextured, sketch]);
 
   // Selection + view-tint highlight: recolor the registry in place (fill +
   // wire + NPC emissive). Same rules as the scene build (blue selection,
@@ -2058,10 +2066,11 @@ export default function Viewport() {
     const selW = new Set(st.selectedWorld);
     const selE = new Set(st.selectedIds);
     const tINT = st.tintInTextured;
+    const sketchOn = st.sketch;
     const tintForWorld = (i: number): number =>
-      worldBaseColor({ showTextures, tintInTextured: tINT, tint: st.brushTint[i] as string | null | undefined });
+      worldBaseColor({ showTextures, tintInTextured: tINT, tint: st.brushTint[i] as string | null | undefined, sketch: sketchOn });
     const edgeForWorld = (i: number, selected: boolean): number =>
-      worldEdgeColor({ showTextures, tintInTextured: tINT, tint: st.brushTint[i] as string | null | undefined, selected });
+      worldEdgeColor({ showTextures, tintInTextured: tINT, tint: st.brushTint[i] as string | null | undefined, selected, sketch: sketchOn });
     const tintForEntity = (id: string): number => {
       const e = st.mapDoc.entities.find((x) => x.id === id);
       if (!e) return 0xffffff;
@@ -2082,11 +2091,15 @@ export default function Viewport() {
         const edge = r.brushRef?.kind === "world" && !selected
           ? edgeForWorld(r.brushRef.index, false)
           : selected ? SELECTION_BLUE : r.edged && showTextures ? tint : 0x000000;
+        // Sketch keeps ink wires here too (world edge already resolved to
+        // ink; entity volumes keep their fills with ink wires, blue selected).
         (r.wire.material as THREE.MeshBasicMaterial).color.setHex(
-          r.edged && showTextures ? edge : 0x000000);
+          sketchOn
+            ? selected ? SELECTION_BLUE : r.brushRef?.kind === "world" ? edge : SKETCH_INK
+            : r.edged && showTextures ? edge : 0x000000);
       }
     }
-  }, [selectedIdsKey, selectedWorldKey, brushTintKey, showTextures, tintInTextured]);
+  }, [selectedIdsKey, selectedWorldKey, brushTintKey, showTextures, tintInTextured, sketch]);
 
   // Build ghost: translucent draft box, follows the drag on any plane.
   // Cut mode: flat rect outline on the picked face plane (green = In keep,
@@ -3212,6 +3225,9 @@ export default function Viewport() {
         </label>
         <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, fontSize: 12, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }} title="OFF (default): textured faces sit on clay-brown so true paint reads. ON: legacy look with the green view tint under textures too. Flat mode always shows the tint.">
           <input type="checkbox" checked={tintInTextured} onChange={(e) => setTintInTextured(e.target.checked)} /> tint
+        </label>
+        <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, fontSize: 12, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }} title="B1 sketch view: texture-less architect diagram — paper fills, ink edges, paper backdrop, no env. Entity markers stay as symbols.">
+          <input type="checkbox" checked={sketch} onChange={(e) => setSketch(e.target.checked)} /> sketch
         </label>
         {paintTexture && (
           <span style={{ fontSize: 12, background: "rgba(59,130,246,.25)", border: "1px solid #3b82f6", padding: "4px 8px", borderRadius: 6 }}>

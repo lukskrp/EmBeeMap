@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_WORLD_TINT, NEUTRAL_TEXTURED_BASE, SELECTION_BLUE, TINT_PRESETS, hexToInt, normalizeHex, overlayFallbackColor, worldBaseColor, worldEdgeColor } from "../viewTint";
+import { DEFAULT_WORLD_TINT, NEUTRAL_TEXTURED_BASE, SELECTION_BLUE, SKETCH_BACKGROUND, SKETCH_INK, SKETCH_PAPER, TINT_PRESETS, hexToInt, normalizeHex, overlayFallbackColor, worldBaseColor, worldEdgeColor } from "../viewTint";
 import { serializeMap } from "../mapParser";
 import { buildSampleMap } from "../sample";
 
@@ -52,6 +52,18 @@ describe("view tint", () => {
     expect(worldEdgeColor({ showTextures: true, tintInTextured: false, tint: null, selected: false })).toBe(0x000000);
     expect(worldEdgeColor({ showTextures: true, tintInTextured: false, tint: "#C9B99A", selected: false })).toBe(0x000000);
     expect(worldEdgeColor({ showTextures: true, tintInTextured: true, tint: null, selected: false })).toBe(hexToInt(DEFAULT_WORLD_TINT));
+  });
+
+  it("B1 sketch: paper fills + ink edges regardless of tint or textures", () => {
+    // Base ignores tint, textured toggle, and texture mode.
+    expect(worldBaseColor({ showTextures: true, tintInTextured: false, tint: null, sketch: true })).toBe(hexToInt(SKETCH_PAPER));
+    expect(worldBaseColor({ showTextures: true, tintInTextured: false, tint: "#C9B99A", sketch: true })).toBe(hexToInt(SKETCH_PAPER));
+    expect(worldBaseColor({ showTextures: false, tintInTextured: true, tint: "#C9B99A", sketch: true })).toBe(hexToInt(SKETCH_PAPER));
+    // Edges go ink (selected stays blue); backdrop is paper.
+    expect(worldEdgeColor({ showTextures: true, tintInTextured: false, tint: "#C9B99A", selected: false, sketch: true })).toBe(SKETCH_INK);
+    expect(worldEdgeColor({ showTextures: true, tintInTextured: true, tint: "#C9B99A", selected: false, sketch: true })).toBe(SKETCH_INK);
+    expect(worldEdgeColor({ showTextures: true, tintInTextured: false, tint: null, selected: true, sketch: true })).toBe(SELECTION_BLUE);
+    expect(SKETCH_BACKGROUND).toBe("#EFEAE0");
   });
 
   it("overlays fall back to the brush base, never white (glass excepted)", () => {
