@@ -4,10 +4,15 @@
 import { describe, expect, it } from "vitest";
 import { zipSync } from "fflate";
 import {
-  addWebPk3s, assetIndex, findAudioRefs, getAudioUrl, removeAssetRoot,
+  addWebPk3s, addWebAudioFiles, assetIndex, findAudioRefs, getAudioUrl, removeAssetRoot,
   resolveAudioFiles, searchAudio,
 } from "../assets";
 import { isAudioPath, resolveAudioKey } from "../audio";
+import {
+  engineKeyForAudioFile,
+  resolveDropDiskName,
+  sanitizeAudioFileName,
+} from "../audio";
 
 function audioPk3(): File {
   const bytes = zipSync({
@@ -72,5 +77,43 @@ describe("scenario audio index", () => {
     expect(await getAudioUrl("sound/nope.wav")).toBeNull();
     const id = assetIndex.roots[assetIndex.roots.length - 1].id;
     removeAssetRoot(id);
+  });
+
+  it("names drops engine-safely and dedupes without overwriting", () => {
+    expect(sanitizeAudioFileName("My Boss Win!.mp3")).toBe("My_Boss_Win_.mp3");
+    expect(sanitizeAudioFileName("C:\\dl\\x.ogg")).toBe("x.ogg");
+    expect(resolveDropDiskName(["a.mp3"], "b.mp3")).toBe("b.mp3");
+    expect(resolveDropDiskName(["BOSS.mp3"], "boss.mp3")).toBe("boss_1.mp3");
+    expect(resolveDropDiskName(["boss.mp3", "boss_1.mp3"], "boss.mp3")).toBe("boss_2.mp3");
+    expect(engineKeyForAudioFile("music", "MyMap-1", "Boss.mp3")).toBe("music/mymap-1/boss.mp3");
+    expect(engineKeyForAudioFile("sound", "  ", "x.wav")).toBe("sound/mymap/x.wav");
+  });
+
+  it("web drops register under engine keys, reuse identical bytes, pack at the key", async () => {
+    const mk = (name: string, bytes: number[]) => new File([new Uint8Array(bytes) as unknown as BlobPart], name);
+    const r1 = await addWebAudioFiles([mk("Win Theme.mp3", [1, 2, 3])], "music", "DropMap");
+    expect(r1.skipped).toEqual([]);
+    expect(r1.engineKeys).toEqual(["music/dropmap/win_theme.mp3"]);
+    // identical bytes reuse the same key (no duplicate)
+    const r2 = await addWebAudioFiles([mk("Win Theme.mp3", [1, 2, 3])], "music", "DropMap");
+    expect(r2.engineKeys).toEqual(["music/dropmap/win_theme.mp3"]);
+    // different bytes dedupe the filename
+    const r3 = await addWebAudioFiles([mk("Win Theme.mp3", [9, 9])], "music", "DropMap");
+    expect(r3.engineKeys).toEqual(["music/dropmap/win_theme_1.mp3"]);
+    // non-audio is skipped, never indexed
+    const r4 = await addWebAudioFiles(
+      [mk("notes.txt", [1]), mk("clip.flac", [2]), mk("Sting.wav", [3])], "sound", "DropMap");
+    expect(r4.skipped).toEqual(["notes.txt", "clip.flac"]);
+    expect(r4.engineKeys).toEqual(["sound/dropmap/sting.wav"]);
+    // pack ships bytes AT the engine key (not a disk path)
+    const { files, missing } = await resolveAudioFiles(["music/dropmap/win_theme.mp3", "sound/dropmap/sting.wav"]);
+    expect(missing).toEqual([]);
+    expect(files.map((f) => f.path).sort()).toEqual(["music/dropmap/win_theme.mp3", "sound/dropmap/sting.wav"]);
+    expect(await getAudioUrl("music/dropmap/win_theme.mp3")).toContain("blob:");
+    const id = assetIndex.roots[assetIndex.roots.length - 1].id;
+    expect(id).toBe("webaudio:session");
+    removeAssetRoot(id);
+    expect(findAudioRefs("music/dropmap/win_theme.mp3")).toHaveLength(0);
+    expect(await getAudioUrl("music/dropmap/win_theme.mp3")).toBeNull();
   });
 });

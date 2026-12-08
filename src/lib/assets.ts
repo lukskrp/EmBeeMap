@@ -13,13 +13,19 @@ import { decodedToDataUrl, decodeTga } from "./tga";
 import { parseShaderFile, type ShaderDef } from "./shader";
 import { LruCache } from "./lru";
 import type { PackExtra } from "./pack";
-import { assetIndex, normalizeTexKey, normalizeModelKey, normalizeAudioKey, type AssetEntryRef } from "./assetIndex";
+import { assetIndex, normalizeTexKey, normalizeModelKey, normalizeAudioKey, type AssetEntryRef, type AssetRootRef } from "./assetIndex";
 // Re-exported so existing import sites keep working; the singleton lives in
 // ./assetIndex (importable without Vite PNG assets, canvas, or Tauri).
 export { assetIndex, emptyAssetIndex, normalizeTexKey, normalizeModelKey, normalizeAudioKey } from "./assetIndex";
 export { BUILTIN_PACK_TEXTURES, BUILTIN_TEXTURE_PATHS } from "./builtinTextures";
 import { MODEL_EXTENSIONS, modelFormatOf } from "./models/index";
 import { isAudioPath, resolveAudioKey } from "./audio";
+import {
+  PROJECT_AUDIO_SUBDIR,
+  engineKeyForAudioFile,
+  resolveDropDiskName,
+  sanitizeAudioFileName,
+} from "./audio";
 export { MODEL_EXTENSIONS, modelFormatOf, modelCategoryOf, modelHasMeshPreview } from "./models/index";
 export type { AssetEntryRef, AssetIndexData, AssetRootRef } from "./assetIndex";
 
@@ -136,6 +142,9 @@ import ambientWoodParquetJpg from "../assets/textures/ambient/wood_parquet.jpg";
 
 /** Web backend storage: picked .pk3 bytes + their entry lists for on-demand extract. */
 const webPk3s = new Map<string, { data: Uint8Array; entries: Map<string, ZipEntry> }>();
+
+/** Web-only dropped audio (no project folder on web): engine key -> bytes, session-only. */
+const webAudioBytes = new Map<string, Uint8Array>();
 
 /** Image prefixes indexed for brush textures AND shader/image references (objgfx, mapgraphic, editorImage). */
 const IMAGE_PREFIXES = ["textures/", "gfx/", "models/"];
@@ -335,6 +344,16 @@ async function readAssetBytes(ref: AssetEntryRef): Promise<Uint8Array> {
     if (!res.ok) throw new Error(`builtin asset unreadable: ${ref.path}`);
     return new Uint8Array(await res.arrayBuffer());
   }
+  if (ref.rootId.startsWith("webaudio:")) {
+    const hit = webAudioBytes.get(`${ref.rootId}::${ref.path}`);
+    if (!hit) throw new Error(`dropped audio gone: ${ref.path}`);
+    return hit;
+  }
+  if (ref.rootId.startsWith("project:")) {
+    const { readFile } = await import("@tauri-apps/plugin-fs");
+    const base = ref.rootId.slice("project:".length);
+    return readFile(`${base.replace(/[\\/]+$/, "")}\\${ref.path.replace(/\//g, "\\")}`);
+  }
   if (ref.rootId.startsWith("tauri:")) {
     const { invoke } = await import("@tauri-apps/api/core");
     const b64 = await invoke<string>("read_asset_file", {
@@ -397,8 +416,161 @@ export async function addWebPk3s(files: File[]): Promise<string> {
   return `${files.length} pk3s, ${tex} textures, ${sh} shaders, ${mod} models, ${aud} audio (web)`;
 }
 
-export function removeAssetRoot(id: string) {
-  assetIndex.roots = assetIndex.roots.filter((r) => r.id !== id);
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
+
+/** Project audio root id for a project folder. */
+export const projectAudioRootId = (projectDir: string): string => `project:${projectDir}`;
+
+function ensureAudioRoot(id: string, label: string, kind: AssetRootRef["kind"] = "tauri-dir"): void {
+  if (!assetIndex.roots.some((r) => r.id === id)) {
+    assetIndex.roots.push({ id, label, kind });
+  }
+}
+
+/**
+ * Kdenlive-style ingest (Tauri): copy dropped audio into
+ * <projectDir>/audio/<music|sound>/<map>/…, register each under its engine
+ * key (music/<map>/…), and return the first engine key for auto-pick.
+ * Identical bytes reuse the existing disk file; anything else dedupes.
+ * Non-audio files are reported in `skipped`, never indexed.
+ */
+export async function ingestDroppedAudio(
+  projectDir: string,
+  dir: "music" | "sound",
+  mapName: string,
+  files: File[]
+): Promise<{ engineKeys: string[]; skipped: string[] }> {
+  const { mkdir, readDir, readFile, writeFile } = await import("@tauri-apps/plugin-fs");
+  const base = projectDir.replace(/[\\/]+$/, "");
+  const mapPath = mapNameToPath(mapName);
+  const folder = `${base}\\${PROJECT_AUDIO_SUBDIR}\\${dir}\\${mapPath}`;
+  await mkdir(folder, { recursive: true });
+  const id = projectAudioRootId(base);
+  ensureAudioRoot(id, `project audio: ${base}\\${PROJECT_AUDIO_SUBDIR}`, "tauri-dir");
+  const existing = new Set<string>();
+  try {
+    for (const e of await readDir(folder)) {
+      // e.name is typed string | undefined in the plugin; guard it.
+      const n = (e as { name?: unknown }).name;
+      if (typeof n === "string" && n) existing.add(n);
+    }
+  } catch { /* fresh folder */ }
+  const engineKeys: string[] = [];
+  const skipped: string[] = [];
+  for (const f of files) {
+    if (!isAudioPath(`${dir}/${f.name}`)) { skipped.push(f.name); continue; }
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    let disk = sanitizeAudioFileName(f.name);
+    const listed = [...existing];
+    if (existing.has(disk)) {
+      try {
+        const cur = await readFile(`${folder}\\${disk}`);
+        if (sameBytes(cur, bytes)) {
+          engineKeys.push(engineKeyForAudioFile(dir, mapName, disk));
+          continue;
+        }
+      } catch { /* unreadable — fall through to dedupe */ }
+      disk = resolveDropDiskName(listed, disk);
+    }
+    await writeFile(`${folder}\\${disk}`, bytes);
+    existing.add(disk);
+    const engineKey = engineKeyForAudioFile(dir, mapName, disk);
+    const rel = `${PROJECT_AUDIO_SUBDIR}/${dir}/${mapPath}/${disk}`;
+    addAudio(engineKey, { rootId: id, pk3: "", path: rel, packPath: engineKey });
+    assetIndex.counts.audio += 1;
+    engineKeys.push(engineKey);
+  }
+  return { engineKeys, skipped };
+}
+
+/** Map-name segment used in project audio paths (matches engineKeyForAudioFile). */
+function mapNameToPath(mapName: string): string {
+  return (mapName.trim() || "mymap").replace(/[^A-Za-z0-9_-]/g, "") || "mymap";
+}
+
+/**
+ * Re-register <projectDir>/audio/** on Scen. config open (durable across
+ * restarts; engine key == relative path, lowercased). Idempotent.
+ */
+export async function scanProjectAudioDir(projectDir: string): Promise<number> {
+  const { readDir } = await import("@tauri-apps/plugin-fs");
+  const base = projectDir.replace(/[\\/]+$/, "");
+  const id = projectAudioRootId(base);
+  let added = 0;
+  for (const dir of ["music", "sound"] as const) {
+    let maps: { name?: unknown }[];
+    try {
+      maps = (await readDir(`${base}\\${PROJECT_AUDIO_SUBDIR}\\${dir}`)) as { name?: unknown }[];
+    } catch {
+      continue;
+    }
+    for (const m of maps) {
+      if (typeof m.name !== "string" || !m.name) continue;
+      let files: { name?: unknown }[];
+      try {
+        files = (await readDir(`${base}\\${PROJECT_AUDIO_SUBDIR}\\${dir}\\${m.name}`)) as { name?: unknown }[];
+      } catch {
+        continue;
+      }
+      for (const f of files) {
+        if (typeof f.name !== "string" || !f.name) continue;
+        const rel: string = `${PROJECT_AUDIO_SUBDIR}/${dir}/${m.name}/${f.name}`;
+        if (!isAudioPath(`${dir}/${m.name}/${f.name}`)) continue;
+        const engineKey = rel.toLowerCase();
+        const refs = assetIndex.audio[engineKey] ?? [];
+        if (refs.some((r) => r.rootId === id && r.path === rel)) continue;
+        refs.push({ rootId: id, pk3: "", path: rel, packPath: engineKey });
+        assetIndex.audio[engineKey] = refs;
+        ensureAudioRoot(id, `project audio: ${base}\\${PROJECT_AUDIO_SUBDIR}`, "tauri-dir");
+        added += 1;
+        assetIndex.counts.audio += 1;
+      }
+    }
+  }
+  return added;
+}
+
+/**
+ * Web-only dropped audio (no project folder on web): bytes stay in memory for
+ * the session, registered under music/<map>/… or sound/<map>/… like Tauri.
+ */
+export async function addWebAudioFiles(files: File[], dir: "music" | "sound", mapName: string): Promise<{ engineKeys: string[]; skipped: string[] }> {
+  const rootId = "webaudio:session";
+  ensureAudioRoot(rootId, "dropped audio (session only)", "web-pk3");
+  const engineKeys: string[] = [];
+  const skipped: string[] = [];
+  for (const f of files) {
+    if (!isAudioPath(`${dir}/${f.name}`)) { skipped.push(f.name); continue; }
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const disk = sanitizeAudioFileName(f.name);
+    let engineKey = engineKeyForAudioFile(dir, mapName, disk);
+    const existing = findAudioRefs(engineKey);
+    if (existing.length) {
+      try {
+        const cur = await readAssetBytes(existing[0]);
+        if (sameBytes(cur, bytes)) { engineKeys.push(engineKey); continue; }
+      } catch { /* fall through to dedupe */ }
+      const dot = disk.lastIndexOf(".");
+      const stem = dot >= 0 ? disk.slice(0, dot) : disk;
+      const ext = dot >= 0 ? disk.slice(dot) : "";
+      for (let i = 1; ; i++) {
+        const cand = engineKeyForAudioFile(dir, mapName, `${stem}_${i}${ext}`);
+        if (!findAudioRefs(cand).length) { engineKey = cand; break; }
+      }
+    }
+    webAudioBytes.set(`${rootId}::${engineKey}`, bytes);
+    addAudio(engineKey, { rootId, pk3: "", path: engineKey, packPath: engineKey });
+    assetIndex.counts.audio += 1;
+    engineKeys.push(engineKey);
+  }
+  return { engineKeys, skipped };
+}
+
+export function removeAssetRoot(id: string) {  assetIndex.roots = assetIndex.roots.filter((r) => r.id !== id);
   for (const k of Object.keys(assetIndex.textures)) {
     assetIndex.textures[k] = assetIndex.textures[k].filter((e) => e.rootId !== id);
     if (!assetIndex.textures[k].length) delete assetIndex.textures[k];
@@ -411,6 +583,7 @@ export function removeAssetRoot(id: string) {
     assetIndex.audio[k] = assetIndex.audio[k].filter((e) => e.rootId !== id);
     if (!assetIndex.audio[k].length) delete assetIndex.audio[k];
   }
+  for (const k of [...webAudioBytes.keys()]) if (k.startsWith(id + "::")) webAudioBytes.delete(k);
   for (const k of [...webPk3s.keys()]) if (k.startsWith(id + "/")) webPk3s.delete(k);
 }
 
@@ -501,7 +674,9 @@ export async function resolveAudioFiles(keys: string[]): Promise<{ files: PackEx
     const refs = findAudioRefs(resolved);
     if (!refs.length) { missing.push(key); continue; }
     try {
-      files.push({ path: refs[0].path, data: await readAssetBytes(refs[0]) });
+      // Project-folder audio ships at its engine key (music/<map>/…), while
+      // .pk3 audio ships at its inner path (== the key modulo case).
+      files.push({ path: refs[0].packPath ?? refs[0].path, data: await readAssetBytes(refs[0]) });
     } catch {
       missing.push(key);
     }

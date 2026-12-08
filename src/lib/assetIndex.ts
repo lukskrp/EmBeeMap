@@ -14,6 +14,8 @@ export interface AssetEntryRef {
   rootId: string;
   pk3: string; // .pk3 file name (tauri) or picked file name (web)
   path: string; // inner path, e.g. textures/yavin/wall01.jpg
+  /** In-pack path override. Project-folder audio lives at audio/… on disk but ships at its engine path (music/<map>/…). */
+  packPath?: string;
 }
 
 export interface AssetIndexData {

@@ -63,3 +63,34 @@ export function resolveAudioKey(key: string): string | null {
   }
   return null;
 }
+
+/** Project audio lives under this subfolder of the project dir, mirroring
+ * engine layout below it (audio/music/<map>/…). Survives reloads; rescanned
+ * whenever Scen. config opens. */
+export const PROJECT_AUDIO_SUBDIR = "audio";
+
+/** Sanitize a dropped filename to engine-safe [A-Za-z0-9_.-] (spaces → _). */
+export function sanitizeAudioFileName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? "audio";
+  const clean = base.replace(/[^A-Za-z0-9_.\-]/g, "_").replace(/_+/g, "_");
+  return clean || "audio.mp3";
+}
+
+/** Dedupe a disk filename against existing names: boss.mp3 → boss_1.mp3. Pure. */
+export function resolveDropDiskName(existing: string[], base: string): string {
+  const lower = new Set(existing.map((e) => e.toLowerCase()));
+  if (!lower.has(base.toLowerCase())) return base;
+  const dot = base.lastIndexOf(".");
+  const stem = dot >= 0 ? base.slice(0, dot) : base;
+  const ext = dot >= 0 ? base.slice(dot) : "";
+  for (let i = 1; ; i++) {
+    const cand = `${stem}_${i}${ext}`;
+    if (!lower.has(cand.toLowerCase())) return cand;
+  }
+}
+
+/** Engine key for a project-folder drop: music/<map>/<file>. */
+export function engineKeyForAudioFile(dir: "music" | "sound", mapName: string, diskName: string): string {
+  const map = (mapName.trim() || "mymap").replace(/[^A-Za-z0-9_-]/g, "") || "mymap";
+  return `${dir}/${map}/${diskName}`.toLowerCase();
+}

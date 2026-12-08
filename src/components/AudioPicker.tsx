@@ -3,7 +3,15 @@
 // Mirrors the Place-panel imported-models pattern (search + pack toggle).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useProject } from "../store";
-import { assetIndex, getAudioUrl, searchAudio } from "../lib/assets";
+import {
+  assetIndex,
+  getAudioUrl,
+  isTauri,
+  ingestDroppedAudio,
+  addWebAudioFiles,
+  searchAudio,
+} from "../lib/assets";
+import { PROJECT_AUDIO_SUBDIR } from "../lib/audio";
 
 export default function AudioPicker({
   label,
@@ -11,18 +19,29 @@ export default function AudioPicker({
   onPick,
   onClear,
   hint,
+  dir,
+  mapName,
+  projectDir,
 }: {
   label: string;
   value: string;
   onPick: (path: string) => void;
   onClear: () => void;
   hint?: string;
+  /** Engine dir drops land in (music = background, sound = voice/stingers). */
+  dir: "music" | "sound";
+  mapName: string;
+  /** Tauri project folder drops are copied into (web drops stay session-only). */
+  projectDir: string;
 }) {
   const assetVersion = useProject((s) => s.assetVersion);
   const audioPack = useProject((s) => s.audioPack);
   const setAudioPack = useProject((s) => s.setAudioPack);
+  const setAssetRoots = useProject((s) => s.setAssetRoots);
+  const showToast = useProject((s) => s.showToast);
   const [query, setQuery] = useState("");
   const [previewing, setPreviewing] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const player = useRef<HTMLAudioElement | null>(null);
   useEffect(() => () => { try { player.current?.pause(); } catch { /* noop */ } }, []);
 
@@ -59,8 +78,40 @@ export default function AudioPicker({
 
   const packOn = audioPack[value.trim()] !== false;
 
+  // Kdenlive-style ingest: drop audio files onto the row — Tauri copies them
+  // into <projectDir>/audio/<music|sound>/<map>/ and auto-picks the first;
+  // web keeps drops for the session. Oversize files warn (pk3 bloat), skips toast.
+  const ingest = async (files: File[]) => {
+    if (!files.length) return;
+    for (const f of files) {
+      if (f.size > 10 * 1024 * 1024) {
+        showToast(`${f.name} is ${(f.size / 1048576).toFixed(0)} MB — the .pk3 will be heavy; prefer MP3/Ogg`);
+      }
+    }
+    try {
+      const res = isTauri()
+        ? await ingestDroppedAudio(projectDir, dir, mapName, files)
+        : await addWebAudioFiles(files, dir, mapName);
+      setAssetRoots();
+      if (res.skipped.length) showToast(`skipped (not mp3/ogg/wav): ${res.skipped.join(", ")}`);
+      if (res.engineKeys.length) onPick(res.engineKeys[0]);
+      else if (!res.skipped.length) showToast("nothing ingestible in that drop");
+    } catch (e) {
+      showToast(`drop failed: ${String(e)}`);
+    }
+  };
+
   return (
-    <div style={{ marginBottom: 8 }}>
+    <div
+      style={{ marginBottom: 8 }}
+      onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => { e.preventDefault(); setDragging(false); void ingest([...(e.dataTransfer?.files ?? [])]); }}
+    >
+      <div style={{ fontSize: 11, color: "#9aa", marginBottom: 2 }}>
+        drop .mp3/.ogg/.wav here — copied into {isTauri() ? `${PROJECT_AUDIO_SUBDIR}\\${dir}` : "the session (web)"}
+      </div>
+      <div style={{ border: dragging ? "1px dashed #3b82f6" : "1px solid transparent", borderRadius: 6, padding: dragging ? 4 : 0 }}>
       <label>{label}
         <span style={{ display: "flex", gap: 4 }}>
           <input
@@ -116,8 +167,9 @@ export default function AudioPicker({
         </div>
       )}
       {query.trim() !== "" && hits.length === 0 && (
-        <div style={{ fontSize: 11, color: "#9aa", marginTop: 2 }}>No indexed audio matches — scan GameData (Textures tab) or pick the owning .pk3.</div>
+        <div style={{ fontSize: 11, color: "#9aa", marginTop: 2 }}>No indexed audio matches — scan GameData (Textures tab), pick the owning .pk3, or drop the file above.</div>
       )}
+      </div>
     </div>
   );
 }
