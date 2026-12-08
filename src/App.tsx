@@ -344,10 +344,10 @@ export default function App() {
         <span style={{ flex: 1 }} />
         <span className="hgroup" title="project files">
           <button className="secondary" onClick={() => setShowNew(true)}>New</button>
-          <button className="secondary" onClick={doOpenProject}>Open</button>
+          <button className="secondary" onClick={doOpenProject} title="Load a .embeemap.json project from disk">Load project</button>
           <button className="secondary" onClick={doSaveProject} title={`Save directly to ${projectDir}`}>Save project</button>
           <button className="secondary" onClick={doSaveAsProject} title="Choose another file/folder">Save as…</button>
-          <button className="secondary" onClick={doPickFolder} title="Change the project folder (currently used by Save project and Open)">Folder…</button>
+          <button className="secondary" onClick={doPickFolder} title="Change the project folder (currently used by Save project and Load project)">Folder…</button>
           <button className="secondary" onClick={() => setShowSetup(true)}>Map setup</button>
           <button className="secondary" title="Keyboard shortcuts (rebindable in the list)" onClick={() => setShowShortcuts(true)}>Hotkey Shortcuts</button>
         </span>
