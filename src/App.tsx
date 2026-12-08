@@ -21,7 +21,7 @@ import placeTabIcon from "./assets/categories/place.png";
 import inspectorIcon from "./assets/categories/inspector.png";
 import texturesIcon from "./assets/categories/textures.png";
 import packIcon from "./assets/categories/pack.png";
-import scenarioIcon from "./assets/categories/tool.png";
+import scenarioIcon from "./assets/categories/scenario.png";
 import ScenarioPanel from "./components/ScenarioPanel";
 import graphIcon from "./assets/categories/graph.png";
 import consoleIcon from "./assets/categories/console.png";
@@ -535,7 +535,7 @@ export default function App() {
           {tab === "inspector" && <Inspector />}
           {tab === "textures" && <TexturePanel />}
           {tab === "pack" && <PackPanel />}
-          {tab === "scenario" && <ScenarioPanel />}
+          {tab === "scenario" && <ScenarioPanel projectDir={projectDir} />}
         </aside>
       </div>
       {showSetup && <MapSetupDialog onClose={() => setShowSetup(false)} />}
