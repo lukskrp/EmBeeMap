@@ -140,6 +140,11 @@ const EXTRA_ACTIONS: PaletteCommand[] = [
     id: "view:planInset", group: "Action", label: "Toggle plan inset", detail: "top-down viewport corner",
     run: () => { const s = useProject.getState(); if (!s.sim.playing) s.setPlanInset(!s.planInset); },
   },
+  {
+    id: "music:toggle", group: "Action", label: "Music: play/stop scenario track", detail: "now-playing bar",
+    keywords: "music audio audition",
+    run: () => window.dispatchEvent(new Event("embeemap:music-toggle")),
+  },
 ];
 
 export function actionCommands(): PaletteCommand[] {

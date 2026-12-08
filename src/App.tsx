@@ -13,6 +13,7 @@ import MapSetupDialog from "./components/MapSetupDialog";
 import ShortcutsDialog from "./components/ShortcutsDialog";
 import CommandPalette from "./components/CommandPalette";
 import MoveByDialog from "./components/MoveByDialog";
+import MusicBar from "./components/MusicBar";
 import SnapshotsPanel from "./components/SnapshotsPanel";
 import snapshotsIcon from "./assets/categories/snapshots.png";
 import { useProject, type AsideTab, type DrawerTab } from "./store";
@@ -466,6 +467,10 @@ export default function App() {
             window.open(url, "_blank", "noopener");
           }}
         >Get q3map2…</button>
+        </span>
+        <span className="hdiv" />
+        <span className="hgroup" title="scenario music — audition the map's own tracks while you build">
+        <MusicBar />
         </span>
         </div>
       </header>
