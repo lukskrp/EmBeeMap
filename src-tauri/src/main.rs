@@ -98,6 +98,7 @@ struct Pk3Scan {
     textures: Vec<String>,
     shaders: Vec<String>,
     models: Vec<String>,
+    audio: Vec<String>,
     total: usize,
 }
 
@@ -131,6 +132,7 @@ async fn scan_asset_root(root: String) -> Result<AssetRootScan, String> {
             let mut textures = Vec::new();
             let mut shaders = Vec::new();
             let mut models = Vec::new();
+            let mut audio = Vec::new();
             let total = archive.len();
             for i in 0..total {
                 let f = archive.by_index(i).map_err(|e| e.to_string())?;
@@ -150,6 +152,11 @@ async fn scan_asset_root(root: String) -> Result<AssetRootScan, String> {
                 {
                     // Imported-model geometry + .skin sidecars (session index, pack-on-demand).
                     models.push(name);
+                } else if (low.starts_with("music/") || low.starts_with("sound/"))
+                    && (low.ends_with(".mp3") || low.ends_with(".ogg") || low.ends_with(".wav"))
+                {
+                    // Scenario audio: worldspawn.music + roundover win/defeat stingers.
+                    audio.push(name);
                 }
             }
             pk3s.push(Pk3Scan {
@@ -157,6 +164,7 @@ async fn scan_asset_root(root: String) -> Result<AssetRootScan, String> {
                 textures,
                 shaders,
                 models,
+                audio,
                 total,
             });
         }

@@ -1,22 +1,25 @@
-// Asset index: textures + shaders + imported 3D models from the game's .pk3s.
+// Asset index: textures + shaders + imported 3D models + scenario audio from the game's .pk3s.
 // Two backends, same model:
 //   Tauri: user picks a GameData/base dir -> Rust scans .pk3 central directories, reads files on demand.
 //   Web:   user picks .pk3 files -> central-directory reader (zipList.ts), single-file extract on demand.
 // Thumbnails: jpg/png direct blob URLs; .tga decoded via tga.ts (browsers can't show TGA).
 // Model meshes: md3/ase/obj parsed to viewport geometry (lib/models); glm/mdr
 // indexed + placeable + packable, previewed as labeled proxies (proprietary skeletal).
+// Scenario audio: music/ + sound/ mp3/ogg/wav indexed for the Scen. config
+// picker, previewed via blob URLs, packed on demand like models.
 
 import { extractZipEntry, listZipCentralDirectory, type ZipEntry } from "./zipList";
 import { decodedToDataUrl, decodeTga } from "./tga";
 import { parseShaderFile, type ShaderDef } from "./shader";
 import { LruCache } from "./lru";
 import type { PackExtra } from "./pack";
-import { assetIndex, normalizeTexKey, normalizeModelKey, type AssetEntryRef } from "./assetIndex";
+import { assetIndex, normalizeTexKey, normalizeModelKey, normalizeAudioKey, type AssetEntryRef } from "./assetIndex";
 // Re-exported so existing import sites keep working; the singleton lives in
 // ./assetIndex (importable without Vite PNG assets, canvas, or Tauri).
-export { assetIndex, emptyAssetIndex, normalizeTexKey, normalizeModelKey } from "./assetIndex";
+export { assetIndex, emptyAssetIndex, normalizeTexKey, normalizeModelKey, normalizeAudioKey } from "./assetIndex";
 export { BUILTIN_PACK_TEXTURES, BUILTIN_TEXTURE_PATHS } from "./builtinTextures";
 import { MODEL_EXTENSIONS, modelFormatOf } from "./models/index";
+import { isAudioPath, resolveAudioKey } from "./audio";
 export { MODEL_EXTENSIONS, modelFormatOf, modelCategoryOf, modelHasMeshPreview } from "./models/index";
 export type { AssetEntryRef, AssetIndexData, AssetRootRef } from "./assetIndex";
 
@@ -157,6 +160,10 @@ function addModel(key: string, ref: AssetEntryRef) {
   (assetIndex.models[key] ??= []).push(ref);
 }
 
+function addAudio(key: string, ref: AssetEntryRef) {
+  (assetIndex.audio[key] ??= []).push(ref);
+}
+
 // ---------- Built-in starter pack (always indexed, never scanned) ----------
 
 const BUILTIN_ROOT = "builtin:starter";
@@ -292,17 +299,18 @@ function builtinUrlForKey(normalizedKey: string): string | null {
 
 export async function scanTauriAssetDir(dir: string): Promise<string> {
   const { invoke } = await import("@tauri-apps/api/core");
-  const res = await invoke<{ pk3s: { file: string; textures: string[]; shaders: string[]; models: string[]; total: number }[] }>(
+  const res = await invoke<{ pk3s: { file: string; textures: string[]; shaders: string[]; models: string[]; audio?: string[]; total: number }[] }>(
     "scan_asset_root", { root: dir }
   );
   const id = `tauri:${dir}`;
   if (!assetIndex.roots.some((r) => r.id === id)) {
     assetIndex.roots.push({ id, label: dir, kind: "tauri-dir" });
   }
-  let tex = 0, sh = 0, mod = 0;
+  let tex = 0, sh = 0, mod = 0, aud = 0;
   for (const pk3 of res.pk3s) {
     for (const t of pk3.textures) { addTexture(normalizeTexKey(t), { rootId: id, pk3: pk3.file, path: t }); tex++; }
     for (const m of pk3.models ?? []) { addModel(normalizeModelKey(m), { rootId: id, pk3: pk3.file, path: m }); mod++; }
+    for (const a of pk3.audio ?? []) { addAudio(normalizeAudioKey(a), { rootId: id, pk3: pk3.file, path: a }); aud++; }
     for (const s of pk3.shaders) {
       const bytes = await readAssetBytes({ rootId: id, pk3: pk3.file, path: s });
       for (const def of parseShaderFile(new TextDecoder().decode(bytes))) {
@@ -315,7 +323,8 @@ export async function scanTauriAssetDir(dir: string): Promise<string> {
   assetIndex.counts.textures += tex;
   assetIndex.counts.shaders += sh;
   assetIndex.counts.models += mod;
-  return `${res.pk3s.length} pk3s, ${tex} textures, ${sh} shaders, ${mod} models from ${dir}`;
+  assetIndex.counts.audio += aud;
+  return `${res.pk3s.length} pk3s, ${tex} textures, ${sh} shaders, ${mod} models, ${aud} audio from ${dir}`;
 }
 
 async function readAssetBytes(ref: AssetEntryRef): Promise<Uint8Array> {
@@ -350,7 +359,7 @@ export async function readModelBytes(ref: AssetEntryRef): Promise<Uint8Array> {
 // ---------- Web backend ----------
 
 export async function addWebPk3s(files: File[]): Promise<string> {
-  let tex = 0, sh = 0, mod = 0;
+  let tex = 0, sh = 0, mod = 0, aud = 0;
   for (const f of files) {
     const rootId = `web:${f.name}:${f.size}`;
     const data = new Uint8Array(await f.arrayBuffer());
@@ -368,6 +377,9 @@ export async function addWebPk3s(files: File[]): Promise<string> {
       } else if (isIndexableModel(low)) {
         addModel(normalizeModelKey(e.path), { rootId, pk3: f.name, path: e.path });
         mod++;
+      } else if (isAudioPath(e.path)) {
+        addAudio(normalizeAudioKey(e.path), { rootId, pk3: f.name, path: e.path });
+        aud++;
       } else if (low.startsWith("scripts/") && low.endsWith(".shader")) {
         const bytes = extractZipEntry(data, e);
         for (const def of parseShaderFile(new TextDecoder().decode(bytes))) {
@@ -381,7 +393,8 @@ export async function addWebPk3s(files: File[]): Promise<string> {
   assetIndex.counts.textures += tex;
   assetIndex.counts.shaders += sh;
   assetIndex.counts.models += mod;
-  return `${files.length} pk3s, ${tex} textures, ${sh} shaders, ${mod} models (web)`;
+  assetIndex.counts.audio += aud;
+  return `${files.length} pk3s, ${tex} textures, ${sh} shaders, ${mod} models, ${aud} audio (web)`;
 }
 
 export function removeAssetRoot(id: string) {
@@ -393,6 +406,10 @@ export function removeAssetRoot(id: string) {
   for (const k of Object.keys(assetIndex.models)) {
     assetIndex.models[k] = assetIndex.models[k].filter((e) => e.rootId !== id);
     if (!assetIndex.models[k].length) delete assetIndex.models[k];
+  }
+  for (const k of Object.keys(assetIndex.audio)) {
+    assetIndex.audio[k] = assetIndex.audio[k].filter((e) => e.rootId !== id);
+    if (!assetIndex.audio[k].length) delete assetIndex.audio[k];
   }
   for (const k of [...webPk3s.keys()]) if (k.startsWith(id + "/")) webPk3s.delete(k);
 }
@@ -448,6 +465,77 @@ export function findTextureRefs(key: string): AssetEntryRef[] {
 
 export function findModelRefs(key: string): AssetEntryRef[] {
   return assetIndex.models[normalizeModelKey(key)] ?? [];
+}
+
+export function findAudioRefs(key: string): AssetEntryRef[] {
+  return assetIndex.audio[normalizeAudioKey(key)] ?? [];
+}
+
+export interface AudioSearchHit {
+  key: string;
+  refs: AssetEntryRef[];
+}
+
+/** Scenario audio browser: everything under music/ + sound/ (mp3/ogg/wav). */
+export function searchAudio(query: string, limit = 200): AudioSearchHit[] {
+  const q = query.trim().toLowerCase().replace(/\\/g, "/");
+  const keys = Object.keys(assetIndex.audio);
+  const hits = (q ? keys.filter((k) => k.includes(q)) : keys).slice(0, limit).sort();
+  return hits.map((key) => ({ key, refs: assetIndex.audio[key] ?? [] }));
+}
+
+/**
+ * Resolve scenario audio paths (worldspawn.music + roundover sounds) to
+ * packable bytes. Engine-style extension fallback applies; missing entries
+ * are reported (E20), never silently dropped.
+ */
+export async function resolveAudioFiles(keys: string[]): Promise<{ files: PackExtra[]; missing: string[] }> {
+  const files: PackExtra[] = [];
+  const missing: string[] = [];
+  const seen = new Set<string>();
+  for (const key of keys) {
+    const resolved = resolveAudioKey(key);
+    if (!resolved) { missing.push(key); continue; }
+    if (seen.has(resolved)) continue;
+    seen.add(resolved);
+    const refs = findAudioRefs(resolved);
+    if (!refs.length) { missing.push(key); continue; }
+    try {
+      files.push({ path: refs[0].path, data: await readAssetBytes(refs[0]) });
+    } catch {
+      missing.push(key);
+    }
+  }
+  return { files, missing };
+}
+
+const audioCache = new LruCache<string>(40, (url) => {
+  try { URL.revokeObjectURL(url); } catch { /* already gone */ }
+});
+
+const AUDIO_MIME: Record<string, string> = {
+  ".mp3": "audio/mpeg",
+  ".ogg": "audio/ogg",
+  ".wav": "audio/wav",
+};
+
+/** Blob URL for previewing an indexed audio file. Null when unavailable. */
+export async function getAudioUrl(key: string): Promise<string | null> {
+  const resolved = resolveAudioKey(key);
+  if (!resolved) return null;
+  const hit = audioCache.get(resolved);
+  if (hit) return hit;
+  const refs = findAudioRefs(resolved);
+  if (!refs.length) return null;
+  try {
+    const bytes = await readAssetBytes(refs[0]);
+    const ext = (Object.keys(AUDIO_MIME).find((x) => resolved.endsWith(x)) ?? ".mp3") as string;
+    const url = URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type: AUDIO_MIME[ext] }));
+    audioCache.set(resolved, url);
+    return url;
+  } catch {
+    return null;
+  }
 }
 
 export interface ModelSearchHit {

@@ -300,7 +300,7 @@ export function runRecipeStep(proj: LoadedProject, op: string, args: Record<stri
       if (timed !== undefined) patch.Timed = timed === null ? null : Number(timed);
       const atk = args["attackers"];
       if (atk !== undefined) patch.attackers = (atk === 0 || atk === 1 ? atk : Number(atk)) as 0 | 1;
-      for (const k of ["UseTeam", "MBModeOverride", "MBModesAllowed", "missionname", "briefing", "wonround", "lostround", "roundover_target"] as const) {
+      for (const k of ["UseTeam", "MBModeOverride", "MBModesAllowed", "missionname", "briefing", "wonround", "lostround", "roundover_sound_wewon", "roundover_sound_welost", "roundover_target"] as const) {
         const v = optStr(args, k);
         if (v !== undefined) (patch as unknown as Record<string, unknown>)[k] = v;
       }

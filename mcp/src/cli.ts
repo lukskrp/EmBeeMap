@@ -133,7 +133,7 @@ usage: embee [--json] <command> [options]
   sky-set --project F --sky skies/NAME (--out F | --in-place | --stdout)
   sky-generate --project F --description "plain-language sky" [--name NAME] (--out F | --in-place | --stdout)
   sky-list [--project F]
-  siege-block-set --project F --team team1|team2 [--required-objectives N] [--timed N] [--use-team NAME] [--mbmode-override V] [--mbmodes-allowed V] [--briefing T] [--wonround T] [--lostround T] [--roundover-target T] [--attackers 0|1] (--out F | --in-place | --stdout)
+  siege-block-set --project F --team team1|team2 [--required-objectives N] [--timed N] [--use-team NAME] [--mbmode-override V] [--mbmodes-allowed V] [--briefing T] [--wonround T] [--lostround T] [--roundover-sound-wewon P] [--roundover-sound-welost P] [--roundover-target T] [--attackers 0|1] (--out F | --in-place | --stdout)
   teamconfig-set --project F --team team1|team2 [--name N] [--time-period N] [--eu-allowed 0|1] [--friendly-shader S] [--class NAME ...] (--out F | --in-place | --stdout)
   teamconfig-seed --project F --team team1|team2 (--out F | --in-place | --stdout)
   teamconfig-class-add --project F --team team1|team2 --class NAME [--subclass NAME ...] (--out F | --in-place | --stdout)
@@ -189,7 +189,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "sky-set": "usage: embee [--json] sky-set --project <file> --sky skies/NAME (--out F | --in-place | --stdout)",
   "sky-generate": 'usage: embee [--json] sky-generate --project <file> --description "plain-language sky" [--name NAME] (--out F | --in-place | --stdout)',
   "sky-list": "usage: embee [--json] sky-list [--project <file>]",
-  "siege-block-set": "usage: embee [--json] siege-block-set --project <file> --team team1|team2 [--required-objectives N] [--timed N] [--use-team NAME] [--mbmode-override V] [--mbmodes-allowed V] [--briefing T] [--wonround T] [--lostround T] [--roundover-target T] [--attackers 0|1] (--out F | --in-place | --stdout)",
+  "siege-block-set": "usage: embee [--json] siege-block-set --project <file> --team team1|team2 [--required-objectives N] [--timed N] [--use-team NAME] [--mbmode-override V] [--mbmodes-allowed V] [--briefing T] [--wonround T] [--lostround T] [--roundover-sound-wewon P] [--roundover-sound-welost P] [--roundover-target T] [--attackers 0|1] (--out F | --in-place | --stdout)",
   "teamconfig-set": "usage: embee [--json] teamconfig-set --project <file> --team team1|team2 [--name N] [--time-period N] [--eu-allowed 0|1] [--friendly-shader S] [--class NAME ...] (--out F | --in-place | --stdout)",
   "teamconfig-seed": "usage: embee [--json] teamconfig-seed --project <file> --team team1|team2 (--out F | --in-place | --stdout)",
   "teamconfig-class-add": "usage: embee [--json] teamconfig-class-add --project <file> --team team1|team2 --class NAME [--subclass NAME ...] (--out F | --in-place | --stdout)",
@@ -1163,7 +1163,7 @@ async function main(): Promise<number> {
       case "siege-block-set": {
         checkOpts(opts, cmd, [
           "project", "team", "required-objectives", "timed", "use-team", "mbmode-override", "mbmodes-allowed",
-          "missionname", "briefing", "wonround", "lostround", "roundover-target", "attackers",
+          "missionname", "briefing", "wonround", "lostround", "roundover-sound-wewon", "roundover-sound-welost", "roundover-target", "attackers",
           "out", "stdout", "in-place",
         ]);
         const team = parseTeam(optString(opts, "team"));
@@ -1180,6 +1180,8 @@ async function main(): Promise<number> {
           briefing: optString(opts, "briefing"),
           wonround: optString(opts, "wonround"),
           lostround: optString(opts, "lostround"),
+          roundover_sound_wewon: optString(opts, "roundover-sound-wewon"),
+          roundover_sound_welost: optString(opts, "roundover-sound-welost"),
           roundover_target: optString(opts, "roundover-target"),
           attackers: atk === undefined ? undefined : atk === "0" ? 0 : atk === "1" ? 1 : usageError("--attackers must be 0 or 1"),
         }));

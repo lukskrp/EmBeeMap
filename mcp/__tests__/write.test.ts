@@ -165,7 +165,7 @@ describe("write safety", () => {
   it("validateOp on a mutated-in-memory doc is independent of file state", () => {
     const p = ready();
     placeBrickOp(p, { brick: "floor", at: [600, 600, 16], allowOverlap: false });
-    expect(validateOp(p).data).toEqual({ errorCount: 0, warningCount: 2 });
+    expect(validateOp(p).data).toEqual({ errorCount: 0, warningCount: 6 });
   });
 });
 

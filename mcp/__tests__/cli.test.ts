@@ -25,17 +25,17 @@ describe("ops", () => {
   it("validate reports the exact issue set on the invalid fixture", async () => {
     const env = validateOp(invalid());
     expect(env.ok).toBe(false);
-    expect(env.data).toEqual({ errorCount: 6, warningCount: 1 });
+    expect(env.data).toEqual({ errorCount: 6, warningCount: 5 });
     expect(env.validation.errors.map((e) => e.code)).toEqual(["E1", "E2", "E2", "E3", "E6", "E5"]);
-    expect(env.validation.warnings.map((e) => e.code)).toEqual(["E11"]);
+    expect(env.validation.warnings.map((e) => e.code)).toEqual(["E11", "E19", "E19", "E19", "E19"]);
     await expect(env).toMatchFileSnapshot(td("expected/validate-invalid.json"));
   });
 
   it("validate passes the minimal fixture with only spawn-count warnings", () => {
     const env = validateOp(minimal());
     expect(env.ok).toBe(true);
-    expect(env.data).toEqual({ errorCount: 0, warningCount: 2 });
-    expect(env.validation.warnings.map((e) => e.code)).toEqual(["E2", "E2"]);
+    expect(env.data).toEqual({ errorCount: 0, warningCount: 6 });
+    expect(env.validation.warnings.map((e) => e.code)).toEqual(["E2", "E2", "E19", "E19", "E19", "E19"]);
   });
 
   it("inspect summarizes the minimal fixture", () => {
@@ -168,7 +168,7 @@ describe("bundled CLI under plain node", () => {
     const env = JSON.parse(r.stdout);
     expect(env.ok).toBe(false);
     expect(env.validation.errors[0].code).toBe("E1");
-    expect(env.data).toEqual({ errorCount: 6, warningCount: 1 });
+    expect(env.data).toEqual({ errorCount: 6, warningCount: 5 });
   });
 
   it("validate --json passes the minimal fixture with exit 0", () => {

@@ -21,6 +21,8 @@ import placeTabIcon from "./assets/categories/place.png";
 import inspectorIcon from "./assets/categories/inspector.png";
 import texturesIcon from "./assets/categories/textures.png";
 import packIcon from "./assets/categories/pack.png";
+import scenarioIcon from "./assets/categories/tool.png";
+import ScenarioPanel from "./components/ScenarioPanel";
 import graphIcon from "./assets/categories/graph.png";
 import consoleIcon from "./assets/categories/console.png";
 import checklistIcon from "./assets/categories/checklist.png";
@@ -43,8 +45,10 @@ import { tutorialScaleScript } from "./types/icarus";
 import { isSoftwareRenderer } from "./lib/glInfo";
 
 const TAB_ICONS: Record<AsideTab, string> = {
-  layers: layersIcon, place: placeTabIcon, inspector: inspectorIcon, textures: texturesIcon, pack: packIcon
+  layers: layersIcon, place: placeTabIcon, inspector: inspectorIcon, textures: texturesIcon, pack: packIcon, scenario: scenarioIcon
 };
+/** Display labels for tabs whose id is not user-facing. */
+const TAB_LABELS: Partial<Record<AsideTab, string>> = { scenario: "scen. config" };
 const DRAWER_ICONS: Record<DrawerTab, string> = {
   graph: graphIcon, console: consoleIcon, checklist: checklistIcon, snapshots: snapshotsIcon
 };
@@ -190,7 +194,7 @@ export default function App() {
     const s = useProject.getState();
     return {
       mapDoc, siege, teamConfigs, icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
-      modelPack: s.modelPack, selections: s.selections, stamps: s.stamps,
+      modelPack: s.modelPack, audioPack: s.audioPack, selections: s.selections, stamps: s.stamps,
       editor: { layers, groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc }
     };
   };
@@ -520,9 +524,9 @@ export default function App() {
         </div>
         <aside style={{ width: 400, flexShrink: 0, borderLeft: "1px solid #2a2f37", padding: 12, overflowY: "auto" }}>
           <div className="tabs">
-            {(["layers", "place", "inspector", "textures", "pack"] as AsideTab[]).map((t) => (
+            {(["layers", "place", "inspector", "textures", "pack", "scenario"] as AsideTab[]).map((t) => (
               <button key={t} className={tab === t ? "" : "secondary"} onClick={() => setTab(t)}>
-                <img src={TAB_ICONS[t]} alt="" style={tabGlyph} /> {t}
+                <img src={TAB_ICONS[t]} alt="" style={tabGlyph} /> {TAB_LABELS[t] ?? t}
               </button>
             ))}
           </div>
@@ -531,6 +535,7 @@ export default function App() {
           {tab === "inspector" && <Inspector />}
           {tab === "textures" && <TexturePanel />}
           {tab === "pack" && <PackPanel />}
+          {tab === "scenario" && <ScenarioPanel />}
         </aside>
       </div>
       {showSetup && <MapSetupDialog onClose={() => setShowSetup(false)} />}

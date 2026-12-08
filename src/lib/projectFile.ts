@@ -55,6 +55,8 @@ export interface ProjectFile {
   presets?: Preset[];
   /** Imported-model pack-on-demand toggles (false = ship without these bytes). */
   modelPack?: Record<string, boolean>;
+  /** Scenario-audio pack-on-demand toggles (false = ship without these bytes). */
+  audioPack?: Record<string, boolean>;
   /** Named bbox selections (CLI --sel + recipe args). Optional for back-compat. */
   selections?: Record<string, SelectionDef>;
   /** Saved stamps (Place tab library). Optional for back-compat. */
@@ -72,6 +74,8 @@ export interface ProjectSnapshot {
   icarusScripts: IcarusScript[];
   presets?: Preset[];
   modelPack?: Record<string, boolean>;
+  /** Scenario-audio pack-on-demand toggles (false = ship without these bytes). */
+  audioPack?: Record<string, boolean>;
   /** Named bbox selections (CLI --sel + recipe args). Optional for back-compat. */
   selections?: Record<string, SelectionDef>;
   /** Saved stamps (Place tab library). Optional for back-compat. */

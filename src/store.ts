@@ -62,7 +62,7 @@ import type { GeneratedSky } from "./types/sky";
 import { buildSampleMap, buildSampleSiege } from "./lib/sample";
 
 /** Toolbox tab ids (aside panel). */
-export type AsideTab = "layers" | "place" | "inspector" | "textures" | "pack";
+export type AsideTab = "layers" | "place" | "inspector" | "textures" | "pack" | "scenario";
 /** Bottom drawer tab ids. */
 export type DrawerTab = "graph" | "console" | "checklist" | "snapshots";
 
@@ -204,6 +204,9 @@ interface ProjectState {
   /** Pack-on-demand toggles for imported models (persisted in the project file). */
   modelPack: Record<string, boolean>;
   setModelPack: (key: string, on: boolean) => void;
+  /** Pack-on-demand toggles for scenario audio (worldspawn.music + roundover sounds). */
+  audioPack: Record<string, boolean>;
+  setAudioPack: (key: string, on: boolean) => void;
   /** Saved stamp library (persisted in the project file). */
   stamps: Record<string, StampDef>;
   saveStamp: (name?: string, note?: string) => string | null;
@@ -383,6 +386,7 @@ interface DocSnapshot {
   presets: Preset[];
   generatedSkies: GeneratedSky[];
   modelPack: Record<string, boolean>;
+  audioPack: Record<string, boolean>;
   stamps: Record<string, StampDef>;
   groups: EditorGroup[];
   brushTint: (string | null)[];
@@ -402,7 +406,7 @@ function docSnapshot(s: ProjectState): DocSnapshot {
   return {
     mapDoc: s.mapDoc, siege: s.siege, teamConfigs: s.teamConfigs,
     icarusScripts: s.icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
-    modelPack: s.modelPack, stamps: s.stamps,
+    modelPack: s.modelPack, audioPack: s.audioPack, stamps: s.stamps,
     groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc
   };
 }
@@ -838,6 +842,9 @@ export const useProject = create<ProjectState>((set) => ({
   modelPack: {},
   setModelPack: (key, on) =>
     set((st) => ({ modelPack: { ...st.modelPack, [key]: on } })),
+  audioPack: {},
+  setAudioPack: (key, on) =>
+    set((st) => ({ audioPack: { ...st.audioPack, [key]: on } })),
   selections: {},
   stamps: {},
   saveStamp: (name, note) => {
@@ -1036,7 +1043,7 @@ export const useProject = create<ProjectState>((set) => ({
     const text = serializeProject({
       mapDoc: st.mapDoc, siege: st.siege, teamConfigs: st.teamConfigs,
       icarusScripts: st.icarusScripts, presets: st.presets, generatedSkies: st.generatedSkies,
-      modelPack: st.modelPack, selections: st.selections, stamps: st.stamps,
+      modelPack: st.modelPack, audioPack: st.audioPack, selections: st.selections, stamps: st.stamps,
       editor: { layers: st.layers, groups: st.groups, brushTint: st.brushTint, brushSrc: st.brushSrc },
     });
     const savedAt = new Date().toISOString();
@@ -1229,6 +1236,9 @@ export const useProject = create<ProjectState>((set) => ({
       presets: Array.isArray(p.presets) && p.presets.length > 0 ? p.presets as Preset[] : [...kashyyykPresets(), ...embeemapPresets()],
       modelPack: (p.modelPack && typeof p.modelPack === "object" && !Array.isArray(p.modelPack))
         ? Object.fromEntries(Object.entries(p.modelPack).filter(([, v]) => typeof v === "boolean")) as Record<string, boolean>
+        : {},
+      audioPack: (p.audioPack && typeof p.audioPack === "object" && !Array.isArray(p.audioPack))
+        ? Object.fromEntries(Object.entries(p.audioPack).filter(([, v]) => typeof v === "boolean")) as Record<string, boolean>
         : {},
       selections: (p.selections && typeof p.selections === "object" && !Array.isArray(p.selections))
         ? Object.fromEntries(
@@ -1612,7 +1622,7 @@ export const useProject = create<ProjectState>((set) => ({
       mapDoc: entry.snapshot.mapDoc, siege: entry.snapshot.siege,
       teamConfigs: entry.snapshot.teamConfigs, icarusScripts: entry.snapshot.icarusScripts,
       presets: entry.snapshot.presets, generatedSkies: entry.snapshot.generatedSkies, groups: entry.snapshot.groups,
-      modelPack: entry.snapshot.modelPack ?? {}, stamps: entry.snapshot.stamps ?? {},
+      modelPack: entry.snapshot.modelPack ?? {}, audioPack: entry.snapshot.audioPack ?? {}, stamps: entry.snapshot.stamps ?? {},
       brushTint: entry.snapshot.brushTint, brushSrc: entry.snapshot.brushSrc,
       selectedId: null, selectedIds: [], selectedWorld: [],
       undoDepth: past.length, redoDepth: future.length
@@ -1629,7 +1639,7 @@ export const useProject = create<ProjectState>((set) => ({
       mapDoc: entry.snapshot.mapDoc, siege: entry.snapshot.siege,
       teamConfigs: entry.snapshot.teamConfigs, icarusScripts: entry.snapshot.icarusScripts,
       presets: entry.snapshot.presets, generatedSkies: entry.snapshot.generatedSkies, groups: entry.snapshot.groups,
-      modelPack: entry.snapshot.modelPack ?? {}, stamps: entry.snapshot.stamps ?? {},
+      modelPack: entry.snapshot.modelPack ?? {}, audioPack: entry.snapshot.audioPack ?? {}, stamps: entry.snapshot.stamps ?? {},
       brushTint: entry.snapshot.brushTint, brushSrc: entry.snapshot.brushSrc,
       selectedId: null, selectedIds: [], selectedWorld: [],
       undoDepth: past.length, redoDepth: future.length

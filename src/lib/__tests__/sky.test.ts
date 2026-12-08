@@ -63,6 +63,10 @@ describe("generated skies", () => {
       worldBrushes: [], entities,
     };
     const siege = createEmptySiege("m");
+    for (const bn of [siege.teams.team1, siege.teams.team2]) {
+      siege.blocks[bn].wonround = "win";
+      siege.blocks[bn].lostround = "lose";
+    }
     expect(validateProject(doc, siege)).toEqual([]);
     const voidDoc = { ...doc, worldspawn: { classname: "worldspawn", message: "m" } };
     expect(validateProject(voidDoc, siege).map((i) => i.code)).toContain("E17");

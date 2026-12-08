@@ -5,6 +5,7 @@ import { useProject } from "../store";
 import { usePackBuild } from "../hooks/usePackBuild";
 import { usePresetFiles } from "../hooks/usePresetFiles";
 import { useModelFiles } from "../hooks/useModelFiles";
+import { useAudioFiles } from "../hooks/useAudioFiles";
 import { packZip, type PackExtra } from "../lib/pack";
 import { serializeMap } from "../lib/mapParser";
 import { exportSiege } from "../lib/siegeExport";
@@ -27,6 +28,7 @@ export default function PackPanel() {
   const { includeMapSource, longName, arenaType, fraglimit, bsp, extras } = packJob;
   const { files: presetFiles, missing: presetMissing } = usePresetFiles();
   const { files: modelFiles, missing: modelMissing } = useModelFiles();
+  const { files: audioFiles, missing: audioMissing } = useAudioFiles();
   const gameDir = useProject((s) => s.gameDir);
   const gameExe = useProject((s) => s.gameExe);
   const setGameDir = useProject((s) => s.setGameDir);
@@ -115,6 +117,12 @@ export default function PackPanel() {
         {modelFiles.length === 0 && modelMissing.length === 0 && <div style={{ fontSize: 12, color: "#9aa" }}>No packed models. Drop session models from the Place tab; they pack here automatically.</div>}
         {modelFiles.map((x) => <div key={x.path} style={{ fontSize: 12 }}><code>{x.path}</code> ({(x.data.length / 1024).toFixed(1)} KB) · auto</div>)}
         {modelMissing.map((m) => <div key={m} style={{ fontSize: 12, color: "#fbbf24" }}>missing: <code>{m}</code> — re-pick the owning .pk3 (session) or untoggle pack (E17)</div>)}
+      </div>
+      <div style={{ margin: "8px 0" }}>
+        <div style={{ fontSize: 12 }}>Scenario audio (pack-on-demand — toggle per track in the Scen. config tab)</div>
+        {audioFiles.length === 0 && audioMissing.length === 0 && <div style={{ fontSize: 12, color: "#9aa" }}>No scenario audio set. Pick background music + roundover stingers in the Scen. config tab.</div>}
+        {audioFiles.map((x) => <div key={x.path} style={{ fontSize: 12 }}><code>{x.path}</code> ({(x.data.length / 1024).toFixed(1)} KB) · auto</div>)}
+        {audioMissing.map((m) => <div key={m} style={{ fontSize: 12, color: "#fbbf24" }}>missing: <code>{m}</code> — pick a scanned file in Scen. config or untoggle pack (E20)</div>)}
       </div>
       <h4>Manifest — {build.manifest.length} files, {(totalBytes / 1024).toFixed(1)} KB</h4>
       {build.errors.map((e) => <div key={e} style={{ fontSize: 12, color: "#f87171" }}>ERROR {e}</div>)}

@@ -39,6 +39,8 @@ export interface PackOptions {
   presetFiles?: PackExtra[];
   /** Session-imported model bytes (+ .skin sidecars), pack-on-demand toggled in Place. */
   modelFiles?: PackExtra[];
+  /** Scenario audio bytes (worldspawn.music + roundover sounds), pack-on-demand toggled in Scen. config. */
+  audioFiles?: PackExtra[];
   /** AI/procedural skies: shader + cubemap TGA are derived from their recipes. */
   generatedSkies?: GeneratedSky[];
 }
@@ -149,6 +151,13 @@ export function buildPack(
     if (seen.has(clean.toLowerCase())) continue; // same-file re-drop or explicit extra wins
     seen.add(clean.toLowerCase());
     put(clean, ex.data, "attached", "auto from imported model");
+  }
+  for (const ex of opts.audioFiles ?? []) {
+    const clean = ex.path.replace(/\\/g, "/").replace(/^\//, "");
+    if (!clean || clean.includes("..")) { errors.push(`audio file "${ex.path}": path escapes the pack (rejected)`); continue; }
+    if (seen.has(clean.toLowerCase())) continue; // same file referenced twice, or explicit extra wins
+    seen.add(clean.toLowerCase());
+    put(clean, ex.data, "attached", "auto from scenario audio");
   }
   return { entries, manifest, errors, warnings };
 }

@@ -24,11 +24,13 @@ export interface AssetIndexData {
   shaders: Record<string, ShaderDef>;
   /** key = lowercase inner path (extension kept, e.g. models/map_objects/crate.md3). */
   models: Record<string, AssetEntryRef[]>;
-  counts: { pk3s: number; textures: number; shaders: number; models: number };
+  /** key = lowercase inner path (extension kept, e.g. music/mus_win.mp3). */
+  audio: Record<string, AssetEntryRef[]>;
+  counts: { pk3s: number; textures: number; shaders: number; models: number; audio: number };
 }
 
 export function emptyAssetIndex(): AssetIndexData {
-  return { roots: [], textures: {}, shaders: {}, models: {}, counts: { pk3s: 0, textures: 0, shaders: 0, models: 0 } };
+  return { roots: [], textures: {}, shaders: {}, models: {}, audio: {}, counts: { pk3s: 0, textures: 0, shaders: 0, models: 0, audio: 0 } };
 }
 
 export const assetIndex: AssetIndexData = emptyAssetIndex();
@@ -41,5 +43,10 @@ export function normalizeTexKey(p: string): string {
 
 /** Model keys keep their extension (engine model paths include it). */
 export function normalizeModelKey(p: string): string {
+  return p.replace(/\\/g, "/").toLowerCase();
+}
+
+/** Audio keys keep their extension (scenario roundover/worldspawn paths include it). */
+export function normalizeAudioKey(p: string): string {
   return p.replace(/\\/g, "/").toLowerCase();
 }

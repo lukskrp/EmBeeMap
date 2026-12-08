@@ -116,7 +116,7 @@ describe("MCP stdio server", () => {
   it("tools/call validate + inspect come back as envelopes", async () => {
     const v = await client.call("project_validate", { project: td("minimal-valid.embeemap.json") });
     expect(v.isError).toBe(false);
-    expect(v.envelope).toMatchObject({ ok: true, data: { errorCount: 0, warningCount: 2 } });
+    expect(v.envelope).toMatchObject({ ok: true, data: { errorCount: 0, warningCount: 6 } });
     const i = await client.call("project_inspect", { project: td("minimal-valid.embeemap.json") });
     expect(i.isError).toBe(false);
     expect((i.envelope.data as Record<string, unknown>).mapName).toBe("fixture_minimal");
@@ -164,7 +164,7 @@ describe("MCP stdio server", () => {
 
     // 1. Baseline: clean (warnings about small spawn counts only).
     const v0 = await client.call("project_validate", { project: base });
-    expect(v0.envelope).toMatchObject({ ok: true, data: { errorCount: 0, warningCount: 2 } });
+    expect(v0.envelope).toMatchObject({ ok: true, data: { errorCount: 0, warningCount: 6 } });
 
     // 2. Kit drop is gated: capture-point stamps objective 2, which doesn't exist.
     const refused = await client.call("kit_place", { project: base, out: pFull, kit: "capture-point", at: [400, 400, 0], side: 1 });

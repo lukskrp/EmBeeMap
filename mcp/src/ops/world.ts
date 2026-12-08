@@ -96,6 +96,8 @@ export interface SiegeBlockSetArgs {
   briefing?: string;
   wonround?: string;
   lostround?: string;
+  roundover_sound_wewon?: string;
+  roundover_sound_welost?: string;
   roundover_target?: string;
   attackers?: 0 | 1 | null;
 }
@@ -120,6 +122,8 @@ export function siegeBlockSetOp(proj: LoadedProject, a: SiegeBlockSetArgs): Reco
   if (a.briefing !== undefined) patch.briefing = a.briefing;
   if (a.wonround !== undefined) patch.wonround = a.wonround;
   if (a.lostround !== undefined) patch.lostround = a.lostround;
+  if (a.roundover_sound_wewon !== undefined) patch.roundover_sound_wewon = a.roundover_sound_wewon;
+  if (a.roundover_sound_welost !== undefined) patch.roundover_sound_welost = a.roundover_sound_welost;
   if (a.roundover_target !== undefined) patch.roundover_target = a.roundover_target;
   if (a.attackers !== undefined) patch.attackers = a.attackers;
   Object.assign(block, patch);

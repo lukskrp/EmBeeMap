@@ -504,7 +504,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "siege_block_set",
-    description: "Configure a side's .siege block: RequiredObjectives, Timed, UseTeam, MBModeOverride/MBModesAllowed, briefing, win/lose text, roundover_target, attackers. Use this to define the side/objective entries an objective entity points at.",
+    description: "Configure a side's .siege block: RequiredObjectives, Timed, UseTeam, MBModeOverride/MBModesAllowed, briefing, win/lose text, victory/defeat sounds, roundover_target, attackers. Use this to define the side/objective entries an objective entity points at.",
     inputSchema: { type: "object", properties: {
       project: PROJECT, ...WRITE,
       team: { type: "string", enum: ["team1", "team2"] },
@@ -515,6 +515,7 @@ export const TOOLS: ToolDef[] = [
       MBModesAllowed: s("allowed MB modes list"),
       missionname: s("global mission name"),
       briefing: s("briefing text"), wonround: s("win text"), lostround: s("lose text"),
+      roundover_sound_wewon: s("victory sound/music path"), roundover_sound_welost: s("defeat sound/music path"),
       roundover_target: s('usually "siegeend" or empty'),
       attackers: { type: "integer", enum: [0, 1], description: "bot hint: 1 attackers, 0 defenders" },
     }, required: ["project", "team"] },

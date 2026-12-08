@@ -5,6 +5,7 @@ import type { IcarusScript } from "../types/icarus";
 import type { Preset } from "../types/presets";
 import { validateScriptRefs } from "./icarus";
 import { assetIndex, normalizeModelKey, normalizeTexKey } from "./assetIndex";
+import { resolveAudioKey } from "./audio";
 import { findCoplanarPairs } from "./overlap";
 import { skyShaderName } from "../types/sky";
 import type { GeneratedSky } from "../types/sky";
@@ -193,6 +194,39 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
     }
     if (hasModelIndex && !assetIndex.models[normalizeModelKey(m.trim())]) {
       issues.push({ code: "E18", severity: "warn", message: `${e.classname} ${e.id}: model "${m.trim()}" not in the session asset index — re-pick the owning .pk3, enable pack, or hand-pack it.` });
+    }
+  }
+  // E19 round titles: an objective ending without wonround/lostround feels
+  // empty in-game (native MB2 prints these). Warn only — drafts still compile.
+  for (const side of ["1", "2"] as const) {
+    const bn = side === "1" ? siege.teams.team1 : siege.teams.team2;
+    const b = siege.blocks[bn];
+    if (!b) continue;
+    if (!b.wonround?.trim()) {
+      issues.push({ code: "E19", severity: "warn", message: `Side ${side} (${bn}): wonround is empty — winners will see no title. Set it in the Scen. config tab.` });
+    }
+    if (!b.lostround?.trim()) {
+      issues.push({ code: "E19", severity: "warn", message: `Side ${side} (${bn}): lostround is empty — losers will see no title. Set it in the Scen. config tab.` });
+    }
+  }
+  // E20 scenario audio: set-but-unresolvable music/roundover paths ship silent.
+  // Warn only when something is actually indexed (same guard as E13/E16), and
+  // never for "@"-prefixed striped references. Empty (unset) stays silent.
+  if (Object.keys(assetIndex.audio).length > 0) {
+    const music = (doc.worldspawn.music ?? "").trim();
+    if (music && !music.startsWith("@") && !resolveAudioKey(music)) {
+      issues.push({ code: "E20", severity: "warn", message: `worldspawn.music "${music}" is not in the asset index — pick a scanned file in Scen. config or hand-pack it.` });
+    }
+    for (const side of ["1", "2"] as const) {
+      const bn = side === "1" ? siege.teams.team1 : siege.teams.team2;
+      const b = siege.blocks[bn];
+      if (!b) continue;
+      for (const k of ["roundover_sound_wewon", "roundover_sound_welost"] as const) {
+        const v = (b[k] ?? "").trim();
+        if (v && !v.startsWith("@") && !resolveAudioKey(v)) {
+          issues.push({ code: "E20", severity: "warn", message: `Side ${side} (${bn}): ${k} "${v}" is not in the asset index — pick a scanned file in Scen. config or hand-pack it.` });
+        }
+      }
     }
   }
   // W108 z-fighting: same-facing coplanar faces with real area overlap shimmer

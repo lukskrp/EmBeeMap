@@ -2,7 +2,7 @@
   "code": null,
   "data": {
     "errorCount": 6,
-    "warningCount": 1,
+    "warningCount": 5,
   },
   "error": null,
   "ok": false,
@@ -43,6 +43,26 @@
       {
         "code": "E11",
         "message": "light light_1: usetime=500ms (<1s). Did you mean seconds? 5000 = 5s.",
+        "severity": "warn",
+      },
+      {
+        "code": "E19",
+        "message": "Side 1 (Alpha): wonround is empty — winners will see no title. Set it in the Scen. config tab.",
+        "severity": "warn",
+      },
+      {
+        "code": "E19",
+        "message": "Side 1 (Alpha): lostround is empty — losers will see no title. Set it in the Scen. config tab.",
+        "severity": "warn",
+      },
+      {
+        "code": "E19",
+        "message": "Side 2 (Beta): wonround is empty — winners will see no title. Set it in the Scen. config tab.",
+        "severity": "warn",
+      },
+      {
+        "code": "E19",
+        "message": "Side 2 (Beta): lostround is empty — losers will see no title. Set it in the Scen. config tab.",
         "severity": "warn",
       },
     ],

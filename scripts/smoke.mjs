@@ -39,6 +39,7 @@ try {
   // Event graph + tabs render?
   const tabs = await page.getByRole("button", { name: "pack" }).count();
   if (tabs === 0) errors.push("pack tab button not found");
+  if (await page.getByRole("button", { name: "scen. config" }).count() === 0) errors.push("scen. config tab button not found");
   for (const name of ["Save project", "Save as…", "Folder…"]) {
     if (await page.getByRole("button", { name, exact: true }).count() === 0) errors.push(`header button missing: ${name}`);
   }
