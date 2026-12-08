@@ -1,0 +1,10 @@
+EmBeeMap
+Copyright 2026 lukskrp
+
+This product includes software developed by the EmBeeMap contributors
+(see git history). Bundled third-party textures are Creative Commons
+Zero (CC0, public domain) — see CREDITS.md and the fetch scripts under
+scripts/ for provenance. Base-Jedi-Academy assets are never bundled.
+
+q3map2 (GPL-2.0, NetRadiant-custom, (c) its authors) is NOT distributed
+with EmBeeMap. Users provide their own q3map2.exe; see README.md.

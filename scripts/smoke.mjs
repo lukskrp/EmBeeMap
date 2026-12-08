@@ -40,7 +40,7 @@ try {
   const tabs = await page.getByRole("button", { name: "pack" }).count();
   if (tabs === 0) errors.push("pack tab button not found");
   if (await page.getByRole("button", { name: "scen. config" }).count() === 0) errors.push("scen. config tab button not found");
-  for (const name of ["Save project", "Save as…", "Folder…"]) {
+  for (const name of ["Save project", "Save as…", "Folder…", "Get q3map2…"]) {
     if (await page.getByRole("button", { name, exact: true }).count() === 0) errors.push(`header button missing: ${name}`);
   }
   // Phase 1 (first-impression): Floor slab pre-armed, coach banner visible on boot.

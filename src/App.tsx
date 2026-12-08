@@ -451,6 +451,21 @@ export default function App() {
           {Object.keys(selections).sort().map((n) => <option key={n} value={n}>sel: {n}</option>)}
         </select>
         <button className="secondary" disabled={compiling} onClick={compileRegion} title="Compile only this region (clipped scratch BSP named <map>_region — pack untouched)">Compile region</button>
+        <button
+          className="secondary"
+          title="q3map2 is GPL-2.0 and not bundled — open the NetRadiant-custom releases page to download q3map2.exe, then drop it beside the app or on PATH"
+          onClick={async () => {
+            const url = "https://github.com/Garux/netradiant-custom/releases";
+            try {
+              if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+                const { open } = await import("@tauri-apps/plugin-shell");
+                await open(url);
+                return;
+              }
+            } catch { /* fall through to window.open */ }
+            window.open(url, "_blank", "noopener");
+          }}
+        >Get q3map2…</button>
         </span>
         </div>
       </header>

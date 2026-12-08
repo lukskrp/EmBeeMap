@@ -1,14 +1,24 @@
-dist/
-src-tauri/target/
+# Dependencies and build outputs — never committed.
 node_modules/
+dist/
+mcp/dist/
+
+# Tauri / Rust build tree (rebuilt by `tauri build`; tens of thousands of files).
+src-tauri/target/
+
+# Headless smoke + debug screenshots (regenerable artifacts).
 scripts/smoke.png
 scripts/smoke-*.png
 scripts/smoke-play.png
 scripts/dbg-*.png
 scripts/tmp-*.png
-mcp/dist/
 mcp/testdata/tmp/
+
+# Packed maps are release artifacts, not source.
 *.pk3
+
+# Logs, local env, OS noise.
 *.log
+.env
 .DS_Store
 Thumbs.db
