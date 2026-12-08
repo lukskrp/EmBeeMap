@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { BRICK_DEFS, brickDef, brickIdFromRef, buildBrickBrush, buildBrickBrushes, describeBrush, isBrickRef, brickRef } from "../bricks";
+import { BRICK_DEFS, brickDef, brickIdFromRef, buildBrickBrush, buildBrickBrushes, describeBrush, isBrickRef, brickRef, type V3 } from "../bricks";
 import { brushBBox, brushHasVolume } from "../gizmo";
 
 describe("lego bricks", () => {
-  it("defines the 9-brick set in two place-tab groups, all on-grid", () => {
-    expect(BRICK_DEFS.map((b) => b.id)).toEqual(["floor", "wall", "cube", "step", "doorway", "crate", "supply", "barrel", "lantern"]);
-    expect(BRICK_DEFS.filter((b) => b.group === "structures").map((b) => b.id)).toEqual(["floor", "wall", "cube", "step", "doorway"]);
-    expect(BRICK_DEFS.filter((b) => b.group === "props").map((b) => b.id)).toEqual(["crate", "supply", "barrel", "lantern"]);
+  it("defines the 21-brick set in two place-tab groups, all on-grid", () => {
+    expect(BRICK_DEFS.map((b) => b.id)).toEqual(["floor", "wall", "cube", "step", "doorway", "tallpillar", "partition", "windowwall", "corner", "dais", "stairs", "crate", "supply", "counter", "table", "stool", "booth", "bollard", "bridge", "barrel", "lantern"]);
+    expect(BRICK_DEFS.filter((b) => b.group === "structures").map((b) => b.id)).toEqual(["floor", "wall", "cube", "step", "doorway", "tallpillar", "partition", "windowwall", "corner", "dais", "stairs"]);
+    expect(BRICK_DEFS.filter((b) => b.group === "props").map((b) => b.id)).toEqual(["crate", "supply", "counter", "table", "stool", "booth", "bollard", "bridge", "barrel", "lantern"]);
     expect(BRICK_DEFS.find((b) => b.id === "floor")?.size).toEqual([512, 512, 16]);
     expect(BRICK_DEFS.find((b) => b.id === "wall")?.size).toEqual([512, 16, 256]);
     expect(BRICK_DEFS.find((b) => b.id === "cube")?.size).toEqual([128, 128, 128]);
@@ -85,6 +85,66 @@ describe("lego bricks", () => {
     expect(boxes[2]).toEqual({ min: [-64, -8, 192], max: [64, 8, 256] });
     // every part stays convex-valid
     for (const b of parts) expect(brushHasVolume(b)).toBe(true);
+  });
+
+  it("drops a window wall as jambs + sill + header with a real opening", () => {
+    const boxes = buildBrickBrushes([0, 0, 0], brickDef("windowwall"), "x").map((b) => brushBBox(b)!);
+    expect(boxes).toEqual([
+      { min: [-256, -8, 0], max: [-64, 8, 256] },
+      { min: [64, -8, 0], max: [256, 8, 256] },
+      { min: [-64, -8, 0], max: [64, 8, 96] },
+      { min: [-64, -8, 192], max: [64, 8, 256] },
+    ]);
+  });
+
+  it("drops an L-corner as two touching (never overlapping) arms", () => {
+    const boxes = buildBrickBrushes([0, 0, 0], brickDef("corner"), "x").map((b) => brushBBox(b)!);
+    expect(boxes).toEqual([
+      { min: [-128, 112, 0], max: [128, 128, 256] },
+      { min: [112, -128, 0], max: [128, 112, 256] },
+    ]);
+  });
+
+  it("drops a staircase as four ascending solid steps", () => {
+    const boxes = buildBrickBrushes([0, 0, 0], brickDef("stairs"), "x").map((b) => brushBBox(b)!);
+    expect(boxes).toEqual([
+      { min: [-256, -64, 0], max: [-128, 64, 32] },
+      { min: [-128, -64, 0], max: [0, 64, 64] },
+      { min: [0, -64, 0], max: [128, 64, 96] },
+      { min: [128, -64, 0], max: [256, 64, 128] },
+    ]);
+  });
+
+  it("drops cantina furniture: table, booth bench, counter line", () => {
+    const table = buildBrickBrushes([0, 0, 0], brickDef("table"), "x").map((b) => brushBBox(b)!);
+    expect(table).toEqual([
+      { min: [-64, -64, 64], max: [64, 64, 80] },
+      { min: [-16, -16, 0], max: [16, 16, 64] },
+    ]);
+    const booth = buildBrickBrushes([0, 0, 0], brickDef("booth"), "x").map((b) => brushBBox(b)!);
+    expect(booth).toEqual([
+      { min: [-64, -32, 0], max: [64, 16, 48] },
+      { min: [-64, 16, 0], max: [64, 32, 96] },
+    ]);
+    const counter = buildBrickBrushes([0, 0, 0], brickDef("counter"), "x");
+    expect(brushBBox(counter[0])).toEqual({ min: [-128, -32, 0], max: [128, 32, 96] });
+  });
+
+  it("drops single-box solids with exact footprints", () => {
+    const cases: Array<[string, { min: V3; max: V3 }]> = [
+      ["tallpillar", { min: [-64, -64, 0], max: [64, 64, 512] }],
+      ["partition", { min: [-256, -8, 0], max: [256, 8, 128] }],
+      ["dais", { min: [-128, -128, 0], max: [128, 128, 32] }],
+      ["stool", { min: [-24, -24, 0], max: [24, 24, 48] }],
+      ["bollard", { min: [-16, -16, 0], max: [16, 16, 64] }],
+      ["bridge", { min: [-128, -32, 0], max: [128, 32, 16] }],
+    ];
+    for (const [id, want] of cases) {
+      const parts = buildBrickBrushes([0, 0, 0], brickDef(id), "x");
+      expect(parts).toHaveLength(1);
+      expect(brushBBox(parts[0])).toEqual(want);
+      expect(brushHasVolume(parts[0])).toBe(true);
+    }
   });
 
   it("yaws the whole set about the drop point (90° turns X into Y)", () => {

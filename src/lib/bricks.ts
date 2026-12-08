@@ -47,8 +47,59 @@ export const BRICK_DEFS: BrickDef[] = [
       { size: [128, 16, 64], offset: [0, 0, 192] }
     ]
   },
+  { id: "tallpillar", label: "Tall pillar", group: "structures", size: [128, 128, 512], description: "solid · tall column — stack floors on it", texture: "textures/kenney/orange_wall" },
+  { id: "partition", label: "Partition", group: "structures", size: [512, 16, 128], description: "solid · half-height divider · R+wheel rotates", texture: "textures/kenney/orange_wall" },
+  {
+    id: "windowwall", label: "Window wall", group: "structures", size: [512, 16, 256], description: "solid · window opening — drops 4 brushes · R+wheel rotates",
+    texture: "textures/kenney/orange_wall",
+    parts: [
+      { size: [192, 16, 256], offset: [-160, 0, 0] },
+      { size: [192, 16, 256], offset: [160, 0, 0] },
+      { size: [128, 16, 96], offset: [0, 0, 0] },
+      { size: [128, 16, 64], offset: [0, 0, 192] }
+    ]
+  },
+  {
+    id: "corner", label: "L corner", group: "structures", size: [256, 256, 256], description: "solid · L-bend corner — drops 2 brushes · R+wheel rotates",
+    texture: "textures/kenney/orange_wall",
+    parts: [
+      { size: [256, 16, 256], offset: [0, 120, 0] },
+      { size: [16, 240, 256], offset: [120, -8, 0] }
+    ]
+  },
+  { id: "dais", label: "Dais", group: "structures", size: [256, 256, 32], description: "solid · raised platform", texture: "textures/kenney/orange_floor" },
+  {
+    id: "stairs", label: "Staircase", group: "structures", size: [512, 128, 128], description: "solid · 4-step run, climbs +X — drops 4 brushes · R+wheel rotates",
+    texture: "textures/kenney/orange_floor",
+    parts: [
+      { size: [128, 128, 32], offset: [-192, 0, 0] },
+      { size: [128, 128, 64], offset: [-64, 0, 0] },
+      { size: [128, 128, 96], offset: [64, 0, 0] },
+      { size: [128, 128, 128], offset: [192, 0, 0] }
+    ]
+  },
   { id: "crate", label: "Crate", group: "props", size: [64, 64, 64], description: "solid · dressing", texture: "textures/kenney/orange_floor" },
   { id: "supply", label: "Supply box", group: "props", size: [128, 64, 64], description: "solid · long crate, R+wheel rotates", texture: "textures/kenney/orange_floor" },
+  { id: "counter", label: "Bar counter", group: "props", size: [256, 64, 96], description: "solid · 96-high counter · R+wheel rotates", texture: "textures/kenney/orange_floor" },
+  {
+    id: "table", label: "Table", group: "props", size: [128, 128, 80], description: "solid · pedestal table — drops 2 brushes",
+    texture: "textures/kenney/orange_floor",
+    parts: [
+      { size: [128, 128, 16], offset: [0, 0, 64] },
+      { size: [32, 32, 64], offset: [0, 0, 0] }
+    ]
+  },
+  { id: "stool", label: "Stool", group: "props", size: [48, 48, 48], description: "solid · bar stool", texture: "textures/kenney/orange_floor" },
+  {
+    id: "booth", label: "Booth bench", group: "props", size: [128, 64, 96], description: "solid · seat + backrest — drops 2 brushes · R+wheel rotates",
+    texture: "textures/kenney/orange_floor",
+    parts: [
+      { size: [128, 48, 48], offset: [0, -8, 0] },
+      { size: [128, 16, 96], offset: [0, 24, 0] }
+    ]
+  },
+  { id: "bollard", label: "Bollard", group: "props", size: [32, 32, 64], description: "solid · short post", texture: "textures/kenney/orange_floor" },
+  { id: "bridge", label: "Plank bridge", group: "props", size: [256, 64, 16], description: "solid · spans gaps · R+wheel rotates", texture: "textures/kenney/orange_floor" },
   {
     id: "barrel", label: "Barrel", group: "props", size: [64, 64, 96], description: "solid · tapered stack — drops 3 brushes · R+wheel rotates",
     texture: "textures/kenney/orange_floor",
