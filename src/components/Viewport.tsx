@@ -19,6 +19,7 @@ import { computeFit, interiorFrame, loadCamMode, panOffset, rtsFrame, saveCamMod
 import { describeRenderer } from "../lib/glInfo";
 import { cloudTransforms, ENV_COLORS, makeCloudTexture, makeGrassTexture, makeSkyDome } from "../lib/environment";
 import { getRotateKey, useHotkeys } from "../lib/hotkeys";
+import { MUSIC_NEXT_EVENT, MUSIC_TOGGLE_EVENT } from "../lib/audio";
 import { strokeShouldDrop, strokeStepForSize } from "../lib/stroke";
 import { planTerraformStroke, terraformEmptyReason, topCenter, TERRAFORM_DEFAULTS, type TerraformFalloff, type TerraformMode } from "../lib/terraform";
 import { disposeObject } from "../lib/dispose";
@@ -3028,6 +3029,11 @@ export default function Viewport() {
       const st = useProject.getState();
       if (!st.sim.playing) st.setPaletteOpen(true);
     },
+    // Shift+J first: non-strict J matches it too, and the first handler wins
+    // (same ordering rule as mirrorY-before-mirrorX). Music plays over both
+    // edit and sim modes — it is ambience, never a map edit.
+    "music:next": () => window.dispatchEvent(new Event(MUSIC_NEXT_EVENT)),
+    "music:toggle": () => window.dispatchEvent(new Event(MUSIC_TOGGLE_EVENT)),
     "selection:delete": (ev) => {
       ev.preventDefault(); // Backspace must not navigate back when the canvas has focus
       const st = useProject.getState();

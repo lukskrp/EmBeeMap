@@ -10,8 +10,11 @@ import {
 import { isAudioPath, resolveAudioKey } from "../audio";
 import {
   engineKeyForAudioFile,
+  musicLastSlotKey,
+  nextScenarioSlot,
   resolveDropDiskName,
   sanitizeAudioFileName,
+  type ScenarioAudioSlot,
 } from "../audio";
 
 function audioPk3(): File {
@@ -115,5 +118,43 @@ describe("scenario audio index", () => {
     removeAssetRoot(id);
     expect(findAudioRefs("music/dropmap/win_theme.mp3")).toHaveLength(0);
     expect(await getAudioUrl("music/dropmap/win_theme.mp3")).toBeNull();
+  });
+});
+
+describe("A2 playlist advance", () => {
+  const mk = (slot: string, value: string): ScenarioAudioSlot =>
+    ({ slot, label: slot, value });
+  const slots = [
+    mk("music", "music/a.mp3"),
+    mk("team1:wewon", ""),
+    mk("team1:welost", "sound/b.wav"),
+    mk("team2:wewon", ""),
+    mk("team2:welost", "music/c.ogg"),
+  ];
+  it("steps through set tracks in panel order and wraps", () => {
+    expect(nextScenarioSlot(slots, "music", "all")).toBe("team1:welost");
+    expect(nextScenarioSlot(slots, "team1:welost", "all")).toBe("team2:welost");
+    expect(nextScenarioSlot(slots, "team2:welost", "all")).toBe("music");
+    // unknown current (unset slot) restarts at the first set track
+    expect(nextScenarioSlot(slots, "team2:wewon", "all")).toBe("music");
+  });
+  it("replays a lone track and reports null when nothing is set", () => {
+    const lone = [mk("music", "music/a.mp3"), mk("team1:wewon", "")];
+    expect(nextScenarioSlot(lone, "music", "all")).toBe("music");
+    expect(nextScenarioSlot(lone, "team1:wewon", "shuffle", () => 0)).toBe("music");
+    const empty = [mk("music", ""), mk("team1:wewon", "")];
+    expect(nextScenarioSlot(empty, "music", "all")).toBeNull();
+  });
+  it("shuffles among set tracks without repeating the current one", () => {
+    expect(nextScenarioSlot(slots, "music", "shuffle", () => 0)).toBe("team1:welost");
+    expect(nextScenarioSlot(slots, "music", "shuffle", () => 0.99)).toBe("team2:welost");
+    expect(nextScenarioSlot(slots, "team1:welost", "shuffle", () => 0.5)).toBe("team2:welost");
+    // rand() === 1 still lands in-bounds (never undefined)
+    expect(nextScenarioSlot(slots, "music", "shuffle", () => 1)).toBe("team1:welost");
+  });
+  it("keys the last-slot persistence per map name", () => {
+    expect(musicLastSlotKey("mymap")).toBe("emmeemap.music.slot.mymap");
+    expect(musicLastSlotKey("My Map!")).toBe("emmeemap.music.slot.MyMap");
+    expect(musicLastSlotKey("")).toBe("emmeemap.music.slot.mymap");
   });
 });

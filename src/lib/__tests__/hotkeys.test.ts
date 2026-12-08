@@ -49,7 +49,7 @@ describe("hotkey registry", () => {
       "box:toggleMode", "cut:toggleSide",
       "selection:delete", "selection:group", "selection:mirrorX", "selection:mirrorY",
       "sim:pauseToggle", "edit:undo", "edit:redo", "place:allowOverlap", "place:faceSnap", "place:repeatLast",
-      "view:xray", "edit:moveBy", "palette:open", "escape"
+      "view:xray", "edit:moveBy", "music:toggle", "music:next", "palette:open", "escape"
     ]));
     for (const s of SHORTCUTS) {
       expect(s.label.length).toBeGreaterThan(0);
@@ -61,8 +61,7 @@ describe("hotkey registry", () => {
     expect(getRotateKey()).toBe("r");
   });
 
-  it("binds the overlap toggle to O", () => {
-    expect(matchesAction("place:allowOverlap", k("o"))).toBe(true);
+  it("binds the overlap toggle to O", () => {    expect(matchesAction("place:allowOverlap", k("o"))).toBe(true);
     expect(matchesAction("place:allowOverlap", k("O"))).toBe(true);
     expect(matchesAction("place:allowOverlap", k("o", true))).toBe(true); // non-strict: modifiers ignored
     expect(matchesAction("place:allowOverlap", k("p"))).toBe(false);
@@ -76,22 +75,32 @@ describe("hotkey registry", () => {
     expect(matchesAction("edit:moveBy", k("m"))).toBe(false);
   });
 
+  it("binds music play/stop to J and next to Shift+J", () => {
+    expect(matchesAction("music:toggle", k("j"))).toBe(true);
+    expect(matchesAction("music:toggle", k("J"))).toBe(true);
+    expect(matchesAction("music:toggle", k("j", false, true))).toBe(true); // non-strict: shift ignored (next is listed first)
+    expect(matchesAction("music:next", k("j", false, true))).toBe(true);
+    expect(matchesAction("music:next", k("j"))).toBe(false); // bare J is play/stop
+    expect(matchesAction("music:toggle", k("m"))).toBe(false);
+    expect(matchesAction("tool:copy", k("j"))).toBe(false); // J is free of collisions
+  });
+
   it("overrides, conflicts, and resets round-trip", () => {
     clearBindings();
     expect(getBindings("tool:copy").map((b) => b.key)).toEqual(["c"]);
-    setBinding("tool:copy", { key: "j", ctrl: false, shift: false });
-    expect(matchesAction("tool:copy", k("j"))).toBe(true);
+    setBinding("tool:copy", { key: "u", ctrl: false, shift: false });
+    expect(matchesAction("tool:copy", k("u"))).toBe(true);
     expect(matchesAction("tool:copy", k("c"))).toBe(false);
-    // j is now taken: conflicts are found, self excluded
-    expect(findBindingConflict({ key: "j", ctrl: false, shift: false })).toBe("tool:copy");
-    expect(findBindingConflict({ key: "j", ctrl: false, shift: false }, "tool:copy")).not.toBe("tool:copy");
+    // u is now taken: conflicts are found, self excluded
+    expect(findBindingConflict({ key: "u", ctrl: false, shift: false })).toBe("tool:copy");
+    expect(findBindingConflict({ key: "u", ctrl: false, shift: false }, "tool:copy")).not.toBe("tool:copy");
     // modifiers matter only where the factory binding is strict
     setBinding("tool:move", { key: "v", ctrl: true, shift: false });
     expect(matchesAction("tool:move", k("v", true))).toBe(true);
     expect(matchesAction("tool:move", k("V"))).toBe(true); // tools ignore modifiers
     clearBindings();
     expect(matchesAction("tool:copy", k("c"))).toBe(true);
-    expect(findBindingConflict({ key: "j", ctrl: false, shift: false })).toBeNull();
+    expect(findBindingConflict({ key: "u", ctrl: false, shift: false })).toBeNull();
   });
 
   it("rotate modifier defaults to R and accepts single plain keys", () => {

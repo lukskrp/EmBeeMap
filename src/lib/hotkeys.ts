@@ -27,6 +27,8 @@ export type ShortcutId =
   | "selection:mirrorY"
   | "view:xray"
   | "edit:moveBy"
+  | "music:toggle"
+  | "music:next"
   | "palette:open"
   | "escape";
 
@@ -76,6 +78,8 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "selection:mirrorY", label: "Mirror-copy selection across Y", hint: "Shift+M", description: "Duplicates the selection mirrored across its Y center.", defaults: [{ key: "m", ctrl: false, shift: true, strict: true }] },
   { id: "view:xray", label: "X-ray (see through world)", hint: "H", description: "World brushes go translucent so entity markers read through.", defaults: [{ key: "h", ctrl: false, shift: false, strict: false }] },
   { id: "edit:moveBy", label: "Move selection by…", hint: "N", description: "Type exact dx/dy/dz offsets for the current selection.", defaults: [{ key: "n", ctrl: false, shift: false, strict: false }] },
+  { id: "music:toggle", label: "Music: play/stop", hint: "J", description: "Plays or pauses the map's own scenario track (header player).", defaults: [{ key: "j", ctrl: false, shift: false, strict: false }] },
+  { id: "music:next", label: "Music: next track", hint: "Shift+J", description: "Advances the header player to the next set scenario track.", defaults: [{ key: "j", ctrl: false, shift: true, strict: true }] },
   { id: "palette:open", label: "Command palette", hint: "Ctrl+K", description: "Fuzzy-search every action, tab, place entry, texture, model, and entity.", defaults: [{ key: "k", ctrl: true, shift: false, strict: true }] },
   { id: "escape", label: "Cancel / exit", hint: "Esc", description: "Closes menu, cancels drag/armed tool, clears selection — or exits play.", defaults: [{ key: "Escape", ctrl: false, shift: false, strict: false }] },
 ];

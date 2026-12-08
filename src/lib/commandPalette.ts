@@ -5,6 +5,7 @@
 // (A test asserts every actionable ShortcutId has a run mapping.)
 import { useProject } from "../store";
 import { SHORTCUTS, type ShortcutId } from "./hotkeys";
+import { MUSIC_NEXT_EVENT, MUSIC_TOGGLE_EVENT } from "./audio";
 import { BRICK_DEFS, brickRef } from "./bricks";
 import { GLASS_DEFS, glassRef } from "./glass";
 import { KIT_DEFS, kitRef } from "./kits";
@@ -118,6 +119,8 @@ const ACTION_RUNS: Partial<Record<ShortcutId, () => void>> = {
     st.setFaceSnap(!st.faceSnap);
   },
   "place:repeatLast": () => { if (notPlaying()) useProject.getState().repeatLastDrop(); },
+  "music:toggle": () => window.dispatchEvent(new Event(MUSIC_TOGGLE_EVENT)),
+  "music:next": () => window.dispatchEvent(new Event(MUSIC_NEXT_EVENT)),
   "view:xray": () => { if (notPlaying()) useProject.getState().setXray(!useProject.getState().xray); },
   "edit:moveBy": () => {
     if (!notPlaying()) return;
@@ -139,11 +142,6 @@ const EXTRA_ACTIONS: PaletteCommand[] = [
   {
     id: "view:planInset", group: "Action", label: "Toggle plan inset", detail: "top-down viewport corner",
     run: () => { const s = useProject.getState(); if (!s.sim.playing) s.setPlanInset(!s.planInset); },
-  },
-  {
-    id: "music:toggle", group: "Action", label: "Music: play/stop scenario track", detail: "now-playing bar",
-    keywords: "music audio audition",
-    run: () => window.dispatchEvent(new Event("embeemap:music-toggle")),
   },
 ];
 

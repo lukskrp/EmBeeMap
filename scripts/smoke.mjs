@@ -43,6 +43,8 @@ try {
   for (const name of ["Save project", "Save as…", "Folder…", "Get q3map2…"]) {
     if (await page.getByRole("button", { name, exact: true }).count() === 0) errors.push(`header button missing: ${name}`);
   }
+  // A1/A2 music player: header now-playing strip mounts.
+  if (await page.getByTestId("music-bar").count() === 0) errors.push("music bar missing");
   // Phase 1 (first-impression): Floor slab pre-armed, coach banner visible on boot.
   try {
     if (await page.getByText("to drop slabs", { exact: false }).count() === 0) errors.push("coach banner (pre-armed brick) not visible on boot");

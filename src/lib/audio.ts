@@ -46,6 +46,43 @@ export function scenarioAudioKeys(mapDoc: MapDoc, siege: SiegeDef): string[] {
   return [...new Set(scenarioAudioSlots(mapDoc, siege).map((s) => s.value).filter((v) => v.length > 0))];
 }
 
+/** A2 playlist: how the header player advances when a scenario track ends. */
+export type MusicRepeatMode = "off" | "one" | "all" | "shuffle";
+export const MUSIC_REPEAT_MODES: MusicRepeatMode[] = ["off", "one", "all", "shuffle"];
+
+/** DOM event names the header player listens for (palette / hotkey / agent path). */
+export const MUSIC_TOGGLE_EVENT = "embeemap:music-toggle";
+export const MUSIC_NEXT_EVENT = "embeemap:music-next";
+
+/** localStorage key for the last-picked scenario slot of a project (per map name). */
+export function musicLastSlotKey(mapName: string): string {
+  const map = (mapName.trim() || "mymap").replace(/[^A-Za-z0-9_-]/g, "") || "mymap";
+  return `emmeemap.music.slot.${map}`;
+}
+
+/**
+ * Next slot for auto/manual advance among SET tracks (panel order, wraps).
+ * Shuffle picks a random set slot other than current (a lone track replays).
+ * Null when nothing is set. `rand` is injectable for tests.
+ */
+export function nextScenarioSlot(
+  slots: ScenarioAudioSlot[],
+  current: string,
+  mode: "all" | "shuffle",
+  rand: () => number = Math.random,
+): string | null {
+  const set = slots.filter((s) => s.value.length > 0);
+  if (!set.length) return null;
+  if (set.length === 1) return set[0].slot;
+  if (mode === "all") {
+    const i = set.findIndex((s) => s.slot === current);
+    return set[(i + 1) % set.length].slot; // unknown current → first set track
+  }
+  const pool = set.map((s) => s.slot).filter((id) => id !== current);
+  const pick = pool.length ? pool : set.map((s) => s.slot);
+  return pick[Math.floor(rand() * pick.length) % pick.length];
+}
+
 /**
  * Resolve a scenario audio path against the index, engine-style: exact match
  * first, then the same stem with any indexed audio extension (JKA maps often
