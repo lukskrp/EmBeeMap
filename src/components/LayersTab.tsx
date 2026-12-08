@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { useProject } from "../store";
 import { LAYER_DEFS, defaultLayers, layerOf, type LayerId } from "../lib/layers";
+import { detectRooms } from "../lib/rooms";
 
 export default function LayersTab() {
   const mapDoc = useProject((s) => s.mapDoc);
@@ -17,6 +18,14 @@ export default function LayersTab() {
   const setPlanInset = useProject((s) => s.setPlanInset);
   const sketch = useProject((s) => s.sketch);
   const setSketch = useProject((s) => s.setSketch);
+  const clearSelection = useProject((s) => s.clearSelection);
+  const toggleWorldBrush = useProject((s) => s.toggleWorldBrush);
+
+  // B2 rooms: detected only while sketch mode is on (same gate as the fills).
+  const rooms = useMemo(
+    () => (sketch ? detectRooms(mapDoc).rooms : []),
+    [mapDoc, sketch]
+  );
 
   const counts = useMemo(() => {
     const c = {} as Record<LayerId, number>;
@@ -44,9 +53,34 @@ export default function LayersTab() {
       <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4, fontSize: 12 }} title="Square top-down inset in the viewport corner, following the camera target">
         <input type="checkbox" checked={planInset} onChange={(e) => setPlanInset(e.target.checked)} /> Plan inset — top-down
       </label>
-      <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8, fontSize: 12 }} title="Texture-less architect diagram: paper fills, ink edges, paper backdrop. Entity markers stay as symbols. No room detection yet (B2).">
+      <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8, fontSize: 12 }} title="Texture-less architect diagram: paper fills, ink edges, paper backdrop. Entity markers stay as symbols. Rooms listed below (2D detection at eye level).">
         <input type="checkbox" checked={sketch} onChange={(e) => setSketch(e.target.checked)} /> Sketch view — architect diagram
       </label>
+      {sketch && (
+        <div style={{ marginBottom: 8, border: "1px solid #2a2f37", borderRadius: 6, padding: 6 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }} title="2D flood-fill on a wall-height slice (eye level). ≥270° walled reads as a room; open ends read as corridors.">
+            Rooms {rooms.length > 0 && <span style={{ color: "#9aa", fontWeight: 400 }}>({rooms.length})</span>}
+          </div>
+          {rooms.length === 0 && (
+            <div style={{ fontSize: 11, color: "#9aa" }}>No enclosed spaces at eye level — build walls around a floor.</div>
+          )}
+          {rooms.map((r) => (
+            <div key={r.id} style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 2, fontSize: 12 }}>
+              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={`${r.areaU2.toLocaleString()}u² (~${r.areaM2.toFixed(1)}m²) · ${Math.round(r.enclosure * 100)}% walled · floor z=${r.floorZ}`}>
+                {r.name} <span style={{ color: "#9aa" }}>· {r.areaU2.toLocaleString()}u² (~{r.areaM2.toFixed(1)}m²)</span>
+              </span>
+              <button
+                className="secondary"
+                style={{ fontSize: 11, flexShrink: 0 }}
+                title={`select the ${r.brushIndices.length} bounding walls (click the fill in sketch view for the same)`}
+                onClick={() => { clearSelection(); for (const bi of r.brushIndices) toggleWorldBrush(bi, true); }}
+              >
+                select
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {LAYER_DEFS.map((d) => {
         const st = layers[d.id] ?? defaultLayers()[d.id];
         return (

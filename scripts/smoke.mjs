@@ -502,10 +502,14 @@ try {
     errors.push(`env toggle failed: ${String(e).split("\n")[0]}`);
   }
   // B1 sketch view: paper/ink diagram screenshot, then back to textured.
+  // B2: the Layers tab lists the detected rooms (sample map = one Room).
   try {
     const sketchBox = page.getByRole("checkbox", { name: /sketch/ }).first();
     await sketchBox.check();
     await page.waitForTimeout(1000);
+    await page.getByRole("button", { name: "layers", exact: true }).click();
+    await page.waitForTimeout(500);
+    if (await page.getByText("Room 1", { exact: false }).count() === 0) errors.push("rooms list missing Room 1 in sketch view");
     await page.screenshot({ path: "scripts/smoke-sketch.png" });
     await sketchBox.uncheck();
     await page.waitForTimeout(1000);

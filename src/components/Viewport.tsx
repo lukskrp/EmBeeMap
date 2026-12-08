@@ -37,8 +37,12 @@ import { pointInBrush, pushOut, resolvePath, SimEngine, type SimSide } from "../
 import { getThumbnailUrl } from "../lib/assets";
 import { isModelRef, modelBasename, modelKeyFromRef, MODEL_DROP_CLASSNAME } from "../lib/modelPlace";
 import { isStampRef, stampIdFromRef } from "../lib/stamps";
+import { detectRooms, ROOM_COLORS, type Room } from "../lib/rooms";
 import { getModelView, modelCacheVersion, peekModelGeometry, peekModelView } from "../lib/models/cache";
 import SimHud from "./SimHud";
+
+/** Shared empty rooms array (stable identity so memo/effects don't churn). */
+const EMPTY_ROOMS: Room[] = [];
 
 function makeTag(text: string, sub: string, color: string): THREE.Sprite {
   const c = document.createElement("canvas");
@@ -315,6 +319,11 @@ export default function Viewport() {
   const npcDraft = useProject((s) => s.npcDraft);
   const [dropPoint, setDropPoint] = useState<V3 | null>(null);
   const [dropHit, setDropHit] = useState<DropHit | null>(null);
+  // B2 rooms: detected only while sketch mode is on (pure detectRooms call,
+  // memoized on the doc). Fills render below; the Layers tab lists them.
+  const rooms = useMemo(() => sketch ? detectRooms(mapDoc).rooms : EMPTY_ROOMS, [mapDoc, sketch]);
+  const roomsRef = useRef<Room[]>([]);
+  roomsRef.current = rooms;
   // Imported-model meshes resolve async (parse on demand, cached by key);
   // each resolution bumps the tick so scene + ghost rebuild with real geometry.
   const [modelTick, setModelTick] = useState(0);
@@ -714,6 +723,32 @@ export default function Viewport() {
         }
         group.add(mesh);
       }
+    }
+    // B2 room fills (sketch only): one flat pastel mesh per room at floor+1,
+    // pickable by roomId (click selects the bounding walls). Deliberately NOT
+    // in the hl registry — the highlight pass must never recolor fills.
+    if (sketch && layers.world.visible && !layers.world.locked) {
+      rooms.forEach((room, ri) => {
+        const pos: number[] = [];
+        for (const q of room.quads) {
+          const z = room.floorZ + 1;
+          pos.push(
+            q.x0, q.y0, z, q.x1, q.y0, z, q.x1, q.y1, z,
+            q.x0, q.y0, z, q.x1, q.y1, z, q.x0, q.y1, z
+          );
+        }
+        if (!pos.length) return;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(
+          geo,
+          new THREE.MeshBasicMaterial({ color: ROOM_COLORS[ri % ROOM_COLORS.length] })
+        );
+        mesh.userData.roomId = room.id;
+        pickables.push(mesh);
+        group.add(mesh);
+      });
     }
     hlRef.current = hl;
 
@@ -1518,6 +1553,17 @@ export default function Viewport() {
       // Alt+click a spawn = Play Here: start the sim at that spawn (side kept).
       const additive = ev.ctrlKey || ev.metaKey;
       if (!hit) { if (!additive) useProject.getState().clearSelection(); return; }
+      // B2: clicking a room fill (sketch only) selects its bounding walls.
+      const roomId = hit.object.userData.roomId as string | undefined;
+      if (roomId && t === "select") {
+        const st = useProject.getState();
+        const room = roomsRef.current.find((r) => r.id === roomId);
+        if (room) {
+          if (!additive) st.clearSelection();
+          for (const bi of room.brushIndices) st.toggleWorldBrush(bi, true);
+          return;
+        }
+      }
       const brushRef = hit.object.userData.brushRef as BrushRef | undefined;
       if (paintRef.current && brushRef && t === "select") {
         // legacy whole-brush paint only in select mode if a paint texture is armed — no: paint lives in face tool now
@@ -2055,7 +2101,7 @@ export default function Viewport() {
     // a full geometry rebuild. Draft + hover are excluded the same way.
     // selectedIdsKey (sorted join) keeps the dep stable across array identity changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapDoc, showTextures, layers, assetVersion, viewSeq, snap, camMode, showEnv, modelTick, xray, tintInTextured, sketch]);
+  }, [mapDoc, showTextures, layers, assetVersion, viewSeq, snap, camMode, showEnv, modelTick, xray, tintInTextured, sketch, rooms]);
 
   // Selection + view-tint highlight: recolor the registry in place (fill +
   // wire + NPC emissive). Same rules as the scene build (blue selection,
