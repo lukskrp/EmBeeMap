@@ -32,6 +32,7 @@ import { buildCordonDoc } from "./lib/cordon";
 import { serializeProject, parseProjectFile } from "./lib/projectFile";
 import { readAutosave, writeAutosaveText } from "./lib/autosave";
 import { isTauri, scanTauriAssetDir } from "./lib/assets";
+import { listProjectFiles } from "./lib/projects";
 import { brickRef } from "./lib/bricks";
 import Toast from "./components/Toast";
 import { kashyyykPresets, embeemapPresets } from "./types/presets";
@@ -82,6 +83,11 @@ export default function App() {
   const loadProject = useProject((s) => s.loadProject);
   const [showNew, setShowNew] = useState(false);
   const [newName, setNewName] = useState("mymap");
+  // Projects quick-picker (Tauri only): .embeemap.json files in the project folder.
+  const [showProjects, setShowProjects] = useState(false);
+  const [projectFiles, setProjectFiles] = useState<string[]>([]);
+  const [projectsNote, setProjectsNote] = useState("");
+  const [loadingProject, setLoadingProject] = useState<string | null>(null);
   const [compiling, setCompiling] = useState(false);
   const compilingRef = useRef(false); // single-flight sidecar: no interleaved logs
   const [regionSrc, setRegionSrc] = useState("__selection");
@@ -265,6 +271,36 @@ export default function App() {
     setDrawerOpen(true);
   };
 
+  /** Projects picker: re-scan the project folder for .embeemap.json saves. */
+  const openProjects = async () => {
+    setShowProjects(true);
+    setProjectsNote("scanning…");
+    try {
+      const { readDir } = await import("@tauri-apps/plugin-fs");
+      const entries = await readDir(projectDir);
+      setProjectFiles(listProjectFiles(entries.filter((e) => !e.isDirectory).map((e) => e.name ?? "")));
+      setProjectsNote("");
+    } catch (e) {
+      setProjectFiles([]);
+      setProjectsNote(`couldn't list ${projectDir}: ${String(e)}`);
+    }
+  };
+
+  /** Projects picker: load a save straight from the folder, no file dialog. */
+  const loadProjectPath = async (name: string) => {
+    setLoadingProject(name);
+    try {
+      const { readTextFile } = await import("@tauri-apps/plugin-fs");
+      const dest = `${projectDir}\\${name}`;
+      loadProject(parseProjectFile(await readTextFile(dest)));
+      setStatus(`project opened ← ${dest}`);
+    } catch (e) { setStatus(`open failed: ${String(e)}`); }
+    setLoadingProject(null);
+    setShowProjects(false);
+    setDrawerTab("console");
+    setDrawerOpen(true);
+  };
+
   const presets = useProject((s) => s.presets);
   const generatedSkies = useProject((s) => s.generatedSkies);
   const paintTexture = useProject((s) => s.paintTexture);
@@ -345,6 +381,7 @@ export default function App() {
         <span className="hgroup" title="project files">
           <button className="secondary" onClick={() => setShowNew(true)}>New</button>
           <button className="secondary" onClick={doOpenProject} title="Load a .embeemap.json project from disk">Load project</button>
+          {isTauri() && <button className="secondary" onClick={openProjects} title={`Pick a save from the project folder (${projectDir})`}>Projects</button>}
           <button className="secondary" onClick={doSaveProject} title={`Save directly to ${projectDir}`}>Save project</button>
           <button className="secondary" onClick={doSaveAsProject} title="Choose another file/folder">Save as…</button>
           <button className="secondary" onClick={doPickFolder} title="Change the project folder (currently used by Save project and Load project)">Folder…</button>
@@ -501,6 +538,35 @@ export default function App() {
       {paletteOpen && <CommandPalette />}
       {moveDialogOpen && <MoveByDialog />}
       <Toast />
+      {showProjects && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 60 }} onClick={() => setShowProjects(false)}>
+          <div style={{ background: "#1e2228", borderRadius: 10, padding: 20, minWidth: 380, maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>Projects</h3>
+            <div style={{ fontSize: 12, color: "#9aa", marginBottom: 8, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={projectDir}>{projectDir}</div>
+            {projectsNote && <div style={{ fontSize: 12, color: "#9aa", marginBottom: 8 }}>{projectsNote}</div>}
+            {projectFiles.length === 0 && !projectsNote && (
+              <div style={{ fontSize: 12, color: "#9aa", marginBottom: 8 }}>No saves in this folder yet — Save project first.</div>
+            )}
+            <div style={{ maxHeight: 320, overflowY: "auto", marginBottom: 12 }}>
+              {projectFiles.map((name) => (
+                <button
+                  key={name}
+                  className="secondary"
+                  style={{ display: "block", width: "100%", textAlign: "left", fontSize: 12, marginBottom: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                  title={`Load ${name}`}
+                  disabled={loadingProject !== null}
+                  onClick={() => loadProjectPath(name)}
+                >
+                  {loadingProject === name ? `loading ${name}…` : name}{name === `${mapDoc.mapName}.embeemap.json` ? " · (current)" : ""}
+                </button>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <button className="secondary" onClick={() => setShowProjects(false)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
       {showNew && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setShowNew(false)}>
           <div style={{ background: "#1e2228", borderRadius: 10, padding: 20, minWidth: 340 }} onClick={(e) => e.stopPropagation()}>
