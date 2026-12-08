@@ -20,10 +20,10 @@ import { describeRenderer } from "../lib/glInfo";
 import { cloudTransforms, ENV_COLORS, makeCloudTexture, makeGrassTexture, makeSkyDome } from "../lib/environment";
 import { getRotateKey, useHotkeys } from "../lib/hotkeys";
 import { strokeShouldDrop, strokeStepForSize } from "../lib/stroke";
-import { planTerraformStroke, topCenter, TERRAFORM_DEFAULTS, type TerraformFalloff, type TerraformMode } from "../lib/terraform";
+import { planTerraformStroke, terraformEmptyReason, topCenter, TERRAFORM_DEFAULTS, type TerraformFalloff, type TerraformMode } from "../lib/terraform";
 import { disposeObject } from "../lib/dispose";
 import { LruCache } from "../lib/lru";
-import { brushBBox, brushCentroid, entityAnchor, snapValue, unionBBox, type V3 as GizmoV3 } from "../lib/gizmo";
+import { brushBBox, brushCentroid, entityAnchor, lockedResizeTotals, snapValue, unionBBox, type V3 as GizmoV3 } from "../lib/gizmo";
 import { isNpcClassname } from "../lib/palette";
 import { brickDef, brickIdFromRef, buildBrickBrushes, describeBrush, isBrickRef } from "../lib/bricks";
 import { brushContactBox, dockToFace, dominantAxis, snapShift, unionContact, type ContactBox } from "../lib/contact";
@@ -282,6 +282,10 @@ export default function Viewport() {
   const [terraRadius, setTerraRadius] = useState<number>(TERRAFORM_DEFAULTS.radius);
   const [terraFalloff, setTerraFalloff] = useState<TerraformFalloff>("smooth");
   const [terraMaxSlab, setTerraMaxSlab] = useState<number>(TERRAFORM_DEFAULTS.maxSlab);
+  // Tall solids (toolbar toggle, default off): sculpt the solid under the
+  // cursor even above Max slab H. Radius still scopes the stamp; thickness +
+  // volume + overlap guards still apply.
+  const [terraTall, setTerraTall] = useState(false);
   const [terraTile, setTerraTile] = useState<number>(TERRAFORM_DEFAULTS.tile);
   const [terraPatchW, setTerraPatchW] = useState<number>(4);
   const [terraPatchH, setTerraPatchH] = useState<number>(4);
@@ -348,6 +352,10 @@ export default function Viewport() {
   const terraRadiusRef = useRef(terraRadius); terraRadiusRef.current = terraRadius;
   const terraFalloffRef = useRef(terraFalloff); terraFalloffRef.current = terraFalloff;
   const terraMaxSlabRef = useRef(terraMaxSlab); terraMaxSlabRef.current = terraMaxSlab;
+  const terraTallRef = useRef(terraTall); terraTallRef.current = terraTall;
+  // Last silent-terraform toast (ms): empty stamps explain themselves, at most
+  // one hint per 2.5s so drag sweeps don't spam the console.
+  const terraNoOpAt = useRef(0);
   // Terraform stroke state: last stamped point (24u step gate), flatten target
   // captured at stroke start, and the latest hover point for the patch builder.
   const terraLastRef = useRef<GizmoV3 | null>(null);
@@ -372,8 +380,12 @@ export default function Viewport() {
   const ringMeshes = useRef(new Map<string, THREE.Mesh>());
   // Corner resize handles (Move tool): 8 bbox-corner spheres; drag resizes the selection.
   const cornerMeshes = useRef(new Map<number, THREE.Mesh>());
-  const [cornerDrag, setCornerDrag] = useState<{ corner: number; totals: V3 } | null>(null);
-  const cornerDragRef = useRef<{ corner: number; start: V3; totals: V3 } | null>(null);
+  const [cornerDrag, setCornerDrag] = useState<{ corner: number; totals: V3; locked: 0 | 1 | 2 | null } | null>(null);
+  const cornerDragRef = useRef<{ corner: number; start: V3; totals: V3; locked: 0 | 1 | 2 | null } | null>(null);
+  // Face resize handles (Move tool): 6 bbox-face diamonds; drag moves ONE face.
+  const faceMeshes = useRef(new Map<number, THREE.Mesh>());
+  const [faceDrag, setFaceDrag] = useState<{ face: number; totals: V3 } | null>(null);
+  const faceDragRef = useRef<{ face: number; start: V3; totals: V3 } | null>(null);
   const pathGroupRef = useRef<THREE.Group | null>(null);
   const ringGroupRef = useRef<THREE.Group | null>(null);
   const cornerGroupRef = useRef<THREE.Group | null>(null);
@@ -967,8 +979,31 @@ export default function Viewport() {
               corner & 2 ? bb.max[1] : bb.min[1],
               corner & 4 ? bb.max[2] : bb.min[2]
             ];
-            cornerDragRef.current = { corner, start, totals: [0, 0, 0] };
-            setCornerDrag({ corner, totals: [0, 0, 0] });
+            cornerDragRef.current = { corner, start, totals: [0, 0, 0], locked: null };
+            setCornerDrag({ corner, totals: [0, 0, 0], locked: null });
+            controls.enabled = false;
+            return;
+          }
+        }
+      }
+      // Face-handle resize (Move tool): drag a bbox face diamond to move ONE face.
+      if (ev.button === 0 && toolRef.current === "move" && faceMeshes.current.size) {
+        ray.setFromCamera(ndc(ev), camera);
+        const fhit = ray.intersectObjects([...faceMeshes.current.values()], false)[0];
+        const face = fhit?.object.userData.faceIndex as number | undefined;
+        if (face !== undefined) {
+          const st = useProject.getState();
+          const brushes: Brush[] = [
+            ...st.selectedWorld.map((i) => st.mapDoc.worldBrushes[i]).filter(Boolean),
+            ...st.mapDoc.entities.filter((e) => st.selectedIds.includes(e.id)).flatMap((e) => e.brushes ?? [])
+          ];
+          const bb = unionBBox(brushes);
+          if (bb) {
+            const axis = (face >> 1) as 0 | 1 | 2;
+            const start: V3 = [0, 0, 0];
+            start[axis] = (face & 1) ? bb.max[axis] : bb.min[axis];
+            faceDragRef.current = { face, start, totals: [0, 0, 0] };
+            setFaceDrag({ face, totals: [0, 0, 0] });
             controls.enabled = false;
             return;
           }
@@ -1044,42 +1079,84 @@ export default function Viewport() {
     // Shared terraform stamp: plan from the pointer point, commit one undo step.
     const terraStamp = (p: GizmoV3, ev: PointerEvent | MouseEvent | null): void => {
       const st = useProject.getState();
+      const cap = terraTallRef.current ? Number.POSITIVE_INFINITY : terraMaxSlabRef.current;
       let target = terraTargetRef.current;
+      let hitWorld: number | null = null;
+      let hitEntity = false;
+      let ref: BrushRef | undefined;
+      if (ev) {
+        ray.setFromCamera(ndc(ev), camera);
+        const hit = ray.intersectObjects(pickables, false)[0];
+        ref = hit?.object.userData.brushRef as BrushRef | undefined;
+        if (ref) {
+          if (ref.kind === "world") hitWorld = ref.index;
+          else hitEntity = true;
+        }
+      }
       if (target === null) {
         let topZ: number | null = null;
-        if (ev) {
-          ray.setFromCamera(ndc(ev), camera);
-          const hit = ray.intersectObjects(pickables, false)[0];
-          const ref = hit?.object.userData.brushRef as BrushRef | undefined;
-          const hb = ref ? getBrush(st.mapDoc, ref) : null;
+        if (ref) {
+          const hb = getBrush(st.mapDoc, ref);
           const tc = hb ? topCenter(hb) : null;
           if (tc) topZ = tc.z;
         }
         target = topZ === null ? gridZRef.current : Math.round(topZ);
         terraTargetRef.current = target;
       }
-      const plan = planTerraformStroke(st.mapDoc.worldBrushes, {
-        center: [p[0], p[1]],
+      const baseOpts = {
+        center: [p[0], p[1]] as [number, number],
         radius: terraRadiusRef.current,
         mode: terraModeRef.current,
         strength: terraStrengthRef.current,
         falloff: terraFalloffRef.current,
-        maxSlab: terraMaxSlabRef.current,
+        maxSlab: cap,
         targetHeight: target,
-      });
-      if (!plan.length) return;
+      };
+      let plan = planTerraformStroke(st.mapDoc.worldBrushes, baseOpts);
+      if (!plan.length && terraTallRef.current && hitWorld != null) {
+        // Tall toggle on but the tile middle is out of reach: re-stamp centered
+        // on the hit solid's own top so it still sculpts (same radius rule,
+        // just anchored where the mapper clicked).
+        const hb = st.mapDoc.worldBrushes[hitWorld];
+        const tc = hb ? topCenter(hb) : null;
+        if (tc) {
+          const need = Math.hypot(tc.center[0] - p[0], tc.center[1] - p[1]) + 1;
+          plan = planTerraformStroke(st.mapDoc.worldBrushes, {
+            ...baseOpts,
+            center: tc.center,
+            radius: Math.max(terraRadiusRef.current, need),
+          });
+        }
+      }
+      if (!plan.length) {
+        const now = (typeof performance !== "undefined" ? performance.now() : 0);
+        if (now - terraNoOpAt.current > 2500) {
+          terraNoOpAt.current = now;
+          st.showToast(terraformEmptyReason({
+            brushes: st.mapDoc.worldBrushes,
+            center: [p[0], p[1]],
+            radius: terraRadiusRef.current,
+            maxSlab: cap,
+            mode: terraModeRef.current,
+            hitWorld,
+            hitEntity,
+          }));
+        }
+        return;
+      }
       const r = st.terraformStroke(plan.map((c) => ({ index: c.index, newZ: c.newZ, top: c.top })));
       if (r.skipped > 0) st.showToast(`Terraformed ${r.applied} tile${r.applied === 1 ? "" : "s"} (${r.skipped} skipped: blocked or too thin)`);
     };
     const onPointerMove = (ev: PointerEvent) => {
       // Corner-handle resize in progress (commits once on pointerup).
       // Closest approach of the pointer ray to each axis line through the
-      // grabbed corner; dominant screen motion wins naturally per axis.
+      // grabbed corner; the dominant axis locks so a horizontal drag can't
+      // grow the block vertically (Shift frees all three axes).
       if (cornerDragRef.current) {
         const d = cornerDragRef.current;
         ray.setFromCamera(ndc(ev), camera);
         const ro = ray.ray.origin, rd = ray.ray.direction;
-        const totals: V3 = [...d.totals];
+        const raw: V3 = [0, 0, 0];
         for (let a = 0 as 0 | 1 | 2; a < 3; a = (a + 1) as 0 | 1 | 2) {
           const ax = new THREE.Vector3();
           ax.setComponent(a, 1);
@@ -1092,10 +1169,35 @@ export default function Viewport() {
           if (Math.abs(denom) < 1e-6) continue;
           const t = (b * ee - dd) / denom;
           if (!Number.isFinite(t)) continue;
-          totals[a] = Math.round(Math.max(-4096, Math.min(4096, t)) / 8) * 8;
+          raw[a] = Math.round(Math.max(-4096, Math.min(4096, t)) / 8) * 8;
         }
-        cornerDragRef.current = { corner: d.corner, start: d.start, totals };
-        setCornerDrag({ corner: d.corner, totals });
+        const { totals, locked } = lockedResizeTotals(raw, d.locked, ev.shiftKey);
+        cornerDragRef.current = { corner: d.corner, start: d.start, totals, locked };
+        setCornerDrag({ corner: d.corner, totals, locked });
+        return;
+      }
+      // Face-handle resize: same closest-approach math, but only the face's
+      // own axis ever moves — the two other axes can't drift, by construction.
+      if (faceDragRef.current) {
+        const d = faceDragRef.current;
+        const axis = (d.face >> 1) as 0 | 1 | 2;
+        ray.setFromCamera(ndc(ev), camera);
+        const ro = ray.ray.origin, rd = ray.ray.direction;
+        const totals: V3 = [0, 0, 0];
+        const ax = new THREE.Vector3();
+        ax.setComponent(axis, 1);
+        const start = new THREE.Vector3(d.start[0], d.start[1], d.start[2]);
+        const w0 = new THREE.Vector3().subVectors(start, ro);
+        const b = ax.dot(rd);
+        const dd = ax.dot(w0);
+        const ee = rd.dot(w0);
+        const denom = 1 - b * b;
+        if (Math.abs(denom) >= 1e-6) {
+          const t = (b * ee - dd) / denom;
+          if (Number.isFinite(t)) totals[axis] = Math.round(Math.max(-4096, Math.min(4096, t)) / 8) * 8;
+        }
+        faceDragRef.current = { face: d.face, start: d.start, totals };
+        setFaceDrag({ face: d.face, totals });
         return;
       }
       // sim_radius ring resize in progress (commits once on pointerup)
@@ -1248,6 +1350,26 @@ export default function Viewport() {
             moves.push({ axis: a, face: onMax ? bb.max[a] : bb.min[a], delta: d.totals[a] });
           }
           if (moves.length) st.resizeSelected(moves);
+        }
+        return;
+      }
+      // commit a face-handle resize: exactly one face moves along its normal.
+      if (faceDragRef.current) {
+        const d = faceDragRef.current;
+        faceDragRef.current = null;
+        setFaceDrag(null);
+        controls.enabled = true;
+        gizmoDragRef.current = true; // suppress the click that follows a face drag
+        const st = useProject.getState();
+        const brushes: Brush[] = [
+          ...st.selectedWorld.map((i) => st.mapDoc.worldBrushes[i]).filter(Boolean),
+          ...st.mapDoc.entities.filter((e) => st.selectedIds.includes(e.id)).flatMap((e) => e.brushes ?? [])
+        ];
+        const bb = unionBBox(brushes);
+        const axis = (d.face >> 1) as 0 | 1 | 2;
+        if (bb && d.totals[axis] !== 0) {
+          const onMax = (d.face & 1) !== 0;
+          st.resizeSelected([{ axis, face: onMax ? bb.max[axis] : bb.min[axis], delta: d.totals[axis] }]);
         }
         return;
       }
@@ -2203,9 +2325,10 @@ export default function Viewport() {
     };
   }, [selectedIds, mapDoc, tool, playing, paused, ringDrag]);
 
-  // Corner resize handles (Move tool): orange spheres on the selection bbox corners.
-  // Dragging one resizes the selection against that corner's faces (walls translate
-  // rigidly, slabs stretch — see lib/gizmo). Ghost outline previews the result.
+  // Corner + face resize handles (Move tool): orange corner spheres resize
+  // against that corner's faces (axis-locked unless Shift is held); diamonds
+  // on the bbox faces move ONE face along its normal. Dragging either shows a
+  // ghost outline of the result.
   useEffect(() => {
     const scene = sceneRef.current;
     if (cornerGroupRef.current) {
@@ -2220,6 +2343,7 @@ export default function Viewport() {
       cornerGroupRef.current = null;
     }
     cornerMeshes.current.clear();
+    faceMeshes.current.clear();
     const show = tool === "move" && (!playing || paused) && scene;
     if (!show || !scene) return;
     const st = useProject.getState();
@@ -2243,6 +2367,20 @@ export default function Viewport() {
       cornerMeshes.current.set(i, dot);
       grp.add(dot);
     }
+    for (let i = 0; i < 6; i++) {
+      const axis = (i >> 1) as 0 | 1 | 2;
+      const onMax = (i & 1) !== 0;
+      const c: V3 = [(bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, (bb.min[2] + bb.max[2]) / 2];
+      c[axis] = onMax ? bb.max[axis] : bb.min[axis];
+      const dia = new THREE.Mesh(
+        new THREE.OctahedronGeometry(9),
+        new THREE.MeshBasicMaterial({ color: 0x60a5fa, depthTest: false, transparent: true, opacity: 0.9 }));
+      dia.position.set(c[0], c[1], c[2]);
+      dia.renderOrder = 998;
+      dia.userData.faceIndex = i;
+      faceMeshes.current.set(i, dia);
+      grp.add(dia);
+    }
     // Ghost: bbox with the dragged corner's faces shifted by the live totals.
     if (cornerDrag) {
       const mn: V3 = [...bb.min] as V3, mx: V3 = [...bb.max] as V3;
@@ -2261,6 +2399,24 @@ export default function Viewport() {
         grp.add(eg);
       }
     }
+    // Ghost: bbox with the dragged face shifted by its live total.
+    if (faceDrag) {
+      const mn: V3 = [...bb.min] as V3, mx: V3 = [...bb.max] as V3;
+      const a = (faceDrag.face >> 1) as 0 | 1 | 2;
+      if (faceDrag.totals[a] !== 0) {
+        if (faceDrag.face & 1) mx[a] += faceDrag.totals[a];
+        else mn[a] += faceDrag.totals[a];
+      }
+      const size = [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
+      if (size.every((v) => v > 0)) {
+        const eg = new THREE.LineSegments(
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(size[0], size[1], size[2])),
+          new THREE.LineBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.9, depthTest: false }));
+        eg.position.set((mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2);
+        eg.renderOrder = 997;
+        grp.add(eg);
+      }
+    }
     scene.add(grp);
     cornerGroupRef.current = grp;
     return () => {
@@ -2269,8 +2425,9 @@ export default function Viewport() {
         cornerGroupRef.current = null;
       }
       cornerMeshes.current.clear();
+      faceMeshes.current.clear();
     };
-  }, [selectedIds, selectedWorldKey, mapDoc, tool, playing, paused, cornerDrag]);
+  }, [selectedIds, selectedWorldKey, mapDoc, tool, playing, paused, cornerDrag, faceDrag]);
 
   // Toolbox placement ghost: marker box + name tag at the drop point while armed.
   // Rebuilt on mapDoc too — the main scene effect discards the scene on doc change.
@@ -2913,6 +3070,12 @@ export default function Viewport() {
           if (camRef.current) camRef.current.controls.enabled = true;
           return;
         }
+        if (faceDragRef.current) {
+          faceDragRef.current = null;
+          setFaceDrag(null);
+          if (camRef.current) camRef.current.controls.enabled = true;
+          return;
+        }
         st.simStop();
         return;
       }
@@ -3010,10 +3173,12 @@ export default function Viewport() {
         ? `face: ${hoverTex ?? "?"} — ${paintTexture ? `click paints ${paintTexture} · drag sweeps · Shift+click whole brush` : "pick a texture in Textures first"}`
         : "hover a face to preview it · click paints one face · drag paints many · Shift+click paints whole brush")
       : effectiveTool === "move"        ? (cornerDrag
-          ? `expand ${fmtExpand(cornerDrag.totals)} — release to apply · Esc cancels`
+          ? `expand ${fmtExpand(cornerDrag.totals)}${cornerDrag.locked != null ? ` · ${"XYZ"[cornerDrag.locked]} locked (Shift frees)` : ""} — release to apply · Esc cancels`
+          : faceDrag
+          ? `face ${["-X", "+X", "-Y", "+Y", "-Z", "+Z"][faceDrag.face]} ${fmtExpand(faceDrag.totals)} — release to apply · Esc cancels`
           : dragDelta
           ? `moving ${selectedIds.length} · ${fmtDelta(dragDelta)}${snap ? " (snap 8)" : ""} — release to drop`
-          : "move: drag the gizmo · orange corners resize rooms · snap 8 · Ctrl+click adds · right-drag orbit · wheel zoom")
+          : "move: drag the gizmo · corners resize (axis-locked, Shift = free) · diamonds move one face · right-drag orbit · wheel zoom")
         : effectiveTool === "terraform"
           ? `terraform ${terraMode}: drag to sculpt ground slabs · strength ${terraStrength} · radius ${terraRadius} · left-click stamps once · right-drag orbits · Esc cancels`
         : "select only — clicks never place · Ctrl+click adds · Alt+click spawn = Play Here · Ctrl+G groups · right-click menu · dbl-click path inserts · right-drag orbit · wheel zoom");
@@ -3098,6 +3263,9 @@ export default function Viewport() {
           </span>
           <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }} title="Brushes taller than this are left alone (walls, houses stay put)">max slab
             <input type="number" min={8} step={8} value={terraMaxSlab} onChange={(e) => setTerraMaxSlab(Math.max(8, Math.round(Number(e.target.value) || 8) / 8) * 8)} style={{ width: 56 }} />
+          </label>
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }} title="Off: brushes taller than Max slab H are skipped (walls stay put). On: the solid under the cursor sculpts anyway — radius still scopes the stamp">
+            <input type="checkbox" checked={terraTall} onChange={(e) => setTerraTall(e.target.checked)} /> tall
           </label>
           <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6, display: "flex", gap: 4, alignItems: "center" }} title="Lay a fresh patch of ground tiles at the cursor (grid Z)">
             tile <input type="number" min={16} step={8} value={terraTile} onChange={(e) => setTerraTile(Math.max(16, Math.round(Number(e.target.value) || 16) / 8) * 8)} style={{ width: 56 }} />

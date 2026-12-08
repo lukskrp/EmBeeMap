@@ -24,6 +24,33 @@ export function translatePoint(p: V3, delta: V3): V3 {
   return [p[0] + delta[0], p[1] + delta[1], p[2] + delta[2]];
 }
 
+/**
+ * Dominant-axis lock for corner-handle drags. Raw per-axis offsets come from
+ * the pointer ray, so a "horizontal" screen drag still carries the other two
+ * axes — without a lock the whole block grows vertically too. First nonzero
+ * motion picks the axis (ties go X); Shift (free) passes everything through
+ * and clears the lock.
+ */
+export function lockedResizeTotals(
+  raw: V3,
+  locked: 0 | 1 | 2 | null,
+  free: boolean
+): { totals: V3; locked: 0 | 1 | 2 | null } {
+  if (free) return { totals: [...raw] as V3, locked: null };
+  let lk = locked;
+  if (lk == null) {
+    let best = -1;
+    for (let a = 0 as 0 | 1 | 2; a < 3; a = (a + 1) as 0 | 1 | 2) {
+      if (raw[a] !== 0 && (best < 0 || Math.abs(raw[a]) > Math.abs(raw[best as 0 | 1 | 2]))) best = a;
+    }
+    if (best < 0) return { totals: [0, 0, 0], locked: null };
+    lk = best as 0 | 1 | 2;
+  }
+  const totals: V3 = [0, 0, 0];
+  totals[lk] = raw[lk];
+  return { totals, locked: lk };
+}
+
 /** Deep copy of a brush (duplicate action). */
 export function cloneBrush(brush: Brush): Brush {
   const cp = (p: V3): V3 => [p[0], p[1], p[2]];

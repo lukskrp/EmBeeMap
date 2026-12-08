@@ -329,3 +329,50 @@ export function planTerraformStroke(brushes: Brush[], plan: TerraformPlan): Terr
   }
   return out;
 }
+
+/**
+ * Why did a sculpt stamp change nothing? Pure — the viewport toasts the
+ * answer instead of stamping silently. hitWorld is the directly-hit
+ * world-brush index (null when the stroke hit nothing pickable), hitEntity
+ * when an entity brush was hit (terraform only sculpts world slabs).
+ */
+export function terraformEmptyReason(args: {
+  brushes: Brush[];
+  center: [number, number];
+  radius: number;
+  maxSlab: number;
+  mode: TerraformMode;
+  hitWorld: number | null;
+  hitEntity: boolean;
+}): string {
+  const { brushes, center, radius, maxSlab, mode, hitWorld } = args;
+  if (args.hitEntity && hitWorld == null) {
+    return "entity brushes can't be sculpted — terraform works on world ground slabs";
+  }
+  if (hitWorld == null || !brushes[hitWorld]) {
+    return "no solid under the cursor — click or drag across a ground slab";
+  }
+  const b = brushes[hitWorld];
+  if (topFaceIndex(b) < 0) {
+    return "that brush has no upward face — terraform sculpts tops only";
+  }
+  const bb = brushBBox(b);
+  const h = bb ? bb.max[2] - bb.min[2] : 0;
+  if (h > maxSlab) {
+    return `that solid is ${Math.round(h)}u tall — Max slab H is ${Math.round(maxSlab)} (raise it or enable Tall solids)`;
+  }
+  const tc = topCenter(b);
+  if (tc && Math.hypot(tc.center[0] - center[0], tc.center[1] - center[1]) > radius) {
+    return "that solid's middle is outside the stamp radius — widen radius or work nearer its middle";
+  }
+  switch (mode) {
+    case "flatten":
+      return "tile already at the flatten height — nothing to level";
+    case "smooth":
+      return "tiles already at the local mean — nothing to relax";
+    case "slope":
+      return "slope needs 2+ neighboring tiles to stitch a ramp";
+    default:
+      return "step too small to move an 8u grid step at this falloff — raise step or stamp nearer a tile middle";
+  }
+}

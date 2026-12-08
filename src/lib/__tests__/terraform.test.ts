@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createBoxBrush } from "../paint";
 import { brushBBox } from "../gizmo";
 import { rotateBrushYaw } from "../gizmo";
-import { planTerraformStroke, setTopHeight, topCenter, topFaceIndex } from "../terraform";
+import { planTerraformStroke, setTopHeight, terraformEmptyReason, topCenter, topFaceIndex } from "../terraform";
 import { useProject } from "../../store";
 import type { Brush } from "../../types/entities";
 
@@ -245,5 +245,42 @@ describe("terraform store", () => {
     S().undo();
     expect(S().mapDoc.worldBrushes.length).toBe(base);
     reset();
+  });
+
+  it("wide slabs sculpt when the tall cap is lifted", () => {
+    // A 128u "big block": skipped by default, sculptable with a lifted cap —
+    // the Tall solids toolbar toggle passes Infinity for exactly this.
+    const brushes = [slab(0, 0, 128)];
+    expect(planTerraformStroke(brushes, {
+      center: [128, 128], radius: 256, mode: "raise", strength: 16, falloff: "linear", maxSlab: 64,
+    })).toHaveLength(0);
+    const tall = planTerraformStroke(brushes, {
+      center: [128, 128], radius: 256, mode: "raise", strength: 16, falloff: "linear", maxSlab: Infinity,
+    });
+    expect(tall).toHaveLength(1);
+    expect(tall[0].newZ).toBe(144);
+  });
+
+  it("explains empty stamps instead of staying silent", () => {
+    const brushes = [slab(0, 0, 128)];
+    const base = { brushes, center: [128, 128] as [number, number], radius: 256, maxSlab: 64, mode: "raise" as const };
+    // no hit at all
+    expect(terraformEmptyReason({ ...base, hitWorld: null, hitEntity: false })).toContain("no solid under the cursor");
+    // entity brushes can't be sculpted
+    expect(terraformEmptyReason({ ...base, hitWorld: null, hitEntity: true })).toContain("entity brushes");
+    // too tall for the cap, with numbers
+    const tall = terraformEmptyReason({ ...base, hitWorld: 0, hitEntity: false });
+    expect(tall).toContain("128u tall");
+    expect(tall).toContain("Max slab H is 64");
+    // within reach once the cap lifts
+    expect(terraformEmptyReason({ ...base, maxSlab: Infinity, hitWorld: 0, hitEntity: false })).not.toContain("tall");
+    // mode-specific dead ends
+    const flat = [slab(0, 0)];
+    expect(terraformEmptyReason({
+      brushes: flat, center: [128, 128], radius: 256, maxSlab: 64, mode: "smooth", hitWorld: 0, hitEntity: false,
+    })).toContain("local mean");
+    expect(terraformEmptyReason({
+      brushes: flat, center: [5000, 5000], radius: 64, maxSlab: 64, mode: "raise", hitWorld: 0, hitEntity: false,
+    })).toContain("outside the stamp radius");
   });
 });

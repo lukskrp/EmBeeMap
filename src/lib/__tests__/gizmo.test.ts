@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  brushBBox, brushCentroid, brushHasVolume, cloneBrush, entityAnchor, moveEntities, resizeBrushes,
+  brushBBox, brushCentroid, brushHasVolume, cloneBrush, entityAnchor, lockedResizeTotals, moveEntities, resizeBrushes,
   rotateBrushYaw, selectionCenter, snapPoint, snapValue, translateBrush, translatePoint, unionBBox
 } from "../gizmo";
 import { boxBrush } from "../sample";
@@ -127,5 +127,18 @@ describe("gizmo math", () => {
     const es = [ent("a", [0, 0, 0]), ent("b", [100, 0, 0])];
     expect(selectionCenter(es, ["a", "b"])).toEqual([50, 0, 0]);
     expect(selectionCenter(es, ["zzz"])).toBeNull();
+  });
+
+  it("dominant-axis lock keeps single-side drags on one axis", () => {
+    // mostly-X drag with Y/Z bleed: only X survives, X stays locked
+    expect(lockedResizeTotals([40, 8, -8], null, false)).toEqual({ totals: [40, 0, 0], locked: 0 });
+    // Shift frees all three axes and clears the lock
+    expect(lockedResizeTotals([40, 8, -8], 0, true)).toEqual({ totals: [40, 8, -8], locked: null });
+    // no motion yet: nothing locked, nothing moves
+    expect(lockedResizeTotals([0, 0, 0], null, false)).toEqual({ totals: [0, 0, 0], locked: null });
+    // ties prefer X, then the lock holds across moves
+    const first = lockedResizeTotals([0, 24, -24], null, false);
+    expect(first.locked).toBe(1);
+    expect(lockedResizeTotals([8, 24, 40], first.locked, false)).toEqual({ totals: [0, 24, 0], locked: 1 });
   });
 });
