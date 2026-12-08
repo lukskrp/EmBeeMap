@@ -45,6 +45,9 @@ try {
   }
   // A1/A2 music player: header now-playing strip mounts.
   if (await page.getByTestId("music-bar").count() === 0) errors.push("music bar missing");
+  // A3: seek slider + repeat mode ride in the same strip (single header row).
+  if (await page.getByLabel("music position").count() === 0) errors.push("music seek missing");
+  if (await page.getByLabel("music repeat mode").count() === 0) errors.push("music repeat missing");
   // Phase 1 (first-impression): Floor slab pre-armed, coach banner visible on boot.
   try {
     if (await page.getByText("to drop slabs", { exact: false }).count() === 0) errors.push("coach banner (pre-armed brick) not visible on boot");

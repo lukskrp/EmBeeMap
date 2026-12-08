@@ -11,7 +11,11 @@ import {
   addWebAudioFiles,
   searchAudio,
 } from "../lib/assets";
+import { AUDIO_CLAIM_EVENT, claimAudioPlayback } from "../lib/audio";
 import { PROJECT_AUDIO_SUBDIR } from "../lib/audio";
+
+// Per-row claim owner ids (the header player owns "music-bar").
+let pickerSeq = 0;
 
 export default function AudioPicker({
   label,
@@ -43,7 +47,18 @@ export default function AudioPicker({
   const [previewing, setPreviewing] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const player = useRef<HTMLAudioElement | null>(null);
+  const owner = useRef(`picker:${++pickerSeq}`);
   useEffect(() => () => { try { player.current?.pause(); } catch { /* noop */ } }, []);
+  // Single voice: a foreign claim (header player or another row) pauses us.
+  useEffect(() => {
+    const onClaim = (e: Event) => {
+      if ((e as CustomEvent<{ owner?: unknown }>).detail?.owner === owner.current) return;
+      try { player.current?.pause(); } catch { /* noop */ }
+      setPreviewing(null);
+    };
+    window.addEventListener(AUDIO_CLAIM_EVENT, onClaim);
+    return () => window.removeEventListener(AUDIO_CLAIM_EVENT, onClaim);
+  }, []);
 
   const indexed = useMemo(() => {
     void assetVersion;
@@ -65,6 +80,7 @@ export default function AudioPicker({
     try { player.current?.pause(); } catch { /* noop */ }
     const url = await getAudioUrl(key);
     if (!url) return;
+    claimAudioPlayback(owner.current); // silence the header player / other rows
     if (!player.current) player.current = new Audio();
     player.current.src = url;
     player.current.onended = () => setPreviewing(null);

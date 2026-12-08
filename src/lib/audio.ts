@@ -54,6 +54,26 @@ export const MUSIC_REPEAT_MODES: MusicRepeatMode[] = ["off", "one", "all", "shuf
 export const MUSIC_TOGGLE_EVENT = "embeemap:music-toggle";
 export const MUSIC_NEXT_EVENT = "embeemap:music-next";
 
+/**
+ * Claimed-playback coordination: every preview/player dispatches its owner id
+ * before sounding so the others pause — one shared voice, never overlaps.
+ * Owners: "music-bar" for the header player, per-row ids for AudioPicker.
+ */
+export const AUDIO_CLAIM_EVENT = "embeemap:audio-claim";
+export function claimAudioPlayback(owner: string): void {
+  try {
+    window.dispatchEvent(new CustomEvent(AUDIO_CLAIM_EVENT, { detail: { owner } }));
+  } catch { /* headless/test — no listeners to notify */ }
+}
+
+/** m:ss readout for the player + seek bar (NaN/Infinity-safe). */
+export function formatAudioTime(t: number): string {
+  if (!Number.isFinite(t) || t < 0) return "–:––";
+  const m = Math.floor(t / 60);
+  const s = Math.floor(t % 60);
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
 /** localStorage key for the last-picked scenario slot of a project (per map name). */
 export function musicLastSlotKey(mapName: string): string {
   const map = (mapName.trim() || "mymap").replace(/[^A-Za-z0-9_-]/g, "") || "mymap";

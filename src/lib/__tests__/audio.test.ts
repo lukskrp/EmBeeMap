@@ -10,6 +10,7 @@ import {
 import { isAudioPath, resolveAudioKey } from "../audio";
 import {
   engineKeyForAudioFile,
+  formatAudioTime,
   musicLastSlotKey,
   nextScenarioSlot,
   resolveDropDiskName,
@@ -156,5 +157,14 @@ describe("A2 playlist advance", () => {
     expect(musicLastSlotKey("mymap")).toBe("emmeemap.music.slot.mymap");
     expect(musicLastSlotKey("My Map!")).toBe("emmeemap.music.slot.MyMap");
     expect(musicLastSlotKey("")).toBe("emmeemap.music.slot.mymap");
+  });
+  it("formats player times as m:ss, NaN-safe", () => {
+    expect(formatAudioTime(0)).toBe("0:00");
+    expect(formatAudioTime(5)).toBe("0:05");
+    expect(formatAudioTime(65.7)).toBe("1:05");
+    expect(formatAudioTime(600)).toBe("10:00");
+    expect(formatAudioTime(NaN)).toBe("–:––");
+    expect(formatAudioTime(Infinity)).toBe("–:––");
+    expect(formatAudioTime(-1)).toBe("–:––");
   });
 });

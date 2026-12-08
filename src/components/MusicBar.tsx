@@ -3,11 +3,17 @@
 // hears exactly what the pack step ships. One HTMLAudioElement, no autoplay:
 // playback always starts from a user gesture, then auto-advances per the
 // repeat mode. Last-picked slot persists per project (localStorage).
+// A3: seek bar + time, per-track pack toggle, and claimed-playback
+// coordination with AudioPicker previews (one voice at a time — claiming
+// pauses the other side instead of layering).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useProject } from "../store";
 import {
+  AUDIO_CLAIM_EVENT,
   MUSIC_NEXT_EVENT,
   MUSIC_TOGGLE_EVENT,
+  claimAudioPlayback,
+  formatAudioTime,
   musicLastSlotKey,
   nextScenarioSlot,
   scenarioAudioSlots,
@@ -15,11 +21,16 @@ import {
 } from "../lib/audio";
 import { getAudioUrl } from "../lib/assets";
 
+/** Claim owner id for the header player (AudioPicker rows use per-row ids). */
+const MUSIC_BAR_OWNER = "music-bar";
+
 export default function MusicBar() {
   const mapDoc = useProject((s) => s.mapDoc);
   const siege = useProject((s) => s.siege);
   const setAsideTab = useProject((s) => s.setAsideTab);
   const showToast = useProject((s) => s.showToast);
+  const audioPack = useProject((s) => s.audioPack);
+  const setAudioPack = useProject((s) => s.setAudioPack);
   const mapName = mapDoc.mapName;
   const slots = useMemo(() => scenarioAudioSlots(mapDoc, siege), [mapDoc, siege]);
   const [slot, setSlot] = useState("music");
@@ -27,6 +38,8 @@ export default function MusicBar() {
   const [playing, setPlaying] = useState(false);
   const [volume, setVolume] = useState(0.8);
   const [muted, setMuted] = useState(false);
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState(0);
   const [note, setNote] = useState("");
   const player = useRef<HTMLAudioElement | null>(null);
   // Async race guard: a superseded resolve must not hijack the element.
@@ -37,6 +50,7 @@ export default function MusicBar() {
 
   const active = slots.find((s) => s.slot === slot) ?? slots[0];
   const trackKey = active?.value.trim() ?? "";
+  const packOn = audioPack[trackKey] !== false;
 
   /** Persist the pick per project; restores on reload via the mapName effect. */
   const choose = (id: string) => {
@@ -48,6 +62,7 @@ export default function MusicBar() {
     playToken.current++; // invalidate in-flight resolves
     try { player.current?.pause(); } catch { /* noop */ }
     if (rewind && player.current) player.current.currentTime = 0;
+    if (rewind) setPosition(0);
     setPlaying(false);
   };
 
@@ -72,6 +87,7 @@ export default function MusicBar() {
       if (!player.current) player.current = new Audio();
       const el = player.current;
       try { el.pause(); } catch { /* noop */ }
+      claimAudioPlayback(MUSIC_BAR_OWNER); // silence AudioPicker previews first
       el.src = url;
       el.volume = volume;
       el.muted = muted;
@@ -94,6 +110,8 @@ export default function MusicBar() {
     if (!target) return;
     ownChange.current = true;
     choose(id);
+    setPosition(0);
+    setDuration(0);
     void playKey(target.value.trim());
   };
 
@@ -145,6 +163,8 @@ export default function MusicBar() {
     try { player.current?.pause(); } catch { /* noop */ }
     setPlaying(false);
     setNote("");
+    setPosition(0);
+    setDuration(0);
     let saved: string | null = null;
     try { saved = localStorage.getItem(musicLastSlotKey(mapName)); } catch { /* ignore */ }
     ownChange.current = true;
@@ -154,22 +174,32 @@ export default function MusicBar() {
 
   useEffect(() => {
     if (!player.current) player.current = new Audio();
-    player.current.volume = volume;
-    player.current.muted = muted;
+    const el = player.current;
+    el.volume = volume;
+    el.muted = muted;
+    el.ontimeupdate = () => setPosition(el.currentTime || 0);
+    el.onloadedmetadata = () => setDuration(Number.isFinite(el.duration) ? el.duration : 0);
   }, [volume, muted]);
 
   useEffect(() => () => { try { player.current?.pause(); } catch { /* noop */ } }, []);
 
-  // Agent / palette / hotkey path (registered once per render so closures stay
-  // fresh — cheap for two window listeners).
+  // Agent / palette / hotkey path + foreign-claim coordination. Re-registered
+  // per render so closures stay fresh — cheap for window listeners.
   useEffect(() => {
     const onToggle = () => toggle();
     const onNext = () => advance(true);
+    const onClaim = (e: Event) => {
+      const owner = (e as CustomEvent<{ owner?: unknown }>).detail?.owner;
+      if (owner === MUSIC_BAR_OWNER) return; // our own claim
+      stopAudio(false); // a preview started elsewhere — yield the voice
+    };
     window.addEventListener(MUSIC_TOGGLE_EVENT, onToggle);
     window.addEventListener(MUSIC_NEXT_EVENT, onNext);
+    window.addEventListener(AUDIO_CLAIM_EVENT, onClaim);
     return () => {
       window.removeEventListener(MUSIC_TOGGLE_EVENT, onToggle);
       window.removeEventListener(MUSIC_NEXT_EVENT, onNext);
+      window.removeEventListener(AUDIO_CLAIM_EVENT, onClaim);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slot, mode, playing, trackKey, volume, muted, mapName]);
@@ -216,6 +246,29 @@ export default function MusicBar() {
         <option value="shuffle">shuffle</option>
       </select>
       <button className="secondary" onClick={() => advance(true)} title="next set scenario track (Shift+J)">⏭ next</button>
+      <input
+        type="range" min={0} max={Math.max(duration, 0)} step={0.1} value={Math.min(position, Math.max(duration, 0))}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          setPosition(v);
+          if (player.current) { try { player.current.currentTime = v; } catch { /* noop */ } }
+        }}
+        disabled={!duration}
+        style={{ width: 80 }} aria-label="music position"
+        title="seek within the playing track"
+      />
+      <span style={{ minWidth: 76, textAlign: "right", color: "#9aa", flexShrink: 0 }} title="elapsed / total">
+        {formatAudioTime(position)} / {formatAudioTime(duration)}
+      </span>
+      {trackKey && (
+        <button
+          className="secondary"
+          title={packOn ? "packed into the .pk3 — click to exclude" : "excluded from the .pk3 — click to include"}
+          onClick={() => setAudioPack(trackKey, !packOn)}
+        >
+          pack:{packOn ? "on" : "off"}
+        </button>
+      )}
       <label style={{ display: "flex", flexDirection: "row", gap: 4, alignItems: "center", flexShrink: 0, margin: 0 }}>
         vol
         <input
