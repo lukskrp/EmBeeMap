@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
+import { deflateSync } from "node:zlib";
 import { loadProjectFile } from "../src/project";
 import { validateOp } from "../src/ops/validate";
 import { inspectOp } from "../src/ops/inspect";
@@ -263,6 +264,79 @@ describe("bundled CLI under plain node", () => {
       const badLink = run(["waypoint-link", "--project", w2, "--a", "wp_1", "--b", "nope", "--out", join(dir, "x.embeemap.json"), "--json"]);
       expect(badLink.status).toBe(1);
       expect(JSON.parse(badLink.stdout).code).toBe("USAGE");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("overlay-score grades a screenshot against the bookmark reference", () => {
+    // Minimal RGB PNG encoder (filter-0 scanlines) for screenshot fixtures.
+    const crc32 = (buf: Uint8Array): number => {
+      const t: number[] = [];
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+        t[n] = c;
+      }
+      let c = 0xffffffff;
+      for (let i = 0; i < buf.length; i++) c = t[(c ^ buf[i]!) & 255]! ^ (c >>> 8);
+      return (c ^ 0xffffffff) >>> 0;
+    };
+    const chunk = (type: string, data: Uint8Array): Uint8Array => {
+      const td = new Uint8Array(4 + data.length);
+      td.set([...type].map((ch) => ch.charCodeAt(0)), 0);
+      td.set(data, 4);
+      const out = new Uint8Array(12 + data.length);
+      new DataView(out.buffer).setUint32(0, data.length);
+      out.set(td, 4);
+      new DataView(out.buffer).setUint32(8 + data.length, crc32(td));
+      return out;
+    };
+    const barPng = (w: number, h: number, x0: number, x1: number): Uint8Array => {
+      const raw = new Uint8Array(h * (1 + w * 3));
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const v = x >= x0 && x < x1 ? 255 : 0;
+        raw.set([v, v, v], y * (1 + w * 3) + 1 + x * 3);
+      }
+      const ihdr = new Uint8Array(13);
+      new DataView(ihdr.buffer).setUint32(0, w);
+      new DataView(ihdr.buffer).setUint32(4, h);
+      ihdr[8] = 8; ihdr[9] = 2;
+      const parts = [
+        new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+        chunk("IHDR", ihdr),
+        chunk("IDAT", new Uint8Array(deflateSync(raw))),
+        chunk("IEND", new Uint8Array(0)),
+      ];
+      const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+      let o = 0;
+      for (const p of parts) { out.set(p, o); o += p.length; }
+      return out;
+    };
+    const dir = mkdtempSync(join(tmpdir(), "embee-ov-"));
+    try {
+      const proj = JSON.parse(readFileSync(td("minimal-valid.embeemap.json"), "utf8")) as Record<string, unknown>;
+      (proj["mapDoc"] as Record<string, unknown>)["cameraBookmarks"] =
+        [{ name: "Base", pos: [10, 20, 30], target: [0, 0, 0] }];
+      (proj["editor"] as Record<string, unknown>) = { ...((proj["editor"] as Record<string, unknown>) ?? {}), referenceImages: ["ref.png"] };
+      const p = join(dir, "p.embeemap.json");
+      writeFileSync(p, JSON.stringify(proj));
+      mkdirSync(join(dir, "reference"), { recursive: true });
+      writeFileSync(join(dir, "reference", "ref.png"), barPng(320, 200, 100, 140));
+      const same = join(dir, "same.png");
+      writeFileSync(same, barPng(320, 200, 100, 140));
+      const shifted = join(dir, "shifted.png");
+      writeFileSync(shifted, barPng(320, 200, 148, 188));
+      const ok = run(["overlay-score", "--project", p, "--bookmark", "Base", "--screenshot", same, "--json"]);
+      expect(ok.status).toBe(0);
+      expect(JSON.parse(ok.stdout).data).toMatchObject({ kind: "overlay-score", score: 100, reference: "ref.png" });
+      const worse = run(["overlay-score", "--project", p, "--bookmark", "Base", "--screenshot", shifted, "--json"]);
+      expect(worse.status).toBe(0);
+      const ws = JSON.parse(worse.stdout).data.score as number;
+      expect(ws).toBeLessThan(100);
+      expect(ws).toBeGreaterThan(0);
+      expect(run(["overlay-score", "--project", p, "--bookmark", "Nope", "--screenshot", same, "--json"]).status).toBe(2);
+      expect(run(["overlay-score", "--project", p, "--bookmark", "Base", "--screenshot", same, "--size", "3"]).status).toBe(2);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

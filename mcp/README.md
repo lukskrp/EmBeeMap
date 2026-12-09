@@ -64,8 +64,7 @@ array-place --project F --brick ID --at x,y,z --along dx,dy,dz --count N [--rows
 stamp-place --project F --stamp NAME --at x,y,z [--yaw N] [--allow-overlaps] [--dry-run] (--out F | --in-place | --stdout)
 mirror-brushes --project F --axis x|y [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--dry-run] (--out F | --in-place | --stdout)
 pack-project --project F --out F.pk3 [--bsp F.bsp] [--long-name T] [--fraglimit N]
-run --project F --recipe R.json [--dry-run] (--out F | --in-place | --stdout)
-selection-save --project F --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)
+run --project F --recipe R.json [--dry-run] (--out F | --in-place | --stdout)selection-save --project F --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)
 selection-list --project F
 selection-delete --project F --name NAME (--out F | --in-place)
 waypoint-add --project F --at x,y,z [--flags N] [--weight N] (--out F | --in-place | --stdout)
@@ -73,6 +72,7 @@ waypoint-list --project F
 waypoint-link --project F --a ID --b ID [--force-jump] (--out F | --in-place | --stdout)
 waypoint-delete --project F --id ID (--out F | --in-place | --stdout)
 waypoint-validate --project F
+overlay-score --project F --bookmark NAME --screenshot F.png [--reference NAME] [--size N]
 snapshot-save --project F --name NAME
 snapshot-list --project F
 snapshot-restore --project F --name NAME (--out F | --in-place)
@@ -133,7 +133,21 @@ Supported step ops: all mutating builders (`place-*`, `brush-box`,
 `waypoint-add/link/delete`) plus read-only
 `validate` / `inspect` checkpoints. `pack-project` is excluded (different
 artifact — pack separately). Waypoint reads (`waypoint-list`,
-`waypoint-validate`) are CLI/MCP-only, not recipe steps.
+`waypoint-validate`) and `overlay-score` are CLI/MCP-only, not recipe steps.
+
+## Overlay scoring (camera bookmarks)
+
+```sh
+node mcp/dist/cli.js overlay-score --project m.embeemap.json --bookmark Base --screenshot shot.png
+```
+
+Grades a screenshot (8-bit non-interlaced PNG) against the project's
+reference overlay at a named camera bookmark: 0–100 edge-alignment
+heuristic (70% Sobel cosine + 30% edge-pixel IoU on a 64×64 grid,
+`--size 8..256` overrides). The bookmark pose rides along in the output so
+an agent can reproduce the framing, re-screenshot, and iterate. Reference
+art resolves from `reference/` next to the project; `--reference NAME`
+picks one when several are listed.
 
 ## Named selections (--sel)
 
