@@ -4,7 +4,7 @@
   "private": true,
   "description": "Headless CLI (+ future MCP server) for EmBeeMap map projects. Operates on .embeemap.json via the app's pure lib/ — never the UI store.",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "engines": {
     "node": ">=20"
   },
