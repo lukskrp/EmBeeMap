@@ -35,6 +35,8 @@ describe("room detection v1", () => {
     expect(r.floorZ).toBe(0);
     expect(r.brushIndices).toHaveLength(4); // the four walls, not the floor
     expect(r.quads.length).toBeGreaterThan(100);
+    expect(scan.doors).toHaveLength(0); // fully sealed — no gaps
+    expect(scan.walls).toHaveLength(4);
     expect(scan.notes.join(" ")).toContain("slice z=");
   });
 
@@ -53,6 +55,12 @@ describe("room detection v1", () => {
     expect(scan.rooms[0].kind).toBe("room");
     expect(scan.rooms[0].enclosure).toBeGreaterThan(0.75);
     expect(scan.rooms[0].enclosure).toBeLessThan(1);
+    // The 128-wide gap is detected as one door, sitting in the north wall.
+    expect(scan.doors).toHaveLength(1);
+    expect(scan.doors[0].id).toBe("door-1");
+    expect(scan.doors[0].cx).toBeCloseTo(0, 0);
+    expect(scan.doors[0].cy).toBeGreaterThan(200);
+    expect(scan.doors[0].w).toBeLessThanOrEqual(128 + 32);
   });
 
   it("reads an open-ended hall as a corridor, not a room", () => {
@@ -75,8 +83,7 @@ describe("room detection v1", () => {
     expect(scan.notes.join(" ")).toContain("no wall-height geometry");
   });
 
-  it("splits two rooms sharing a walled divider, deterministically", () => {
-    // 528x496 shell split mid-way by a 16-thick divider with a 128 gap.
+  it("splits two rooms sharing a walled divider, deterministically", () => {    // 528x496 shell split mid-way by a 16-thick divider with a 128 gap.
     // Halves are 528x248 (aspect ~2.1): rooms, not corridors.
     const doc = docOf([
       [[-280, -272, -16], [280, 272, 0]], // floor
@@ -94,6 +101,9 @@ describe("room detection v1", () => {
     expect(a.rooms.map((r) => r.id)).toEqual(["room-1", "room-2"]);
     // Sorted bottom-to-top by first cell: the south half comes first.
     expect(a.rooms[0].cy).toBeLessThan(a.rooms[1].cy);
+    // One divider gap = one shared door at the middle.
+    expect(a.doors).toHaveLength(1);
+    expect(Math.abs(a.doors[0].cx)).toBeLessThanOrEqual(64);
     expect(JSON.stringify(a.rooms)).toBe(JSON.stringify(b.rooms));
   });
 });

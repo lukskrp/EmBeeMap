@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useProject } from "../store";
 import { LAYER_DEFS, defaultLayers, layerOf, type LayerId } from "../lib/layers";
 import { detectRooms } from "../lib/rooms";
+import { roomDiagramCanvas, roomDiagramSvg } from "../lib/roomsExport";
 
 export default function LayersTab() {
   const mapDoc = useProject((s) => s.mapDoc);
@@ -20,12 +21,41 @@ export default function LayersTab() {
   const setSketch = useProject((s) => s.setSketch);
   const clearSelection = useProject((s) => s.clearSelection);
   const toggleWorldBrush = useProject((s) => s.toggleWorldBrush);
+  const setActiveRoomId = useProject((s) => s.setActiveRoomId);
 
   // B2 rooms: detected only while sketch mode is on (same gate as the fills).
-  const rooms = useMemo(
-    () => (sketch ? detectRooms(mapDoc).rooms : []),
+  const scan = useMemo(
+    () => (sketch ? detectRooms(mapDoc) : null),
     [mapDoc, sketch]
   );
+  const rooms = scan?.rooms ?? [];
+  const doors = scan?.doors ?? [];
+
+  /** B4: download the room diagram (SVG text or PNG raster). */
+  const exportDiagram = (format: "svg" | "png") => {
+    if (!scan) return;
+    const base = `${mapDoc.mapName || "mymap"}-diagram`;
+    if (format === "svg") {
+      const text = roomDiagramSvg(mapDoc, scan);
+      const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${base}.svg`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } else {
+      const canvas = roomDiagramCanvas(mapDoc, scan);
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${base}.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      }, "image/png");
+    }
+  };
 
   const counts = useMemo(() => {
     const c = {} as Record<LayerId, number>;
@@ -58,8 +88,8 @@ export default function LayersTab() {
       </label>
       {sketch && (
         <div style={{ marginBottom: 8, border: "1px solid #2a2f37", borderRadius: 6, padding: 6 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }} title="2D flood-fill on a wall-height slice (eye level). ≥270° walled reads as a room; open ends read as corridors.">
-            Rooms {rooms.length > 0 && <span style={{ color: "#9aa", fontWeight: 400 }}>({rooms.length})</span>}
+          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }} title="2D flood-fill on a wall-height slice (eye level). ≥270° walled reads as a room; open ends read as corridors. Diamonds in the viewport mark detected doors.">
+            Rooms {rooms.length > 0 && <span style={{ color: "#9aa", fontWeight: 400 }}>({rooms.length} · {doors.length} door{doors.length === 1 ? "" : "s"})</span>}
           </div>
           {rooms.length === 0 && (
             <div style={{ fontSize: 11, color: "#9aa" }}>No enclosed spaces at eye level — build walls around a floor.</div>
@@ -72,13 +102,20 @@ export default function LayersTab() {
               <button
                 className="secondary"
                 style={{ fontSize: 11, flexShrink: 0 }}
-                title={`select the ${r.brushIndices.length} bounding walls (click the fill in sketch view for the same)`}
-                onClick={() => { clearSelection(); for (const bi of r.brushIndices) toggleWorldBrush(bi, true); }}
+                title={`select the ${r.brushIndices.length} bounding walls + draw dimensions (click the fill in sketch view for the same)`}
+                onClick={() => { clearSelection(); for (const bi of r.brushIndices) toggleWorldBrush(bi, true); setActiveRoomId(r.id); }}
               >
                 select
               </button>
             </div>
           ))}
+          {rooms.length > 0 && (
+            <div style={{ display: "flex", gap: 6, marginTop: 6 }} title="Top-down diagram: white bg, black walls, pastel rooms, names, doors. For sharing/feedback.">
+              <button className="secondary" style={{ fontSize: 11 }} onClick={() => exportDiagram("svg")}>SVG</button>
+              <button className="secondary" style={{ fontSize: 11 }} onClick={() => exportDiagram("png")}>PNG</button>
+              <span style={{ fontSize: 11, color: "#9aa", alignSelf: "center" }}>export diagram</span>
+            </div>
+          )}
         </div>
       )}
       {LAYER_DEFS.map((d) => {

@@ -37,12 +37,15 @@ import { pointInBrush, pushOut, resolvePath, SimEngine, type SimSide } from "../
 import { getThumbnailUrl } from "../lib/assets";
 import { isModelRef, modelBasename, modelKeyFromRef, MODEL_DROP_CLASSNAME } from "../lib/modelPlace";
 import { isStampRef, stampIdFromRef } from "../lib/stamps";
-import { detectRooms, ROOM_COLORS, type Room } from "../lib/rooms";
+import { detectRooms, ROOM_COLORS, type DoorGap, type Room, type RoomScan } from "../lib/rooms";
 import { getModelView, modelCacheVersion, peekModelGeometry, peekModelView } from "../lib/models/cache";
 import SimHud from "./SimHud";
 
 /** Shared empty rooms array (stable identity so memo/effects don't churn). */
 const EMPTY_ROOMS: Room[] = [];
+const EMPTY_DOORS: DoorGap[] = [];
+const EMPTY_WALLS: { minX: number; minY: number; maxX: number; maxY: number }[] = [];
+const EMPTY_SCAN: RoomScan = { rooms: EMPTY_ROOMS, doors: EMPTY_DOORS, walls: EMPTY_WALLS, step: 16, eyeZ: 0, notes: [] };
 
 function makeTag(text: string, sub: string, color: string): THREE.Sprite {
   const c = document.createElement("canvas");
@@ -321,9 +324,15 @@ export default function Viewport() {
   const [dropHit, setDropHit] = useState<DropHit | null>(null);
   // B2 rooms: detected only while sketch mode is on (pure detectRooms call,
   // memoized on the doc). Fills render below; the Layers tab lists them.
-  const rooms = useMemo(() => sketch ? detectRooms(mapDoc).rooms : EMPTY_ROOMS, [mapDoc, sketch]);
+  // B3: doors ride the same scan; the active room gets a bbox outline.
+  const scan = useMemo(() => sketch ? detectRooms(mapDoc) : EMPTY_SCAN, [mapDoc, sketch]);
+  const rooms = scan.rooms;
   const roomsRef = useRef<Room[]>([]);
   roomsRef.current = rooms;
+  const doorsRef = useRef<DoorGap[]>([]);
+  doorsRef.current = scan.doors;
+  const activeRoomId = useProject((s) => s.activeRoomId);
+  const outlineRef = useRef<THREE.LineSegments | null>(null);
   // Imported-model meshes resolve async (parse on demand, cached by key);
   // each resolution bumps the tick so scene + ghost rebuild with real geometry.
   const [modelTick, setModelTick] = useState(0);
@@ -727,7 +736,9 @@ export default function Viewport() {
     // B2 room fills (sketch only): one flat pastel mesh per room at floor+1,
     // pickable by roomId (click selects the bounding walls). Deliberately NOT
     // in the hl registry — the highlight pass must never recolor fills.
+    // B3: name tags (name + WxD + area), door diamonds, active-room outline.
     if (sketch && layers.world.visible && !layers.world.locked) {
+      const m1 = (u: number): string => (u / 39.37).toFixed(1);
       rooms.forEach((room, ri) => {
         const pos: number[] = [];
         for (const q of room.quads) {
@@ -737,18 +748,36 @@ export default function Viewport() {
             q.x0, q.y0, z, q.x1, q.y1, z, q.x0, q.y1, z
           );
         }
-        if (!pos.length) return;
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-        geo.computeVertexNormals();
-        const mesh = new THREE.Mesh(
-          geo,
-          new THREE.MeshBasicMaterial({ color: ROOM_COLORS[ri % ROOM_COLORS.length] })
-        );
-        mesh.userData.roomId = room.id;
-        pickables.push(mesh);
-        group.add(mesh);
+        if (pos.length) {
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+          geo.computeVertexNormals();
+          const mesh = new THREE.Mesh(
+            geo,
+            new THREE.MeshBasicMaterial({ color: ROOM_COLORS[ri % ROOM_COLORS.length] })
+          );
+          mesh.userData.roomId = room.id;
+          pickables.push(mesh);
+          group.add(mesh);
+        }
+        // Name + dimensions tag (sprites face the camera, so it reads in the
+        // 3/4 view and flat in the plan inset alike). Click selects the room.
+        const rw = Math.round(room.bbox.maxX - room.bbox.minX);
+        const rh = Math.round(room.bbox.maxY - room.bbox.minY);
+        const tag = makeTag(room.name, `${rw}×${rh}u · ${m1(rw)}×${m1(rh)}m`, "#1F2937");
+        tag.position.set(room.cx, room.cy, room.floorZ + 96);
+        tag.userData.roomId = room.id;
+        pickables.push(tag);
+        group.add(tag);
       });
+      for (const d of doorsRef.current) {
+        const s = Math.max(d.w, d.h, 32) * 0.35;
+        const dg = new THREE.PlaneGeometry(s * 2, s * 2);
+        const dm = new THREE.Mesh(dg, new THREE.MeshBasicMaterial({ color: SKETCH_INK, side: THREE.DoubleSide }));
+        dm.rotation.z = Math.PI / 4;
+        dm.position.set(d.cx, d.cy, d.floorZ + 1);
+        group.add(dm);
+      }
     }
     hlRef.current = hl;
 
@@ -1561,6 +1590,7 @@ export default function Viewport() {
         if (room) {
           if (!additive) st.clearSelection();
           for (const bi of room.brushIndices) st.toggleWorldBrush(bi, true);
+          st.setActiveRoomId(room.id);
           return;
         }
       }
@@ -2146,6 +2176,42 @@ export default function Viewport() {
       }
     }
   }, [selectedIdsKey, selectedWorldKey, brushTintKey, showTextures, tintInTextured, sketch]);
+
+  // B3 active-room outline: bbox rectangle at floor+2, no scene rebuild —
+  // this effect alone adds/removes one LineSegments on room pick.
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (outlineRef.current) {
+      try {
+        scene?.remove(outlineRef.current);
+        outlineRef.current.geometry.dispose();
+        (outlineRef.current.material as THREE.Material).dispose();
+      } catch { /* already gone with a rebuilt scene */ }
+      outlineRef.current = null;
+    }
+    if (!scene || !sketch) return;
+    const active = rooms.find((r) => r.id === activeRoomId);
+    if (!active) return;
+    const b = active.bbox, z = active.floorZ + 2;
+    const og = new THREE.BufferGeometry();
+    og.setAttribute("position", new THREE.Float32BufferAttribute([
+      b.minX, b.minY, z, b.maxX, b.minY, z,
+      b.maxX, b.minY, z, b.maxX, b.maxY, z,
+      b.maxX, b.maxY, z, b.minX, b.maxY, z,
+      b.minX, b.maxY, z, b.minX, b.minY, z,
+    ], 3));
+    const lines = new THREE.LineSegments(og, new THREE.LineBasicMaterial({ color: SELECTION_BLUE }));
+    outlineRef.current = lines;
+    scene.add(lines);
+    return () => {
+      try {
+        sceneRef.current?.remove(lines);
+        og.dispose();
+        (lines.material as THREE.Material).dispose();
+      } catch { /* scene already rebuilt */ }
+      if (outlineRef.current === lines) outlineRef.current = null;
+    };
+  }, [activeRoomId, rooms, sketch]);
 
   // Build ghost: translucent draft box, follows the drag on any plane.
   // Cut mode: flat rect outline on the picked face plane (green = In keep,

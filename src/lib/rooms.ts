@@ -19,6 +19,18 @@ import { brushBBox } from "./gizmo";
 export interface RoomQuad { x0: number; y0: number; x1: number; y1: number }
 export interface RoomRect { minX: number; minY: number; maxX: number; maxY: number }
 
+/** B3: a sealed doorway gap (small closed-minus-solid blob). */
+export interface DoorGap {
+  /** Editor-only id ("door-1"), deterministic per scan. */
+  id: string;
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  floorZ: number;
+  cells: number;
+}
+
 export type RoomKind = "room" | "corridor" | "alcove";
 
 export interface Room {
@@ -44,6 +56,10 @@ export interface Room {
 
 export interface RoomScan {
   rooms: Room[];
+  /** B3/B4: sealed doorway gaps (small plugs that split rooms). */
+  doors: DoorGap[];
+  /** B4: covering wall footprints at the slice (black rects in the export). */
+  walls: RoomRect[];
   /** Grid + slice used, for the Layers readout and tests. */
   step: number;
   eyeZ: number;
@@ -112,7 +128,7 @@ export function detectRooms(mapDoc: MapDoc): RoomScan {
     try { return brushBBox(b); } catch { return null; }
   });
   const valid = bbs.map((bb, i) => (bb ? i : -1)).filter((i) => i >= 0);
-  if (!valid.length) return { rooms: [], step: 16, eyeZ: 0, notes: ["no world brushes"] };
+  if (!valid.length) return { rooms: [], doors: [], walls: [], step: 16, eyeZ: 0, notes: ["no world brushes"] };
 
   let minZ = Infinity;
   for (const i of valid) minZ = Math.min(minZ, bbs[i]!.min[2]);
@@ -121,7 +137,7 @@ export function detectRooms(mapDoc: MapDoc): RoomScan {
 
   const covering = valid.filter((i) => bbs[i]!.min[2] <= eyeZ && eyeZ <= bbs[i]!.max[2]);
   if (!covering.length) {
-    return { rooms: [], step: 16, eyeZ, notes: [...notes, "no wall-height geometry at eye level"] };
+    return { rooms: [], doors: [], walls: [], step: 16, eyeZ, notes: [...notes, "no wall-height geometry at eye level"] };
   }
 
   let ux0 = Infinity, uy0 = Infinity, ux1 = -Infinity, uy1 = -Infinity;
@@ -167,6 +183,7 @@ export function detectRooms(mapDoc: MapDoc): RoomScan {
   const CLOSE_R = 4; // cells at 16u step = 64u seal radius
   const closed = closeGrid(solid, nx, ny, step > 16 ? 2 : CLOSE_R);
   const plugMax = step > 16 ? 100 : 400; // max cells of a real door plug
+  const doors: DoorGap[] = [];
   const plugSeen = new Uint8Array(nx * ny);
   const plug = new Uint8Array(nx * ny);
   for (let c = 0; c < nx * ny; c++) {
@@ -186,7 +203,29 @@ export function detectRooms(mapDoc: MapDoc): RoomScan {
         if (n >= 0 && closed[n] && !solid[n] && !plugSeen[n]) { plugSeen[n] = 1; st.push(n); }
       }
     }
-    if (blob.length <= plugMax) for (const q of blob) plug[q] = 1;
+    if (blob.length <= plugMax) {
+      for (const q of blob) plug[q] = 1;
+      // B3: record the doorway gap (bbox + centroid + floor) for markers/export.
+      let dminX = Infinity, dminY = Infinity, dmaxX = -Infinity, dmaxY = -Infinity;
+      for (const q of blob) {
+        const ix = q % nx, iy = (q / nx) | 0;
+        dminX = Math.min(dminX, x0 + ix * step); dminY = Math.min(dminY, y0 + iy * step);
+        dmaxX = Math.max(dmaxX, x0 + (ix + 1) * step); dmaxY = Math.max(dmaxY, y0 + (iy + 1) * step);
+      }
+      let dfloor = minZ;
+      for (const i of valid) {
+        const bb = bbs[i]!;
+        if (bb.max[2] > eyeZ || bb.max[2] <= dfloor) continue;
+        if (bb.max[0] < dminX || bb.min[0] > dmaxX || bb.max[1] < dminY || bb.min[1] > dmaxY) continue;
+        dfloor = bb.max[2];
+      }
+      doors.push({
+        id: `door-${doors.length + 1}`,
+        cx: (dminX + dmaxX) / 2, cy: (dminY + dmaxY) / 2,
+        w: dmaxX - dminX, h: dmaxY - dminY,
+        floorZ: dfloor, cells: blob.length,
+      });
+    }
     else notes.push(`kept 1 wide opening unplugged (${blob.length} cells)`);
   }
   const blocked = new Uint8Array(nx * ny);
@@ -319,5 +358,11 @@ export function detectRooms(mapDoc: MapDoc): RoomScan {
     });
   });
 
-  return { rooms, step, eyeZ, notes };
+  // B4: covering wall footprints at the slice (black rects in the export).
+  const walls: RoomRect[] = covering.map((i) => {
+    const bb = bbs[i]!;
+    return { minX: bb.min[0], minY: bb.min[1], maxX: bb.max[0], maxY: bb.max[1] };
+  });
+
+  return { rooms, doors, walls, step, eyeZ, notes };
 }

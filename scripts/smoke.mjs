@@ -510,6 +510,18 @@ try {
     await page.getByRole("button", { name: "layers", exact: true }).click();
     await page.waitForTimeout(500);
     if (await page.getByText("Room 1", { exact: false }).count() === 0) errors.push("rooms list missing Room 1 in sketch view");
+    // B4: SVG diagram downloads with a sensible filename.
+    try {
+      const [dl] = await Promise.all([
+        page.waitForEvent("download", { timeout: 15000 }),
+        page.getByRole("button", { name: "SVG", exact: true }).click(),
+      ]);
+      const fname = dl.suggestedFilename();
+      if (!fname.endsWith("-diagram.svg")) errors.push(`diagram download misnamed: ${fname}`);
+      await dl.path();
+    } catch (e) {
+      errors.push(`diagram export failed: ${String(e).split("\n")[0]}`);
+    }
     await page.screenshot({ path: "scripts/smoke-sketch.png" });
     await sketchBox.uncheck();
     await page.waitForTimeout(1000);

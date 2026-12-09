@@ -255,6 +255,10 @@ interface ProjectState {
   /** 2D plan inset (top-down ortho following the camera target). View-only. */
   planInset: boolean;
   setPlanInset: (v: boolean) => void;
+  /** B3: room whose dimensions are drawn (bbox outline + WxD tag). Set by
+   * clicking a fill or the Layers select button; view-only, not persisted. */
+  activeRoomId: string | null;
+  setActiveRoomId: (id: string | null) => void;
   /** Plan inset half-extent in world units. */
   planHalf: number;
   setPlanHalf: (v: number) => void;
@@ -1326,6 +1330,8 @@ export const useProject = create<ProjectState>((set) => ({
   setXray: (xray) => set({ xray }),
   planInset: false,
   setPlanInset: (planInset) => set({ planInset }),
+  activeRoomId: null,
+  setActiveRoomId: (activeRoomId) => set({ activeRoomId }),
   planHalf: 1200,
   setPlanHalf: (planHalf) => set({ planHalf: Math.min(4000, Math.max(300, Math.round(planHalf))) }),
   moveDialogOpen: false,
