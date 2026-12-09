@@ -243,3 +243,37 @@ export function waypointNodeSupported(solids: Brush[], pos: [number, number, num
   }
   return false;
 }
+
+/** D4 export: the game reads at most this many bytes of botroutes/<map>.wnt. */
+export const WAYPOINT_EXPORT_LIMIT = 524288;
+
+/**
+ * Serialize a waypoint graph to the JKA .wnt text format, byte-compatible in
+ * spirit with in-game bot_wp_save output (index flags weight (x y z)
+ * { neighbors } disttonext, %f floats, `-999` force-jump suffixes).
+ * Indices are dense 0..N-1 in creation order; disttonext is the distance to
+ * the next node (0 for the last). Returns "" for an empty graph (pack skips it).
+ */
+export function serializeWaypointNetwork(graph: WaypointGraph): string {
+  const nodes = graph.nodes;
+  if (!nodes.length) return "";
+  const f6 = (n: number): string => {
+    if (!Number.isFinite(n)) return "0.000000";
+    const s = n.toFixed(6);
+    return s === "-0.000000" ? "0.000000" : s;
+  };
+  const lines = nodes.map((nd, i) => {
+    const nbrs = nd.links
+      .map((l) => {
+        const j = nodes.findIndex((m) => m.id === l.to);
+        return j < 0 ? null : l.forceJump ? `${j}-999` : `${j}`;
+      })
+      .filter((x): x is string => x !== null);
+    const next = nodes[i + 1];
+    const dist = next
+      ? Math.hypot(next.pos[0] - nd.pos[0], next.pos[1] - nd.pos[1], next.pos[2] - nd.pos[2])
+      : 0;
+    return `${i} ${Math.floor(nd.flags)} ${f6(nd.weight)} (${f6(nd.pos[0])} ${f6(nd.pos[1])} ${f6(nd.pos[2])}) {${nbrs.length ? ` ${nbrs.join(" ")} ` : " "}} ${f6(dist)}`;
+  });
+  return lines.join("\n") + "\n";
+}

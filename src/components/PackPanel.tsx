@@ -166,7 +166,7 @@ export default function PackPanel() {
             await installToGameDir(gameDir!, `maps/${siege.mapName}.siege`, siegeRes.text);
             const arena = build.manifest.find((m) => m.path === `scripts/${siege.mapName}.arena`);
             if (arena) await installToGameDir(gameDir!, arena.path, new TextDecoder().decode(build.entries[arena.path]));
-            for (const m of build.manifest.filter((x) => x.path.startsWith("ext_data/"))) {
+            for (const m of build.manifest.filter((x) => x.path.startsWith("ext_data/") || x.path.startsWith("botroutes/"))) {
               await installToGameDir(gameDir!, m.path, build.entries[m.path]);
             }
             if (includeMapSource) await installToGameDir(gameDir!, `maps/${mapDoc.mapName}.map`, serializeMap(mapDoc));

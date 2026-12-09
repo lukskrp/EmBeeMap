@@ -68,6 +68,11 @@ run --project F --recipe R.json [--dry-run] (--out F | --in-place | --stdout)
 selection-save --project F --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)
 selection-list --project F
 selection-delete --project F --name NAME (--out F | --in-place)
+waypoint-add --project F --at x,y,z [--flags N] [--weight N] (--out F | --in-place | --stdout)
+waypoint-list --project F
+waypoint-link --project F --a ID --b ID [--force-jump] (--out F | --in-place | --stdout)
+waypoint-delete --project F --id ID (--out F | --in-place | --stdout)
+waypoint-validate --project F
 snapshot-save --project F --name NAME
 snapshot-list --project F
 snapshot-restore --project F --name NAME (--out F | --in-place)
@@ -124,9 +129,11 @@ Supported step ops: all mutating builders (`place-*`, `brush-box`,
 `delete-entity`, `sky-set/generate`, `siege-*`, `teamconfig-*`,
 `worldspawn-set`, `paint-faces`, `capture-zone`, `dressing-follow`,
 `align/distribute-brushes`, `array-place`, `overlap-resolve`,
-`selection-save/delete`, `stamp-place`, `mirror-brushes`) plus read-only
+`selection-save/delete`, `stamp-place`, `mirror-brushes`,
+`waypoint-add/link/delete`) plus read-only
 `validate` / `inspect` checkpoints. `pack-project` is excluded (different
-artifact — pack separately).
+artifact — pack separately). Waypoint reads (`waypoint-list`,
+`waypoint-validate`) are CLI/MCP-only, not recipe steps.
 
 ## Named selections (--sel)
 

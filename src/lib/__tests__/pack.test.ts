@@ -81,4 +81,29 @@ describe("pack", () => {
     expect(build.errors.join()).toMatch(/no team config/);
     expect(build.warnings.join()).toMatch(/no \.bsp/);
   });
+
+  it("packs waypoint nodes as a botroutes/<map>.wnt sidecar, and skips empty graphs", () => {
+    const map = buildSampleMap("samplemap");
+    const withWp = {
+      ...map,
+      waypoints: { nodes: [
+        { id: "wp_1", pos: [0, 0, 0] as [number, number, number], flags: 0, weight: 0, links: [{ to: "wp_2", forceJump: false }] },
+        { id: "wp_2", pos: [300, 0, 0] as [number, number, number], flags: 0, weight: 0, links: [{ to: "wp_1", forceJump: false }] },
+      ] },
+    };
+    const build = buildPack(withWp, buildSampleSiege("samplemap"), teamConfigs(), {
+      includeMapSource: false, bsp: null, arenaLongName: "Sample", arenaType: "MB", extras: [],
+    });
+    expect(build.errors).toEqual([]);
+    const wnt = build.manifest.find((m) => m.path === "botroutes/samplemap.wnt");
+    expect(wnt?.source).toBe("generated");
+    const text = new TextDecoder().decode(build.entries["botroutes/samplemap.wnt"]);
+    expect(text.trim().split("\n")).toHaveLength(2);
+    expect(text).toContain("{ 1 }");
+    // empty graph: no sidecar at all
+    const bare = buildPack(buildSampleMap("samplemap"), buildSampleSiege("samplemap"), teamConfigs(), {
+      includeMapSource: false, bsp: null, arenaLongName: "Sample", arenaType: "MB", extras: [],
+    });
+    expect(bare.manifest.map((m) => m.path)).not.toContain("botroutes/samplemap.wnt");
+  });
 });

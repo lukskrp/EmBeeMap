@@ -14,6 +14,7 @@ import type { TeamConfig } from "../types/teamconfig";
 import { exportSiege } from "./siegeExport";
 import { serializeMbtc } from "./mbtc";
 import { serializeMap } from "./mapParser";
+import { serializeWaypointNetwork, WAYPOINT_EXPORT_LIMIT } from "./waypoints";
 import type { IcarusScript } from "../types/icarus";
 import { exportBlueprint, exportGuide } from "./icarus";
 import { skyPackFiles } from "./sky";
@@ -121,6 +122,19 @@ export function buildPack(
 
   if (opts.includeMapSource) {
     put(`maps/${mapDoc.mapName}.map`, serializeMap(mapDoc), "generated", "source (optional; not needed by clients)");
+  }
+
+  // D4: bot routes ride along as a generated text sidecar (JKA .wnt format).
+  // Inert in MB2 (no bots read it), live in base JKA + EmBeeSim dummies.
+  const wpNodes = mapDoc.waypoints?.nodes ?? [];
+  if (wpNodes.length > 0) {
+    const wnt = serializeWaypointNetwork({ nodes: wpNodes });
+    const bytes = enc.encode(wnt);
+    if (bytes.length > WAYPOINT_EXPORT_LIMIT) {
+      warnings.push(`botroutes/${siege.mapName}.wnt would exceed the 512KB game read limit — excluded from pack`);
+    } else {
+      put(`botroutes/${siege.mapName}.wnt`, bytes, "generated", "bot routes (JKA .wnt; inert in MB2)");
+    }
   }
 
   if (opts.bsp) {

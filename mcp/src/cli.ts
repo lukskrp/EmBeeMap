@@ -41,6 +41,7 @@ import { packProjectOp } from "./ops/pack";
 import { loadProjectFile } from "./project";
 import { readFileSync } from "node:fs";
 import { selectionSaveOp, selectionListOp, selectionDeleteOp, selectionSaveArgs } from "./ops/selections";
+import { waypointAddOp, waypointDeleteOp, waypointLinkOp, waypointListOp, waypointValidateOp } from "./ops/waypoints";
 import { parseRecipe, runRecipeSteps, RecipeStepError, type RecipeStepResult } from "./ops/recipe";
 import { stampPlaceOp, mirrorBrushesOp } from "./ops/stamp";
 import { snapshotSaveOp, snapshotListOp, snapshotRestoreOp, snapshotDeleteOp } from "./ops/snapshots";
@@ -163,6 +164,11 @@ usage: embee [--json] <command> [options]
   selection-save --project F --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)
   selection-list --project F
   selection-delete --project F --name NAME (--out F | --in-place)
+  waypoint-add --project F --at x,y,z [--flags N] [--weight N] (--out F | --in-place | --stdout)
+  waypoint-list --project F
+  waypoint-link --project F --a ID --b ID [--force-jump] (--out F | --in-place | --stdout)
+  waypoint-delete --project F --id ID (--out F | --in-place | --stdout)
+  waypoint-validate --project F
   snapshot-save --project F --name NAME
   snapshot-list --project F
   snapshot-restore --project F --name NAME (--out F | --in-place)
@@ -219,6 +225,11 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "selection-save": "usage: embee [--json] selection-save --project <file> --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)",
   "selection-list": "usage: embee [--json] selection-list --project <file>",
   "selection-delete": "usage: embee [--json] selection-delete --project <file> --name NAME (--out F | --in-place)",
+  "waypoint-add": "usage: embee [--json] waypoint-add --project <file> --at x,y,z [--flags N] [--weight N] (--out F | --in-place | --stdout)",
+  "waypoint-list": "usage: embee [--json] waypoint-list --project <file>",
+  "waypoint-link": "usage: embee [--json] waypoint-link --project <file> --a ID --b ID [--force-jump] (--out F | --in-place | --stdout)",
+  "waypoint-delete": "usage: embee [--json] waypoint-delete --project <file> --id ID (--out F | --in-place | --stdout)",
+  "waypoint-validate": "usage: embee [--json] waypoint-validate --project <file>",
   "snapshot-save": "usage: embee [--json] snapshot-save --project <file> --name NAME",
   "snapshot-list": "usage: embee [--json] snapshot-list --project <file>",
   "snapshot-restore": "usage: embee [--json] snapshot-restore --project <file> --name NAME (--out F | --in-place)",
@@ -1705,6 +1716,72 @@ async function main(): Promise<number> {
         const { envelope } = runMutating(cmd, opts, (proj) => selectionDeleteOp(proj, { name }));
         finishMutating(envelope, flags.json, false);
         return envelope.ok ? 0 : 1;
+      }
+      case "waypoint-add": {
+        checkOpts(opts, cmd, ["project", "at", "flags", "weight", "out", "in-place", "stdout"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const at = optString(opts, "at");
+        if (!at) throw new CodedError("USAGE", "missing --at x,y,z");
+        const flagsRaw = optString(opts, "flags");
+        const weightRaw = optString(opts, "weight");
+        const flagBits = flagsRaw === undefined ? undefined : parseNumber(flagsRaw, "--flags");
+        const wpWeight = weightRaw === undefined ? undefined : parseNumber(weightRaw, "--weight");
+        if (flagBits !== undefined && (!Number.isInteger(flagBits) || flagBits < 0)) throw new CodedError("USAGE", "--flags must be a non-negative integer bitmask");
+        if (wpWeight !== undefined && (!Number.isFinite(wpWeight) || wpWeight < 0)) throw new CodedError("USAGE", "--weight must be a non-negative number");
+        const { envelope } = runMutating(cmd, opts, (proj) =>
+          waypointAddOp(proj, { at: parseVec3(at, "--at", true), flags: flagBits, weight: wpWeight }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "waypoint-list": {
+        checkOpts(opts, cmd, ["project"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true, data: waypointListOp(proj),
+          error: null, code: null, validation: validateNow(proj.file),
+        };
+        if (flags.json) console.log(JSON.stringify(env));
+        else printHuman(cmd, env, {});
+        return 0;
+      }
+      case "waypoint-link": {
+        checkOpts(opts, cmd, ["project", "a", "b", "force-jump", "out", "in-place", "stdout"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const a = optString(opts, "a");
+        const b = optString(opts, "b");
+        if (!a) throw new CodedError("USAGE", "missing --a ID");
+        if (!b) throw new CodedError("USAGE", "missing --b ID");
+        const { envelope } = runMutating(cmd, opts, (proj) =>
+          waypointLinkOp(proj, { a, b, forceJump: optFlag(opts, "force-jump") === true }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "waypoint-delete": {
+        checkOpts(opts, cmd, ["project", "id", "out", "in-place", "stdout"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const id = optString(opts, "id");
+        if (!id) throw new CodedError("USAGE", "missing --id ID");
+        const { envelope } = runMutating(cmd, opts, (proj) => waypointDeleteOp(proj, { id }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return envelope.ok ? 0 : 1;
+      }
+      case "waypoint-validate": {
+        checkOpts(opts, cmd, ["project"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true, data: waypointValidateOp(proj),
+          error: null, code: null, validation: validateNow(proj.file),
+        };
+        if (flags.json) console.log(JSON.stringify(env));
+        else printHuman(cmd, env, {});
+        return 0;
       }
       case "snapshot-save": {
         checkOpts(opts, cmd, ["project", "name"]);

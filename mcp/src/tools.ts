@@ -44,6 +44,7 @@ import {
 import { parseRecipe, runRecipeSteps, RecipeStepError } from "./ops/recipe";
 import { selectionSaveOp, selectionListOp, selectionDeleteOp, selectionSaveArgs } from "./ops/selections";
 import { snapshotSaveOp, snapshotListOp, snapshotRestoreOp, snapshotDeleteOp } from "./ops/snapshots";
+import { waypointAddOp, waypointDeleteOp, waypointLinkOp, waypointListOp, waypointValidateOp } from "./ops/waypoints";
 import { serializeProject } from "../../src/lib/projectFile";
 
 export interface ToolDef {
@@ -70,7 +71,7 @@ const WRITE = {
 export const TOOLS: ToolDef[] = [
   {
     name: "project_pack",
-    description: "Build a GameData-ready .pk3 from the project (siege + arena + both teamconfigs + bundled CC0 textures + generated skies). Pass the compiled BSP path to include maps/<name>.bsp. Refuses on validation errors.",
+    description: "Build a GameData-ready .pk3 from the project (siege + arena + both teamconfigs + bundled CC0 textures + generated skies + botroutes/<map>.wnt when waypoints exist). Pass the compiled BSP path to include maps/<name>.bsp. Refuses on validation errors.",
     inputSchema: { type: "object", properties: {
       project: PROJECT, out: s("output .pk3 path"), bsp: s("optional compiled .bsp to attach"),
       longName: s("arena long name"), arenaType: s("arena type, default MB"), fraglimit: { type: "integer" },
@@ -619,6 +620,40 @@ export const TOOLS: ToolDef[] = [
     name: "snapshot_delete",
     description: "Delete a saved snapshot sidecar.",
     inputSchema: { type: "object", properties: { project: PROJECT, name: s("snapshot name") }, required: ["project", "name"] },
+  },
+  {
+    name: "waypoint_add",
+    description: "Drop a bot-route waypoint node at a point (auto-links to the nearest node within 400u, like the game). Returns the new id and its links.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      at: vec("node position [x,y,z]"),
+      flags: { type: "integer", minimum: 0, description: "JKA WPFLAG bitmask (default 0)" },
+      weight: { type: "number", minimum: 0, description: "goal weight (default 0)" },
+    }, required: ["project", "at"] },
+  },
+  {
+    name: "waypoint_list",
+    description: "List waypoint nodes with positions, flags, weights, links, and orphan status. Read-only.",
+    inputSchema: { type: "object", properties: { project: PROJECT }, required: ["project"] },
+  },
+  {
+    name: "waypoint_link",
+    description: "Toggle the mutual link between two waypoints by id (link when absent, unlink when present). Set forceJump when the edge needs a jump arc.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE,
+      a: s("first waypoint id"), b: s("second waypoint id"),
+      forceJump: b("mark the a->b direction as a jump arc"),
+    }, required: ["project", "a", "b"] },
+  },
+  {
+    name: "waypoint_delete",
+    description: "Delete a waypoint node and prune every link pointing at it.",
+    inputSchema: { type: "object", properties: { project: PROJECT, ...WRITE, id: s("waypoint id") }, required: ["project", "id"] },
+  },
+  {
+    name: "waypoint_validate",
+    description: "Report only the waypoint E-codes (E21 orphan, E22 blocked/gap, E23 >400u, E24 bad placement). Read-only.",
+    inputSchema: { type: "object", properties: { project: PROJECT }, required: ["project"] },
   },
 ];
 
@@ -1330,6 +1365,43 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       if (!delName) throw new CodedError("USAGE", "name is required");
       return selectionDeleteOp(proj, { name: delName });
     });
+    case "waypoint_add": return writeOp(args, name, (proj) => {
+      const atRaw = args["at"];
+      if (atRaw === undefined) throw new CodedError("USAGE", "at is required");
+      const flagsRaw = args["flags"];
+      const weightRaw = args["weight"];
+      const flags = flagsRaw === undefined ? undefined : typeof flagsRaw === "number" ? flagsRaw : Number(flagsRaw);
+      const weight = weightRaw === undefined ? undefined : typeof weightRaw === "number" ? weightRaw : Number(weightRaw);
+      if (flags !== undefined && (!Number.isInteger(flags) || (flags as number) < 0)) throw new CodedError("USAGE", "flags must be a non-negative integer bitmask");
+      if (weight !== undefined && (!Number.isFinite(weight as number) || (weight as number) < 0)) throw new CodedError("USAGE", "weight must be a non-negative number");
+      return waypointAddOp(proj, { at: parseVec3(vecArg(atRaw, "at"), "at", true), flags, weight });
+    });
+    case "waypoint_list": {
+      const proj = load(args);
+      return {
+        ok: true, data: waypointListOp(proj),
+        error: null, code: null, validation: validateNow(proj.file),
+      } as Envelope<unknown>;
+    }
+    case "waypoint_link": return writeOp(args, name, (proj) => {
+      const a = str(args["a"]);
+      const b = str(args["b"]);
+      if (!a) throw new CodedError("USAGE", "a is required");
+      if (!b) throw new CodedError("USAGE", "b is required");
+      return waypointLinkOp(proj, { a, b, forceJump: args["forceJump"] === true });
+    });
+    case "waypoint_delete": return writeOp(args, name, (proj) => {
+      const id = str(args["id"]);
+      if (!id) throw new CodedError("USAGE", "id is required");
+      return waypointDeleteOp(proj, { id });
+    });
+    case "waypoint_validate": {
+      const proj = load(args);
+      return {
+        ok: true, data: waypointValidateOp(proj),
+        error: null, code: null, validation: validateNow(proj.file),
+      } as Envelope<unknown>;
+    }
     case "snapshot_save": {
       const project = str(args["project"]);
       const snapName = str(args["name"]);

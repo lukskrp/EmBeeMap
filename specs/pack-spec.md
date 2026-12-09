@@ -10,6 +10,7 @@
 | `ext_data/mb2/teamconfig/<UseTeam>.mbtc` | generated × sides | one per distinct UseTeam; `serializeMbtc` errors block |
 | `maps/<map>.map` | generated, opt-in | source, off by default (not needed by clients) |
 | `maps/<map>.bsp` | attached | compile output; warning (not error) when missing so layout can be packed/tested text-only |
+| `botroutes/<map>.wnt` | generated, when waypoints exist | JKA bot-route text sidecar (`index flags weight (x y z) { neighbors } disttonext`, dense 0..N-1, `-999` force-jump suffixes, 512KB game read cap); inert in MB2, live in base JKA |
 | extras (`scripts/*.ibi`, `gfx/...`) | attached | user files; rejected if path escapes (`..`) or duplicates (case-insensitive) |
 
 ## IO (PackPanel)

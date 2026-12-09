@@ -229,6 +229,45 @@ describe("bundled CLI under plain node", () => {
     }
   });
 
+  it("waypoint-add/list/link/validate round-trip through the CLI", () => {
+    const dir = mkdtempSync(join(tmpdir(), "embee-wp-"));
+    try {
+      const proj = join(dir, "p.embeemap.json");
+      copyFileSync(td("minimal-valid.embeemap.json"), proj);
+      const add = run(["waypoint-add", "--project", proj, "--at", "64,64,24", "--out", join(dir, "w1.embeemap.json"), "--json"]);
+      expect(add.status).toBe(0);
+      expect(JSON.parse(add.stdout).data).toMatchObject({ kind: "waypoint-add", id: "wp_1" });
+      const w1 = join(dir, "w1.embeemap.json");
+      const add2 = run(["waypoint-add", "--project", w1, "--at", "164,64,24", "--out", join(dir, "w2.embeemap.json"), "--json"]);
+      expect(add2.status).toBe(0);
+      const w2 = join(dir, "w2.embeemap.json");
+      const list = run(["waypoint-list", "--project", w2, "--json"]);
+      expect(list.status).toBe(0);
+      expect(JSON.parse(list.stdout).data.count).toBe(2);
+      const valid = run(["waypoint-validate", "--project", w2, "--json"]);
+      expect(valid.status).toBe(0);
+      expect(JSON.parse(valid.stdout).data.count).toBe(0);
+      // far node on the floor but out of auto-link range is an orphan, and linking it clears E21
+      const far = run(["waypoint-add", "--project", w2, "--at", "500,500,24", "--out", join(dir, "w3.embeemap.json"), "--json"]);
+      expect(far.status).toBe(0);
+      const w3 = join(dir, "w3.embeemap.json");
+      expect(JSON.parse(run(["waypoint-validate", "--project", w3, "--json"]).stdout).data.count).toBe(1);
+      const link = run(["waypoint-link", "--project", w3, "--a", "wp_2", "--b", "wp_3", "--force-jump", "--out", join(dir, "w4.embeemap.json"), "--json"]);
+      expect(link.status).toBe(0);
+      expect(JSON.parse(link.stdout).data).toMatchObject({ kind: "waypoint-link", linked: true });
+      expect(JSON.parse(run(["waypoint-validate", "--project", join(dir, "w4.embeemap.json"), "--json"]).stdout).data.count).toBe(0);
+      const del = run(["waypoint-delete", "--project", join(dir, "w4.embeemap.json"), "--id", "wp_3", "--out", join(dir, "w5.embeemap.json"), "--json"]);
+      expect(del.status).toBe(0);
+      expect(JSON.parse(run(["waypoint-list", "--project", join(dir, "w5.embeemap.json"), "--json"]).stdout).data.count).toBe(2);
+      // unknown ids are refused (mutating-op USAGE surfaces as exit 1 with a USAGE envelope, like selection-delete)
+      const badLink = run(["waypoint-link", "--project", w2, "--a", "wp_1", "--b", "nope", "--out", join(dir, "x.embeemap.json"), "--json"]);
+      expect(badLink.status).toBe(1);
+      expect(JSON.parse(badLink.stdout).code).toBe("USAGE");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("--format table renders columns for list commands", () => {
     const t = run(["brush-query", "--project", td("minimal-valid.embeemap.json"), "--format", "table"]);
     expect(t.status).toBe(0);

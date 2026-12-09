@@ -24,6 +24,7 @@ import { worldspawnSetOp, skySetOp, skyGenerateOp, siegeBlockSetOp, teamConfigSe
 import { siegeObjectiveAddOp } from "./siege";
 import { selectionSaveOp, selectionDeleteOp, selectionSaveArgs } from "./selections";
 import { stampPlaceOp, mirrorBrushesOp } from "./stamp";
+import { waypointAddOp, waypointDeleteOp, waypointLinkOp } from "./waypoints";
 
 export interface RecipeStep {
   op: string;
@@ -64,6 +65,7 @@ export const RECIPE_OPS = [
   "worldspawn-set", "paint-faces", "capture-zone", "dressing-follow",
   "align-brushes", "distribute-brushes", "array-place", "overlap-resolve",
   "selection-save", "selection-delete", "stamp-place", "mirror-brushes",
+  "waypoint-add", "waypoint-link", "waypoint-delete",
   "validate", "inspect",
 ] as const;
 
@@ -432,6 +434,21 @@ export function runRecipeStep(proj: LoadedProject, op: string, args: Record<stri
     ));
     case "selection-delete": return selectionDeleteOp(proj, {
       name: reqStr(args, "name", op, step),
+    });
+    case "waypoint-add": {
+      const flags = optNum(args, "flags", op, step);
+      const weight = optNum(args, "weight", op, step);
+      if (flags !== undefined && (!Number.isInteger(flags) || flags < 0)) throw usg(step, op, `"flags" must be a non-negative integer bitmask`);
+      if (weight !== undefined && weight < 0) throw usg(step, op, `"weight" must be a non-negative number`);
+      return waypointAddOp(proj, { at: reqVec(args, "at", true, op, step), flags, weight });
+    }
+    case "waypoint-link": return waypointLinkOp(proj, {
+      a: reqStr(args, "a", op, step),
+      b: reqStr(args, "b", op, step),
+      forceJump: args["forceJump"] === true,
+    });
+    case "waypoint-delete": return waypointDeleteOp(proj, {
+      id: reqStr(args, "id", op, step),
     });
     case "stamp-place": return stampPlaceOp(proj, {
       stamp: reqStr(args, "stamp", op, step),

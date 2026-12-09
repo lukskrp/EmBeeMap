@@ -5,6 +5,7 @@ import {
   checkWaypointEdge,
   deleteWaypointNode,
   normalizeWaypoints,
+  serializeWaypointNetwork,
   toggleWaypointLink,
   waypointNodeInsideSolid,
   waypointNodeSupported,
@@ -329,4 +330,31 @@ describe("waypoint store wiring", () => {
     st().loadProject(blank("old2"));
   });
 });
+});
+
+describe("waypoint .wnt export (D4)", () => {
+  it("serializes dense indices, neighbors, forceJump suffixes, and disttonext", () => {
+    const text = serializeWaypointNetwork({ nodes: [
+      { id: "wp_1", pos: [0, 0, 0], flags: 16, weight: 0, links: [{ to: "wp_2", forceJump: false }] },
+      { id: "wp_2", pos: [300, 0, 0], flags: 0, weight: 5, links: [{ to: "wp_1", forceJump: false }, { to: "wp_3", forceJump: true }] },
+      { id: "wp_3", pos: [300, 400, 0], flags: 0, weight: 0, links: [] },
+    ] });
+    const lines = text.trim().split("\n");
+    expect(lines).toHaveLength(3);
+    // index flags weight (x y z) { neighbors } disttonext, %f floats
+    expect(lines[0]).toBe("0 16 0.000000 (0.000000 0.000000 0.000000) { 1 } 300.000000");
+    expect(lines[1]).toBe("1 0 5.000000 (300.000000 0.000000 0.000000) { 0 2-999 } 400.000000");
+    expect(lines[2]).toBe("2 0 0.000000 (300.000000 400.000000 0.000000) { } 0.000000");
+  });
+
+  it("returns empty text for an empty graph (pack skips the sidecar)", () => {
+    expect(serializeWaypointNetwork({ nodes: [] })).toBe("");
+  });
+
+  it("drops links to missing nodes from the neighbor list", () => {
+    const text = serializeWaypointNetwork({ nodes: [
+      { id: "wp_1", pos: [0, 0, 0], flags: 0, weight: 0, links: [{ to: "ghost", forceJump: false }] },
+    ] });
+    expect(text.trim()).toBe("0 0 0.000000 (0.000000 0.000000 0.000000) { } 0.000000");
+  });
 });
