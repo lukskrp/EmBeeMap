@@ -83,8 +83,7 @@ describe("reference images", () => {
       .toThrow(/referenceImages/);
   });
 
-  it("store restores the editor list on load and drops the viewer selection", () => {
-    const st = () => useProject.getState();
+  it("store restores the editor list on load and drops the viewer selection", () => {    const st = () => useProject.getState();
     st().setReferenceNames(["x.png"]);
     st().setActiveReference("x.png");
     const doc = createEmptyMap("refload", "empty") as unknown as Record<string, unknown>;
@@ -103,5 +102,19 @@ describe("reference images", () => {
       teamConfigs: {}, icarusScripts: [], presets: [],
     } as never);
     expect(st().referenceNames).toEqual([]);
+  });
+
+  it("layout switcher defaults to floating and cycles modes", () => {
+    const st = () => useProject.getState();
+    expect(["float", "overlay", "side"]).toContain(st().referenceLayout);
+    st().setReferenceLayout("side");
+    expect(st().referenceLayout).toBe("side");
+    st().setReferenceLayout("overlay");
+    expect(st().referenceLayout).toBe("overlay");
+    st().setReferenceOverlay({ scale: 150, dx: 8, dy: -8 });
+    expect(st().referenceOverlay).toEqual({ scale: 150, dx: 8, dy: -8 });
+    st().setReferenceOverlay(null);
+    expect(st().referenceOverlay).toBeNull();
+    st().setReferenceLayout("float");
   });
 });

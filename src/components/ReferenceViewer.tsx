@@ -15,8 +15,9 @@ export default function ReferenceViewer({ projectDir }: { projectDir: string }) 
   const active = useProject((s) => s.activeReference);
   const opacity = useProject((s) => s.referenceOpacity);
   const onTop = useProject((s) => s.referenceOnTop);
+  const layout = useProject((s) => s.referenceLayout);
   const overlay = useProject((s) => s.referenceOverlay);
-  const setOverlay = useProject((s) => s.setReferenceOverlay);
+  const setLayout = useProject((s) => s.setReferenceLayout);
   const xy = useProject((s) => s.referenceViewerXY);
   const setXY = useProject((s) => s.setReferenceViewerXY);
   const setActive = useProject((s) => s.setActiveReference);
@@ -39,9 +40,9 @@ export default function ReferenceViewer({ projectDir }: { projectDir: string }) 
 
   // C2 overlay host: the viewport root (position: relative).
   useEffect(() => {
-    if (!overlay) return;
+    if (layout !== "overlay") return;
     setViewportHost(document.querySelector('[data-testid="viewport"]'));
-  }, [overlay]);
+  }, [layout]);
 
   useEffect(() => {
     if (!dragFrom.current) return;
@@ -58,8 +59,12 @@ export default function ReferenceViewer({ projectDir }: { projectDir: string }) 
   }, []);
 
   if (!active) return null;
+  // C4: the side pane owns the image; C2 overlay pins it to the canvas;
+  // otherwise the C1 floating viewer.
+  if (layout === "side") return null;
   // C2 overlay mode: pin to the viewport canvas (clicks pass through).
-  if (overlay) {
+  if (layout === "overlay") {
+    const ov = overlay ?? { scale: 100, dx: 0, dy: 0 };
     if (!viewportHost || (!url && !failed)) return null;
     return createPortal(
       <div
@@ -79,7 +84,7 @@ export default function ReferenceViewer({ projectDir }: { projectDir: string }) 
             src={url} alt="" draggable={false}
             style={{
               maxWidth: "100%", maxHeight: "100%", opacity,
-              transform: `translate(${overlay.dx}px, ${overlay.dy}px) scale(${overlay.scale / 100})`,
+              transform: `translate(${ov.dx}px, ${ov.dy}px) scale(${ov.scale / 100})`,
             }}
           />
         ) : null}
@@ -87,7 +92,7 @@ export default function ReferenceViewer({ projectDir }: { projectDir: string }) 
           className="secondary"
           style={{ position: "absolute", top: 8, left: 8, fontSize: 11, pointerEvents: "auto" }}
           title="unpin from the viewport (back to floating)"
-          onClick={() => setOverlay(null)}
+          onClick={() => setLayout("float")}
         >
           unpin
         </button>

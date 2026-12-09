@@ -45,6 +45,9 @@ try {
   if (await page.getByTestId("reference-viewer").count() !== 0) errors.push("reference viewer should be hidden with no images");
   // C2: no overlay without pinning (canvas stays clickable by default).
   if (await page.getByTestId("reference-overlay").count() !== 0) errors.push("reference overlay should be hidden by default");
+  // C4: no side pane or heatmap unless side-by-side layout is picked.
+  if (await page.getByTestId("reference-side").count() !== 0) errors.push("reference side pane should be hidden by default");
+  if (await page.getByTestId("reference-heatmap").count() !== 0) errors.push("reference heatmap should be hidden by default");
   for (const name of ["Save project", "Save as…", "Folder…", "Get q3map2…"]) {
     if (await page.getByRole("button", { name, exact: true }).count() === 0) errors.push(`header button missing: ${name}`);
   }

@@ -1,7 +1,7 @@
 // C3 closeness heuristic: identical inputs hit 100, shifts degrade the
 // score monotonically, blanks behave, and resolution barely matters.
 import { describe, expect, it } from "vitest";
-import { scoreOverlay } from "../overlayScore";
+import { diffHeatmap, scoreOverlay } from "../overlayScore";
 
 /** Grayscale buffer with a white vertical bar [x0, x1) on black. */
 function bar(w: number, h: number, x0: number, x1: number): Uint8Array {
@@ -55,7 +55,7 @@ describe("overlay score", () => {
 
   it("is deterministic and honors the working grid", () => {
     const a = bar(320, 200, 100, 140);
-    const b = bar(320, 200, 140, 180);
+    const b = bar(320, 200, 148, 188);
     const s1 = scoreOverlay(a, 320, 200, b, 320, 200);
     const s2 = scoreOverlay(a, 320, 200, b, 320, 200);
     expect(s1).toEqual(s2);
@@ -63,5 +63,31 @@ describe("overlay score", () => {
     expect(small.size).toBe(32);
     expect(small.score).toBeGreaterThan(0);
     expect(small.score).toBeLessThan(100);
+  });
+
+  it("heatmaps identical inputs to zero and shifts to hot cells", () => {
+    const a = bar(320, 200, 100, 140);
+    const same = diffHeatmap(a, 320, 200, a, 320, 200);
+    expect(same.max).toBe(0);
+    expect([...same.cells].every((v) => v === 0)).toBe(true);
+    const moved = diffHeatmap(bar(320, 200, 148, 188), 320, 200, a, 320, 200);
+    expect(moved.max).toBeGreaterThan(0);
+    // heat concentrates where the edges disagree (the two bar positions)
+    let hotLeft = 0, hotMid = 0;
+    for (let y = 0; y < moved.size; y++) {
+      for (let x = 0; x < moved.size; x++) {
+        const v = moved.cells[y * moved.size + x]! / moved.max;
+        if (v > 0.5) {
+          if (x < 24) hotLeft++;
+          else hotMid++;
+        }
+      }
+    }
+    expect(hotLeft + hotMid).toBeGreaterThan(0);
+    expect(hotMid).toBeGreaterThan(0);
+    // blank-vs-edges: the footprint is hot, the void is cold
+    const blank = diffHeatmap(new Uint8Array(320 * 200), 320, 200, a, 320, 200);
+    expect(blank.max).toBeGreaterThan(0);
+    expect(blank.cells[0]).toBe(0);
   });
 });

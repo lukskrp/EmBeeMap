@@ -26,6 +26,8 @@ export default function ReferencePanel({ projectDir }: { projectDir: string }) {
   const setOnTop = useProject((s) => s.setReferenceOnTop);
   const overlay = useProject((s) => s.referenceOverlay);
   const setOverlay = useProject((s) => s.setReferenceOverlay);
+  const layout = useProject((s) => s.referenceLayout);
+  const setLayout = useProject((s) => s.setReferenceLayout);
   const bookmarks = useProject((s) => s.mapDoc.cameraBookmarks ?? []);
   const saveBookmark = useProject((s) => s.saveCameraBookmark);
   const deleteBookmark = useProject((s) => s.deleteCameraBookmark);
@@ -160,27 +162,32 @@ export default function ReferencePanel({ projectDir }: { projectDir: string }) {
         </>
       )}
       <fieldset style={{ marginTop: 10, marginBottom: 8 }}>
+        <legend>Layout (C4: split view)</legend>
+        {(["float", "overlay", "side"] as const).map((m) => (
+          <label key={m} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 2 }}>
+            <input type="radio" name="reference-layout" checked={layout === m} onChange={() => setLayout(m)} />
+            {m === "float" ? "Floating viewer (drag anywhere)" : m === "overlay" ? "Pin to viewport (trace over the 3D view)" : "Side-by-side (reference + heatmap + score)"}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset style={{ marginTop: 10, marginBottom: 8 }}>
         <legend>Viewport overlay (C2)</legend>
-        <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 6 }}>
-          <input
-            type="checkbox" checked={overlay !== null}
-            onChange={(e) => setOverlay(e.target.checked ? { scale: 100, dx: 0, dy: 0 } : null)}
-          />
-          Pin to viewport (traces over the 3D view)
-        </label>
-        {overlay && (
+        {layout !== "overlay" && (
+          <div style={{ fontSize: 12, color: "#9aa" }}>Pick “Pin to viewport” above to trace over the 3D view.</div>
+        )}
+        {layout === "overlay" && (
           <>
-            <label style={{ display: "block", marginBottom: 6, fontSize: 12 }}>Scale {overlay.scale}%
+            <label style={{ display: "block", marginBottom: 6, fontSize: 12 }}>Scale {overlay?.scale ?? 100}%
               <input
-                type="range" min={25} max={200} value={overlay.scale}
+                type="range" min={25} max={200} value={overlay?.scale ?? 100}
                 aria-label="overlay scale"
-                onChange={(e) => setOverlay({ ...overlay, scale: Number(e.target.value) })}
+                onChange={(e) => setOverlay({ dx: overlay?.dx ?? 0, dy: overlay?.dy ?? 0, scale: Number(e.target.value) })}
                 style={{ width: "100%" }}
               />
             </label>
             <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
-              <label>X <input type="number" step={8} value={overlay.dx} aria-label="overlay offset X" onChange={(e) => setOverlay({ ...overlay, dx: Math.round(Number(e.target.value) || 0) })} style={{ width: 64 }} /></label>
-              <label>Y <input type="number" step={8} value={overlay.dy} aria-label="overlay offset Y" onChange={(e) => setOverlay({ ...overlay, dy: Math.round(Number(e.target.value) || 0) })} style={{ width: 64 }} /></label>
+              <label>X <input type="number" step={8} value={overlay?.dx ?? 0} aria-label="overlay offset X" onChange={(e) => setOverlay({ scale: overlay?.scale ?? 100, dy: overlay?.dy ?? 0, dx: Math.round(Number(e.target.value) || 0) })} style={{ width: 64 }} /></label>
+              <label>Y <input type="number" step={8} value={overlay?.dy ?? 0} aria-label="overlay offset Y" onChange={(e) => setOverlay({ scale: overlay?.scale ?? 100, dx: overlay?.dx ?? 0, dy: Math.round(Number(e.target.value) || 0) })} style={{ width: 64 }} /></label>
               <button className="secondary" style={{ fontSize: 11 }} title="recenter at 100%" onClick={() => setOverlay({ scale: 100, dx: 0, dy: 0 })}>reset</button>
             </div>
             <div style={{ fontSize: 11, color: "#9aa", marginTop: 4 }}>

@@ -143,3 +143,24 @@ export function scoreOverlay(
     size: n,
   };
 }
+
+/** C4 difference heatmap: per-cell |blurred edge| difference, 0..max.
+ * Identical inputs → all zeros; blank-vs-edges → the edge footprint.
+ * Normalize by `max` (0 when both blank) and colorize blue→red in the UI. */
+export function diffHeatmap(
+  shot: Uint8Array, sw: number, sh: number,
+  ref: Uint8Array, rw: number, rh: number,
+  size = SCORE_GRID
+): { cells: Float64Array; max: number; size: number } {
+  const n = Math.max(8, Math.min(256, Math.floor(size) || SCORE_GRID));
+  const magS = blurGrid(blurGrid(sobelMagnitude(resampleGray(shot, sw, sh, n), n), n), n);
+  const magR = blurGrid(blurGrid(sobelMagnitude(resampleGray(ref, rw, rh, n), n), n), n);
+  const cells = new Float64Array(n * n);
+  let max = 0;
+  for (let i = 0; i < n * n; i++) {
+    const d = Math.abs(magS[i]! - magR[i]!);
+    cells[i] = d;
+    if (d > max) max = d;
+  }
+  return { cells, max, size: n };
+}

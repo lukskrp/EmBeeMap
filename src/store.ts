@@ -316,6 +316,10 @@ interface ProjectState {
    * (null = floating mode from C1). Persisted. */
   referenceOverlay: { scale: number; dx: number; dy: number } | null;
   setReferenceOverlay: (o: { scale: number; dx: number; dy: number } | null) => void;
+  /** C4 layout: floating viewer (C1), pinned overlay (C2), or side-by-side
+   * pane with heatmap + score (persisted, default floating). */
+  referenceLayout: "float" | "overlay" | "side";
+  setReferenceLayout: (m: "float" | "overlay" | "side") => void;
   /** C2 camera bookmarks (stored in MapDoc; journaled like any doc edit). */
   saveCameraBookmark: (name?: string) => void;
   deleteCameraBookmark: (name: string) => void;
@@ -1563,6 +1567,17 @@ export const useProject = create<ProjectState>((set) => ({
     set(() => {
       persist("emmeemap.referenceOverlay", referenceOverlay ? JSON.stringify(referenceOverlay) : null);
       return { referenceOverlay };
+    }),
+  referenceLayout: ((): "float" | "overlay" | "side" => {
+    try {
+      const v = localStorage.getItem("emmeemap.referenceLayout");
+      return v === "overlay" || v === "side" ? v : "float";
+    } catch { return "float"; }
+  })(),
+  setReferenceLayout: (referenceLayout) =>
+    set(() => {
+      persist("emmeemap.referenceLayout", referenceLayout);
+      return { referenceLayout };
     }),
   saveCameraBookmark: (name) => {
     const st = useProject.getState();

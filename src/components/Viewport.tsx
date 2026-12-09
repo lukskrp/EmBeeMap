@@ -495,7 +495,9 @@ export default function Viewport() {
     const el = mount.current!;
     let renderer = rendererRef.current;
     if (!renderer) {
-      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+      // preserveDrawingBuffer: the side-by-side heatmap reads viewport pixels
+      // on demand (C4). Minor perf cost, big capture reliability win.
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: true });
       renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
       try {
         const glCtx = renderer.getContext();

@@ -27,6 +27,7 @@ import referenceIcon from "./assets/categories/reference.png";
 import ScenarioPanel from "./components/ScenarioPanel";
 import ReferencePanel from "./components/ReferencePanel";
 import ReferenceViewer from "./components/ReferenceViewer";
+import ReferenceSidePane from "./components/ReferenceSidePane";
 import graphIcon from "./assets/categories/graph.png";
 import consoleIcon from "./assets/categories/console.png";
 import checklistIcon from "./assets/categories/checklist.png";
@@ -70,6 +71,7 @@ export default function App() {
   const setMapName = useProject((s) => s.setMapName);
   const tab = useProject((s) => s.asideTab);
   const setTab = useProject((s) => s.setAsideTab);
+  const referenceLayout = useProject((s) => s.referenceLayout);
   const drawerTab = useProject((s) => s.drawerTab);
   const setDrawerTab = useProject((s) => s.setDrawerTab);
   const [log, setLog] = useState<string[]>([]);
@@ -561,6 +563,11 @@ export default function App() {
             </div>
           )}
         </div>
+        {referenceLayout === "side" && (
+          <div style={{ width: 340, flexShrink: 0, borderLeft: "1px solid #2a2f37", minHeight: 0, overflow: "hidden" }}>
+            <ReferenceSidePane projectDir={projectDir} />
+          </div>
+        )}
         <aside style={{ width: 400, flexShrink: 0, borderLeft: "1px solid #2a2f37", padding: 12, overflowY: "auto" }}>
           <div className="tabs">
             {(["layers", "place", "inspector", "textures", "pack", "scenario", "reference"] as AsideTab[]).map((t) => (
