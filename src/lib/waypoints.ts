@@ -3,7 +3,9 @@
 // Pure + headless-safe: graph ops used by the store, the viewport, and tests.
 // Flag bits + letter mapping verified against OpenJK codemp/game/ai_main.h
 // and the in-game bot_wp_addflagged parser (letters j d c f s x y g n m).
-import type { WaypointGraph, WaypointNode } from "../types/entities";
+import type { Brush, WaypointGraph, WaypointNode } from "../types/entities";
+import { brushBBox } from "./gizmo";
+import { pointInBrush } from "./sim";
 
 /** JKA waypoint flags (subset the editor exposes; calculated bits stay game-side). */
 export const WPFLAG_JUMP = 0x00000010;
@@ -154,4 +156,90 @@ export function normalizeWaypoints(raw: unknown): WaypointGraph {
   const ids = new Set(nodes.map((n) => n.id));
   for (const n of nodes) n.links = n.links.filter((l) => ids.has(l.to));
   return { nodes };
+}
+
+/** D3 walkability: capsule-walk an edge at feet height, sampled every 8u.
+ * Per sample: (1) a headroom column (feet+8/+40/+68) must be clear of solid —
+ * exact boundary counts as blocked (conservative: bots rub walls otherwise);
+ * (2) floor must exist within 24 below. Unsupported runs longer than 64u
+ * (pits, voids) fail; stairs and ledges pass. Trigger volumes are not solid.
+ * Sub-grid poles (<8u off the sample lattice) may read clear — documented. */
+const WP_STEP = 8;
+const WP_HEIGHTS = [8, 40, 68];
+const WP_SUPPORT_DROPS = [0, 8, 16, 24];
+const WP_MAX_AIR_RUN = 64;
+
+function brushContains(b: Brush, p: [number, number, number], skin: number): boolean {
+  const bb = brushBBox(b);
+  if (!bb) return false;
+  if (p[0] < bb.min[0] + skin || p[0] > bb.max[0] - skin) return false;
+  if (p[1] < bb.min[1] + skin || p[1] > bb.max[1] - skin) return false;
+  if (p[2] < bb.min[2] + skin || p[2] > bb.max[2] - skin) return false;
+  return pointInBrush(p, b, skin);
+}
+
+/** Non-trigger solid brushes (world + entities); triggers are volumes, not walls. */
+export function waypointSolids(worldBrushes: Brush[], entityBrushes: Brush[][]): Brush[] {
+  const all = [...worldBrushes, ...entityBrushes.flat()];
+  return all.filter((b) => b.planes.length > 0 && !b.planes.every((p) => p.texture === "system/trigger"));
+}
+
+export type WalkFail =
+  | { ok: false; reason: "blocked"; t: number; at: [number, number, number] }
+  | { ok: false; reason: "gap"; t: number; at: [number, number, number] };
+export type WalkResult = { ok: true } | WalkFail;
+
+/**
+ * Capsule-walk an edge at feet height. Returns the first failure (blocked =
+ * solid in the capsule; gap = no floor under a >64u stretch).
+ */
+export function checkWaypointEdge(solids: Brush[], a: [number, number, number], b: [number, number, number]): WalkResult {
+  const dist = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const n = Math.max(1, Math.ceil(dist / WP_STEP));
+  let airRun = 0;
+  for (let i = 0; i <= n; i++) {
+    const t = n === 0 ? 0 : i / n;
+    const p: [number, number, number] = [
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+      a[2] + (b[2] - a[2]) * t,
+    ];
+    for (const h of WP_HEIGHTS) {
+      const q: [number, number, number] = [p[0], p[1], p[2] + h];
+      for (let bi = 0; bi < solids.length; bi++) {
+        if (brushContains(solids[bi], q, 0)) {
+          return { ok: false, reason: "blocked", t, at: [...q] as [number, number, number] };
+        }
+      }
+    }
+    let supported = false;
+    for (const d of WP_SUPPORT_DROPS) {
+      for (let bi = 0; bi < solids.length && !supported; bi++) {
+        if (brushContains(solids[bi], [p[0], p[1], p[2] - d], 0)) supported = true;
+      }
+    }
+    airRun = supported ? 0 : airRun + dist / n;
+    if (airRun > WP_MAX_AIR_RUN) {
+      return { ok: false, reason: "gap", t, at: [...p] as [number, number, number] };
+    }
+  }
+  return { ok: true };
+}
+
+/** Node sits inside solid geometry (feet 8u-deep test). */
+export function waypointNodeInsideSolid(solids: Brush[], pos: [number, number, number]): boolean {
+  for (const b of solids) {
+    if (brushContains(b, [pos[0], pos[1], pos[2] + 8], 0)) return true;
+  }
+  return false;
+}
+
+/** Node has walkable floor within step-down reach (64u column test). */
+export function waypointNodeSupported(solids: Brush[], pos: [number, number, number]): boolean {
+  for (let d = 0; d <= 64; d += 8) {
+    for (const b of solids) {
+      if (brushContains(b, [pos[0], pos[1], pos[2] - d], 0)) return true;
+    }
+  }
+  return false;
 }

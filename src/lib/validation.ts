@@ -10,6 +10,16 @@ import { findCoplanarPairs } from "./overlap";
 import { skyShaderName } from "../types/sky";
 import type { GeneratedSky } from "../types/sky";
 import { isKnownSky } from "./sky";
+import {
+  WAYPOINT_AUTOLINK_DIST,
+  WPFLAG_ONEWAY_BACK,
+  WPFLAG_ONEWAY_FWD,
+  checkWaypointEdge,
+  waypointNodeInsideSolid,
+  waypointNodeSupported,
+  waypointOrphans,
+  waypointSolids,
+} from "./waypoints";
 
 export interface Issue { code: string; severity: "error" | "warn" | "confirm"; message: string; fix?: IssueFix }
 
@@ -23,7 +33,10 @@ export type FixKind =
   | "clear-target"
   | "repoint-faces"
   | "retrigger-faces"
-  | "repoint-preset";
+  | "repoint-preset"
+  | "waypoint-link-nearest"
+  | "waypoint-split-edge"
+  | "waypoint-delete-node";
 
 export interface IssueFix {
   kind: FixKind;
@@ -235,6 +248,102 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
   // of the pair — the overlap rule already blocks new interpenetrations.
   for (const pair of findCoplanarPairs(doc.worldBrushes)) {
     issues.push({ code: "W108", severity: "warn", message: `World brushes #${pair.a} + #${pair.b}: coplanar same-facing faces overlap ~${pair.area}u² near [${pair.at.join(", ")}] — z-fighting shimmer in-game. Move or delete one.` });
+  }
+  issues.push(...validateWaypoints(doc));
+  return issues;
+}
+
+/**
+ * D3 waypoint validation (E21–E24, all warn — the map compiles regardless).
+ * Capsule-walks every non-forceJump edge and checks every node placement.
+ * One-click fixes: link orphans, split bad/long edges at the midpoint, drop
+ * bad nodes. forceJump edges and one-way-flagged long edges are the mapper's
+ * explicit call and stay quiet on length (but never on blockage).
+ */
+function validateWaypoints(doc: MapDoc): Issue[] {
+  const issues: Issue[] = [];
+  const nodes = doc.waypoints?.nodes ?? [];
+  if (!nodes.length) return issues;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const solids = waypointSolids(
+    doc.worldBrushes,
+    doc.entities.map((e) => e.brushes ?? []).filter((b) => b.length > 0)
+  );
+  const orphans = waypointOrphans(nodes);
+  for (const n of nodes) {
+    if (waypointNodeInsideSolid(solids, n.pos)) {
+      issues.push({
+        code: "E24", severity: "warn",
+        message: `${n.id}: node is inside solid geometry — bots spawn stuck. Move it out or delete it.`,
+        fix: { kind: "waypoint-delete-node", label: `delete ${n.id}`, preview: `removes ${n.id} and prunes its links`, payload: { id: n.id } },
+      });
+      continue; // inside-solid: the walkaround checks below are meaningless
+    }
+    if (!waypointNodeSupported(solids, n.pos)) {
+      issues.push({
+        code: "E24", severity: "warn",
+        message: `${n.id}: node floats with no floor within 64u below — bots can't stand here. Move it down or delete it.`,
+        fix: { kind: "waypoint-delete-node", label: `delete ${n.id}`, preview: `removes ${n.id} and prunes its links`, payload: { id: n.id } },
+      });
+    }
+    if (!orphans.has(n.id)) continue;
+    const others = nodes.filter((m) => m.id !== n.id);
+    if (!others.length) {
+      issues.push({
+        code: "E21", severity: "warn",
+        message: `${n.id} is the only node and has no links — bots never route through it. Link it once a second node exists, or delete it.`,
+        fix: { kind: "waypoint-delete-node", label: `delete ${n.id}`, preview: `removes lone node ${n.id}`, payload: { id: n.id } },
+      });
+      continue;
+    }
+    let best = others[0];
+    let bd = Math.hypot(best.pos[0] - n.pos[0], best.pos[1] - n.pos[1], best.pos[2] - n.pos[2]);
+    for (const m of others.slice(1)) {
+      const d = Math.hypot(m.pos[0] - n.pos[0], m.pos[1] - n.pos[1], m.pos[2] - n.pos[2]);
+      if (d < bd) { bd = d; best = m; }
+    }
+    issues.push({
+      code: "E21", severity: "warn",
+      message: `${n.id} is orphaned (no links) — bots never route through it. Drop it in a trail or link it.`,
+      fix: { kind: "waypoint-link-nearest", label: `link ${n.id} ↔ ${best.id}`, preview: `adds mutual links between ${n.id} and nearest node ${best.id} (${Math.round(bd)}u)`, payload: { from: n.id, to: best.id } },
+    });
+  }
+  const seen = new Set<string>();
+  for (const n of nodes) {
+    for (const l of n.links) {
+      const m = byId.get(l.to);
+      if (!m) continue; // dangling links are pruned on load; belt-and-braces
+      const key = n.id < l.to ? `${n.id}|${l.to}` : `${l.to}|${n.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const dist = Math.hypot(m.pos[0] - n.pos[0], m.pos[1] - n.pos[1], m.pos[2] - n.pos[2]);
+      if (l.forceJump || m.links.some((x) => x.to === n.id && x.forceJump)) continue; // jumps are hand-verified arcs
+      const r = checkWaypointEdge(solids, n.pos, m.pos);
+      if (!r.ok && r.reason === "blocked") {
+        issues.push({
+          code: "E22", severity: "warn",
+          message: `${n.id} → ${l.to} is blocked ~${Math.round(r.t * 100)}% along (${Math.round(dist)}u) — bots walk into a wall. Split it or reroute.`,
+          fix: { kind: "waypoint-split-edge", label: `split ${n.id}→${l.to}`, preview: `inserts a midpoint node and rewires ${n.id} → mid → ${l.to}`, payload: { a: n.id, b: l.to } },
+        });
+        continue;
+      }
+      if (!r.ok && r.reason === "gap") {
+        issues.push({
+          code: "E22", severity: "warn",
+          message: `${n.id} → ${l.to} crosses a void (~${Math.round(dist)}u, no floor) — mark forceJump if this is a jump, else reroute.`,
+        });
+        continue;
+      }
+      const oneWay = (n.flags & (WPFLAG_ONEWAY_FWD | WPFLAG_ONEWAY_BACK)) !== 0 ||
+        (m.flags & (WPFLAG_ONEWAY_FWD | WPFLAG_ONEWAY_BACK)) !== 0;
+      if (dist > WAYPOINT_AUTOLINK_DIST && !oneWay) {
+        issues.push({
+          code: "E23", severity: "warn",
+          message: `${n.id} → ${l.to} spans ${Math.round(dist)}u (>400u auto-branch threshold) with no one-way flags — the game would branch it anyway. Split it.`,
+          fix: { kind: "waypoint-split-edge", label: `split ${n.id}→${l.to}`, preview: `inserts a midpoint node and rewires ${n.id} → mid → ${l.to}`, payload: { a: n.id, b: l.to } },
+        });
+      }
+    }
   }
   return issues;
 }

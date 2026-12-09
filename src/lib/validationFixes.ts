@@ -4,6 +4,7 @@
 import type { MapDoc } from "../types/entities";
 import type { Preset } from "../types/presets";
 import { buildPlacedEntity } from "./palette";
+import { deleteWaypointNode, nextWaypointId, toggleWaypointLink } from "./waypoints";
 import type { IssueFix } from "./validation";
 
 export interface FixSnapshot {
@@ -138,6 +139,62 @@ export function applyValidationFix(
         ok: true,
         snapshot: { mapDoc: snap.mapDoc, presets: next },
         applied: `preset "${p.name}": "${from}" → "${paint}"`,
+      };
+    }
+    case "waypoint-link-nearest": {
+      const from = String(fix.payload["from"] ?? "");
+      const to = String(fix.payload["to"] ?? "");
+      if (!from || !to) return err("bad waypoint-link-nearest payload");
+      const nodes = snap.mapDoc.waypoints?.nodes ?? [];
+      if (!nodes.some((n) => n.id === from)) return err(`waypoint ${from} is gone — nothing to link`);
+      if (!nodes.some((n) => n.id === to)) return err(`waypoint ${to} is gone — nothing to link`);
+      if (nodes.find((n) => n.id === from)?.links.some((l) => l.to === to)) {
+        return err(`${from} ↔ ${to} is already linked — nothing to do`);
+      }
+      const next = toggleWaypointLink(nodes, from, to, false);
+      return {
+        ok: true,
+        snapshot: { mapDoc: { ...snap.mapDoc, waypoints: { nodes: next } }, presets: snap.presets },
+        applied: `linked ${from} ↔ ${to} (mutual)`,
+      };
+    }
+    case "waypoint-split-edge": {
+      const a = String(fix.payload["a"] ?? "");
+      const b = String(fix.payload["b"] ?? "");
+      if (!a || !b) return err("bad waypoint-split-edge payload");
+      const nodes = snap.mapDoc.waypoints?.nodes ?? [];
+      const na = nodes.find((n) => n.id === a);
+      const nb = nodes.find((n) => n.id === b);
+      if (!na || !nb) return err(`waypoint ${!na ? a : b} is gone — nothing to split`);
+      if (!na.links.some((l) => l.to === b)) return err(`${a} → ${b} is no longer linked — nothing to split`);
+      const s8 = (v: number): number => Math.round(v / 8) * 8;
+      const mid: [number, number, number] = [
+        s8((na.pos[0] + nb.pos[0]) / 2),
+        s8((na.pos[1] + nb.pos[1]) / 2),
+        s8((na.pos[2] + nb.pos[2]) / 2),
+      ];
+      const id = nextWaypointId(nodes);
+      const next = nodes.map((n) => {
+        if (n.id === a) return { ...n, links: [...n.links.filter((l) => l.to !== b), { to: id, forceJump: false }] };
+        if (n.id === b) return { ...n, links: [...n.links.filter((l) => l.to !== a), { to: id, forceJump: false }] };
+        return n;
+      });
+      next.push({ id, pos: mid, flags: 0, weight: 0, links: [{ to: a, forceJump: false }, { to: b, forceJump: false }] });
+      return {
+        ok: true,
+        snapshot: { mapDoc: { ...snap.mapDoc, waypoints: { nodes: next } }, presets: snap.presets },
+        applied: `inserted ${id} midway and rewired ${a} → ${id} → ${b}`,
+      };
+    }
+    case "waypoint-delete-node": {
+      const id = String(fix.payload["id"] ?? "");
+      if (!id) return err("bad waypoint-delete-node payload");
+      const nodes = snap.mapDoc.waypoints?.nodes ?? [];
+      if (!nodes.some((n) => n.id === id)) return err(`waypoint ${id} is gone — nothing to delete`);
+      return {
+        ok: true,
+        snapshot: { mapDoc: { ...snap.mapDoc, waypoints: { nodes: deleteWaypointNode(nodes, id) } }, presets: snap.presets },
+        applied: `deleted waypoint ${id} (dangling links pruned)`,
       };
     }
     default:

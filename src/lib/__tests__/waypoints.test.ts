@@ -2,15 +2,23 @@
 import { describe, expect, it } from "vitest";
 import {
   addWaypointNode,
+  checkWaypointEdge,
   deleteWaypointNode,
   normalizeWaypoints,
   toggleWaypointLink,
+  waypointNodeInsideSolid,
+  waypointNodeSupported,
   waypointOrphans,
+  waypointSolids,
 } from "../waypoints";
 import type { WaypointNode } from "../../types/entities";
 import { useProject } from "../../store";
 import { createEmptyMap } from "../newmap";
 import type { ProjectFile } from "../projectFile";
+import { boxBrush } from "../sample";
+import { validateProject } from "../validation";
+import { applyValidationFix } from "../validationFixes";
+import { createEmptySiege } from "../../types/siege";
 
 const N = (id: string, pos: [number, number, number] = [0, 0, 0]): WaypointNode =>
   ({ id, pos, flags: 0, weight: 0, links: [] });
@@ -64,7 +72,55 @@ describe("waypoint graph", () => {
     expect(nodes.every((n) => n.links.every((l) => l.to !== "wp_2"))).toBe(true);
   });
 
-  it("normalizes loads: missing section, garbage, dangling links", () => {
+describe("waypoint walkability (capsule edges + node placement)", () => {
+  const T = "textures/x";
+  const TRIG = "system/trigger";
+  const floorAt = (x0: number, x1: number) => boxBrush([x0, -256, -16], [x1, 256, 0], T);
+  const wallAt = (x: number) => boxBrush([x - 8, -256, 0], [x + 8, 256, 256], T);
+  const solids = (extra: ReturnType<typeof boxBrush>[] = []) =>
+    waypointSolids([floorAt(-512, 512), ...extra], []);
+
+  it("walks open floor and tolerates ledges", () => {
+    expect(checkWaypointEdge(solids(), [0, 0, 0], [400, 0, 0])).toEqual({ ok: true });
+    // 16u step down stays supported (stairs/ledges pass)
+    expect(checkWaypointEdge(solids(), [0, 0, 16], [64, 0, 0])).toEqual({ ok: true });
+  });
+
+  it("flags a wall in the capsule and reports where", () => {
+    const r = checkWaypointEdge(solids([wallAt(200)]), [0, 0, 0], [400, 0, 0]);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.reason).toBe("blocked");
+      expect(Math.round(r.t * 100)).toBeGreaterThan(30);
+      expect(Math.round(r.t * 100)).toBeLessThan(70);
+    }
+  });
+
+  it("flags voids after a >64u unsupported run", () => {
+    // floor with a 256-wide pit: edge across it loses support mid-way
+    const s = waypointSolids([floorAt(-512, -128), floorAt(128, 512)], []);
+    const r = checkWaypointEdge(s, [-256, 0, 0], [256, 0, 0]);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("gap");
+  });
+
+  it("ignores trigger volumes (they are not solid)", () => {
+    // Trigger box standing on the floor: walking through it is fine.
+    const trig = boxBrush([-64, -64, 0], [64, 64, 128], TRIG);
+    expect(checkWaypointEdge(solids([trig]), [-256, 0, 0], [256, 0, 0])).toEqual({ ok: true });
+  });
+
+  it("rates node placement: inside-solid vs floating vs grounded", () => {
+    const s = solids([wallAt(200)]);
+    expect(waypointNodeInsideSolid(s, [200, 0, 64])).toBe(true);
+    expect(waypointNodeInsideSolid(s, [0, 0, 64])).toBe(false);
+    expect(waypointNodeSupported(s, [0, 0, 0])).toBe(true);
+    expect(waypointNodeSupported(s, [0, 0, 500])).toBe(false);
+  });
+});
+
+describe("waypoint load normalization", () => {
+  it("handles missing sections, garbage, dangling links", () => {
     expect(normalizeWaypoints(undefined)).toEqual({ nodes: [] });
     expect(normalizeWaypoints({})).toEqual({ nodes: [] });
     expect(normalizeWaypoints({ nodes: "nope" })).toEqual({ nodes: [] });
@@ -78,6 +134,132 @@ describe("waypoint graph", () => {
     expect(good.nodes).toHaveLength(2);
     expect(good.nodes[0].links).toEqual([{ to: "wp_2", forceJump: true }]); // ghost pruned
     expect(good.nodes[1].flags).toBe(0); // defaults filled
+  });
+});
+
+describe("waypoint E-codes", () => {
+  const T = "textures/x";
+  const siege = () => createEmptySiege("w", "Team1", "Team2");
+  const docOf = (boxes: Array<[[number, number, number], [number, number, number]]>, nodes: WaypointNode[]) => ({
+    ...createEmptyMap("w", "empty"),
+    worldBrushes: boxes.map(([mn, mx]) => boxBrush(mn, mx, T)),
+    waypoints: { nodes },
+  });
+  const N = (id: string, pos: [number, number, number], links: WaypointNode["links"] = []): WaypointNode =>
+    ({ id, pos, flags: 0, weight: 0, links });
+
+  it("stays silent with no waypoints", () => {
+    expect(validateProject(docOf([], []), siege()).filter((i) => /^E2[1-4]$/.test(i.code))).toEqual([]);
+  });
+
+  it("E21 orphans with a link-nearest fix", () => {
+    const doc = docOf(
+      [[[-512, -512, -16], [512, 512, 0]]],
+      [N("wp_1", [0, 0, 0]), N("wp_2", [500, 0, 0])]
+    );
+    const e21 = validateProject(doc, siege()).filter((i) => i.code === "E21");
+    expect(e21).toHaveLength(2);
+    expect(e21[0].fix).toMatchObject({ kind: "waypoint-link-nearest" });
+    const snap = { mapDoc: doc, presets: [] };
+    const r = applyValidationFix(snap, e21[0].fix!);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.applied).toContain("wp_1 ↔ wp_2");
+      const again = validateProject(r.snapshot.mapDoc, siege()).filter((i) => i.code === "E21");
+      expect(again).toHaveLength(0); // linked both ways now
+    }
+  });
+
+  it("E22 blocked edge with a split fix", () => {
+    const doc = docOf(
+      [
+        [[-512, -512, -16], [512, 512, 0]],
+        [[192, -512, 0], [208, 512, 256]], // 16-thick wall across the trail
+      ],
+      [N("wp_1", [0, 0, 0], [{ to: "wp_2", forceJump: false }]), N("wp_2", [400, 0, 0], [{ to: "wp_1", forceJump: false }])]
+    );
+    const e22 = validateProject(doc, siege()).filter((i) => i.code === "E22");
+    expect(e22).toHaveLength(1);
+    expect(e22[0].message).toContain("blocked");
+    expect(e22[0].fix).toMatchObject({ kind: "waypoint-split-edge" });
+    const r = applyValidationFix({ mapDoc: doc, presets: [] }, e22[0].fix!);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      const names = r.snapshot.mapDoc.waypoints.nodes.map((n) => n.id);
+      expect(names).toEqual(["wp_1", "wp_2", "wp_3"]);
+      expect(r.snapshot.mapDoc.waypoints.nodes[0].links).toEqual([{ to: "wp_3", forceJump: false }]);
+      // splitting twice is a no-op error, not a mess
+      const r2 = applyValidationFix(r.snapshot, e22[0].fix!);
+      expect(r2.ok).toBe(false);
+    }
+  });
+
+  it("E22 void gaps get no auto-fix (mark forceJump or reroute by hand)", () => {
+    const doc = docOf(
+      [
+        [[-512, -512, -16], [-128, 512, 0]],
+        [[128, -512, -16], [512, 512, 0]],
+      ],
+      [N("wp_1", [-256, 0, 0], [{ to: "wp_2", forceJump: false }]), N("wp_2", [256, 0, 0], [{ to: "wp_1", forceJump: false }])]
+    );
+    const e22 = validateProject(doc, siege()).filter((i) => i.code === "E22");
+    expect(e22).toHaveLength(1);
+    expect(e22[0].message).toContain("void");
+    expect(e22[0].fix).toBeUndefined();
+  });
+
+  it("E23 flags >400u gaps without one-way flags, then converges via splits", () => {
+    const doc = docOf(
+      [[[-512, -512, -16], [512, 512, 0]]],
+      [N("wp_1", [-400, 0, 0], [{ to: "wp_2", forceJump: false }]), N("wp_2", [400, 0, 0], [{ to: "wp_1", forceJump: false }])]
+    );
+    let cur = doc;
+    const e23 = validateProject(cur, siege()).filter((i) => i.code === "E23");
+    expect(e23).toHaveLength(1);
+    expect(e23[0].message).toContain("800u");
+    const r = applyValidationFix({ mapDoc: cur, presets: [] }, e23[0].fix!);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      cur = r.snapshot.mapDoc;
+      // 800 -> 2x400: at the threshold, quiet (only strictly-greater warns)
+      expect(validateProject(cur, siege()).filter((i) => i.code === "E23")).toHaveLength(0);
+    }
+  });
+
+  it("E23 stays quiet for one-way and forceJump edges", () => {
+    const oneWay = (flags: number): WaypointNode => ({ id: "wp_1", pos: [-400, 0, 0] as [number, number, number], flags, weight: 0, links: [{ to: "wp_2", forceJump: false }] });
+    const far = (flags = 0): WaypointNode => ({ id: "wp_2", pos: [400, 0, 0] as [number, number, number], flags, weight: 0, links: [{ to: "wp_1", forceJump: false }] });
+    const doc = docOf([[[-512, -512, -16], [512, 512, 0]]], [oneWay(0x4000), far()]);
+    expect(validateProject(doc, siege()).filter((i) => i.code === "E23")).toHaveLength(0);
+    const fjump = docOf(
+      [[[-512, -512, -16], [512, 512, 0]]],
+      [{ ...oneWay(0), links: [{ to: "wp_2", forceJump: true }] }, far()]
+    );
+    const codes = validateProject(fjump, siege()).map((i) => i.code);
+    expect(codes).not.toContain("E23");
+    expect(codes).not.toContain("E22");
+  });
+
+  it("E24 flags inside-solid and floating nodes with a delete fix", () => {
+    const doc = docOf(
+      [
+        [[-512, -512, -16], [512, 512, 0]],
+        [[192, -64, 0], [208, 64, 256]],
+      ],
+      [
+        N("wp_1", [200, 0, 64]),
+        N("wp_2", [0, 0, 500]),
+        N("wp_3", [0, 0, 0]),
+      ]
+    );
+    const e24 = validateProject(doc, siege()).filter((i) => i.code === "E24");
+    expect(e24.map((i) => i.message)).toEqual([
+      expect.stringContaining("wp_1") && expect.stringContaining("inside solid"),
+      expect.stringContaining("wp_2") && expect.stringContaining("no floor"),
+    ]);
+    const r = applyValidationFix({ mapDoc: doc, presets: [] }, e24[0].fix!);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.snapshot.mapDoc.waypoints.nodes.map((n) => n.id)).toEqual(["wp_2", "wp_3"]);
   });
 });
 
@@ -146,4 +328,5 @@ describe("waypoint store wiring", () => {
     expect(st().mapDoc.waypoints.nodes).toHaveLength(1);
     st().loadProject(blank("old2"));
   });
+});
 });
