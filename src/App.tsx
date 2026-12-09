@@ -190,6 +190,10 @@ export default function App() {
     setProjectDir(dir);
     try { localStorage.setItem(PROJECT_DIR_KEY, dir); } catch { /* private mode — session only */ }
   };
+  // The viewport play loop reads the project dir from the store for run files.
+  useEffect(() => {
+    useProject.getState().setProjectDir(projectDir);
+  }, [projectDir]);
 
   const doNew = () => {
     const name = (newName.trim() || "mymap").replace(/[^A-Za-z0-9_-]/g, "") || "mymap";

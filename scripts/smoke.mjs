@@ -613,6 +613,8 @@ try {
     await page.locator("button[title^='Play the map']").click();
     await page.waitForTimeout(1500);
     if (await page.getByText("hold E to hack", { exact: false }).count() === 0) errors.push("SimHud did not appear after Play");
+    // E4: the recorder runs while playing (path pts + shot count).
+    if (await page.getByTestId("playtest-rec").count() === 0) errors.push("playtest recorder missing during play");
     // Phase-4 pause: freeze, assert the paused HUD, resume.
     await page.keyboard.press("p");
     await page.waitForTimeout(500);

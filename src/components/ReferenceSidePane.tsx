@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useProject } from "../store";
 import { getReferenceUrl } from "../lib/reference";
 import { diffHeatmap, scoreOverlay, SCORE_GRID, type OverlayScore } from "../lib/overlayScore";
+import { scorePlaytestRun, type PlaytestRunScore } from "../lib/playtest";
 
 const GRID = SCORE_GRID;
 
@@ -44,8 +45,11 @@ export default function ReferenceSidePane({ projectDir }: { projectDir: string }
   const active = useProject((s) => s.activeReference);
   const opacity = useProject((s) => s.referenceOpacity);
   const setLayout = useProject((s) => s.setReferenceLayout);
+  const playtestShots = useProject((s) => s.playtestShots);
+  const jumpCamera = useProject((s) => s.jumpCamera);
   const [heat, setHeat] = useState(true);
   const [score, setScore] = useState<OverlayScore | null>(null);
+  const [runScore, setRunScore] = useState<PlaytestRunScore | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [refreshSeq, setRefreshSeq] = useState(0);
   const [url, setUrl] = useState<string | null>(null);
@@ -153,6 +157,47 @@ export default function ReferenceSidePane({ projectDir }: { projectDir: string }
               style={{ width: "100%", borderRadius: 6, imageRendering: "pixelated", background: "#000" }}
               title="blue = aligned edges, red = mismatch"
             />
+          )}
+          {playtestShots.length > 0 && (
+            <div style={{ marginTop: 8, borderTop: "1px solid #2a2f37", paddingTop: 8 }}>
+              <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 4 }}>
+                <span style={{ fontSize: 12, flex: 1 }}>Recorded shots: {playtestShots.length}</span>
+                <button
+                  className="secondary" style={{ fontSize: 11 }}
+                  title="Score every recorded shot against the shown reference (C3 math)"
+                  disabled={!url}
+                  onClick={() => {
+                    if (!url) return;
+                    void loadImage(url).then((img) => {
+                      const ref = gridPixels(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+                      if (!ref) return;
+                      setRunScore(scorePlaytestRun(playtestShots, ref));
+                    });
+                  }}
+                >
+                  Score run
+                </button>
+              </div>
+              {!url && <div style={{ fontSize: 11, color: "#9aa" }}>Show an image above to score against it.</div>}
+              {runScore && (
+                <>
+                  <div style={{ fontSize: 12, marginBottom: 4 }}>
+                    Mean <b>{runScore.mean}</b>
+                    {runScore.best && <span> · best {runScore.best.name} ({runScore.best.score})</span>}
+                    {runScore.worst && <span> · worst {runScore.worst.name} ({runScore.worst.score})</span>}
+                  </div>
+                  <div style={{ maxHeight: 160, overflowY: "auto" }}>
+                    {playtestShots.map((s, i) => (
+                      <div key={s.name} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11, marginBottom: 2 }}>
+                        <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={`pos ${s.pos.map((v) => Math.round(v)).join(", ")}`}>{s.name}</span>
+                        <b>{runScore.scores[i]}</b>
+                        <button className="secondary" style={{ fontSize: 10 }} title="fly the camera to this shot's pose" onClick={() => jumpCamera([...s.pos], [...s.target])}>go</button>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           )}
         </>
       )}

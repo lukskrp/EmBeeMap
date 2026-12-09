@@ -11,6 +11,7 @@ export default function SnapshotsPanel({ projectDir }: { projectDir: string }) {
   const saveSnapshot = useProject((s) => s.saveSnapshot);
   const restoreSnapshot = useProject((s) => s.restoreSnapshot);
   const deleteSnapshot = useProject((s) => s.deleteSnapshot);
+  const savePlaytestCopy = useProject((s) => s.savePlaytestCopy);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -51,6 +52,15 @@ export default function SnapshotsPanel({ projectDir }: { projectDir: string }) {
         </button>
       </div>
       {snapshots.length === 0 && <div style={{ fontSize: 12, color: "#9aa" }}>No snapshots yet — save one before a risky pass.</div>}
+      <div style={{ display: "flex", gap: 4, marginTop: 8 }}>
+        <button
+          className="secondary" disabled={busy} style={{ fontSize: 11 }}
+          title="E4 playtest copy: cordon-clip the current selection (or the whole map) into a playtest-<map> snapshot — instant play, no compile"
+          onClick={() => run(() => savePlaytestCopy(projectDir))}
+        >
+          Playtest copy
+        </button>
+      </div>
       {snapshots.map((s) => (
         <div key={s.name} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 4 }}>
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }} title={`${s.name} · saved ${s.savedAt} · ${(s.bytes / 1024).toFixed(0)} KB`}>

@@ -35,6 +35,17 @@ import {
 } from "./lib/waypoints";
 import { addBookmark, deleteBookmark, normalizeBookmarks } from "./lib/bookmarks";
 import { computeFit, currentCameraPose, rtsFrame } from "./lib/cameraRig";
+import {
+  buildPlaytestCopyDoc,
+  clearPlaytestRun as clearPlaytestRecorder,
+  getPlaytestPath,
+  getPlaytestRunStamp,
+  getPlaytestShots,
+  PLAYTEST_DIR,
+  startPlaytestRun as startPlaytestRecorder,
+  stopPlaytestRun as stopPlaytestRecorder,
+  type PlaytestShot,
+} from "./lib/playtest";
 
 export type PaintTool = "select" | "move" | "box" | "face" | "place" | "copy" | "terraform" | "waypoint";
 
@@ -326,6 +337,20 @@ interface ProjectState {
   gotoCameraBookmark: (name: string) => void;
   /** Cycle through bookmarks in order (Shift+B hotkey + palette). */
   cycleCameraBookmark: () => void;
+  /** Working project folder (set by App; Tauri run files land here). */
+  projectDir: string;
+  setProjectDir: (dir: string) => void;
+  /** E4 recorded avatar path + screenshot grids of the current/last run. */
+  playtestPath: GizmoV3[];
+  playtestShots: PlaytestShot[];
+  /** Mirror the recorder module into reactive state (journal-safe). */
+  notePlaytestSample: () => void;
+  /** Write path.json for this run (Tauri; session-only on web). */
+  savePlaytestRun: () => void;
+  /** Drop this run's path + shots. */
+  clearPlaytestRun: () => void;
+  /** One-click cordon-clipped playtest copy (no compile) as a snapshot. */
+  savePlaytestCopy: (dir: string) => Promise<void>;
   sim: SimState;
   simStart: (side: 1 | 2) => void;
   /** Play Here: start at an explicit origin (Alt+click a spawn), current side kept. */
@@ -1279,6 +1304,7 @@ export const useProject = create<ProjectState>((set) => ({
   sim: { playing: false, side: 1 as 1 | 2, objectivesDone: {}, messages: [], roundOver: null, timeLeft: null, avatar: null, runId: 0, paused: false, dirty: false },
   simStart: (side) => {
     if (!hasPlayedOnce()) markPlayedOnce();
+    startPlaytestRecorder();
     set((st) => {
       const spawn = st.mapDoc.entities.find((e) => e.classname === (side === 1 ? "info_player_siegeteam1" : "info_player_siegeteam2"));
       const timed = [st.siege.teams.team1, st.siege.teams.team2].map((b) => st.siege.blocks[b]?.Timed).find((t) => t != null) ?? null;
@@ -1289,12 +1315,14 @@ export const useProject = create<ProjectState>((set) => ({
           timeLeft: typeof timed === "number" ? timed : null,
           avatar: spawn?.origin ? [spawn.origin[0], spawn.origin[1], spawn.origin[2] + 40] : [0, 0, 120] as [number, number, number],
           runId: Date.now(), paused: false, dirty: false
-        }
+        },
+        playtestPath: [], playtestShots: []
       };
     });
   },
   simStartAt: (origin) => {
     if (!hasPlayedOnce()) markPlayedOnce();
+    startPlaytestRecorder();
     set((st) => {
       const timed = [st.siege.teams.team1, st.siege.teams.team2].map((b) => st.siege.blocks[b]?.Timed).find((t) => t != null) ?? null;
       return {
@@ -1304,12 +1332,17 @@ export const useProject = create<ProjectState>((set) => ({
           timeLeft: typeof timed === "number" ? timed : null,
           avatar: [origin[0], origin[1], origin[2] + 40] as [number, number, number],
           runId: Date.now(), paused: false, dirty: false
-        }
+        },
+        playtestPath: [], playtestShots: []
       };
     });
   },
-  simStop: () => set((st) => ({ sim: { ...st.sim, playing: false, paused: false } })),
-  simResetPlay: () =>
+  simStop: () => {
+    stopPlaytestRecorder();
+    set((st) => ({ sim: { ...st.sim, playing: false, paused: false } }));
+  },
+  simResetPlay: () => {
+    startPlaytestRecorder();
     set((st) => ({
       sim: {
         ...st.sim, objectivesDone: {}, messages: [`Sim reset — side Team ${st.sim.side}`], roundOver: null, runId: Date.now(),
@@ -1322,8 +1355,10 @@ export const useProject = create<ProjectState>((set) => ({
           const timed = [st.siege.teams.team1, st.siege.teams.team2].map((b) => st.siege.blocks[b]?.Timed).find((t) => t != null);
           return typeof timed === "number" ? timed : null;
         })()
-      }
-    })),
+      },
+      playtestPath: [], playtestShots: []
+    }));
+  },
   simPause: () => set((st) => (st.sim.playing && !st.sim.paused ? { sim: { ...st.sim, paused: true } } : st)),
   simResume: () => set((st) => (st.sim.paused ? { sim: { ...st.sim, paused: false } } : st)),
   simMarkDirty: () => set((st) => (st.sim.playing && !st.sim.dirty ? { sim: { ...st.sim, dirty: true } } : st)),
@@ -1426,8 +1461,7 @@ export const useProject = create<ProjectState>((set) => ({
       layers,
       groups: cleanGroups,
       brushTint,
-      brushSrc,
-      // C1 reference images: keep editor-listed disk names, drop the viewer
+      brushSrc,      // C1 reference images: keep editor-listed disk names, drop the viewer
       // selection (bytes resolve lazily; web drops are session-only anyway).
       referenceNames: Array.isArray(p.editor?.referenceImages)
         ? (p.editor.referenceImages as unknown[]).filter((n): n is string => typeof n === "string" && n.length > 0)
@@ -1441,8 +1475,11 @@ export const useProject = create<ProjectState>((set) => ({
       paintTexture: null,
       pendingFacePick: null,
       undoDepth: 0,
-      redoDepth: 0
+      redoDepth: 0,
+      playtestPath: [],
+      playtestShots: []
     });
+    clearPlaytestRecorder();
   },
   addEntity: (classname) =>
     set((st) => {
@@ -1607,6 +1644,75 @@ export const useProject = create<ProjectState>((set) => ({
     const hit = list[bookmarkCycleIdx];
     st.jumpCamera([...hit.pos], [...hit.target]);
     st.showToast(`Bookmark "${hit.name}" (${bookmarkCycleIdx + 1}/${list.length})`);
+  },
+  projectDir: "",
+  setProjectDir: (projectDir) => {
+    const st = useProject.getState();
+    if (st.projectDir === projectDir) return;
+    set({ projectDir });
+  },
+  playtestPath: [],
+  playtestShots: [],
+  notePlaytestSample: () =>
+    set({ playtestPath: [...getPlaytestPath()], playtestShots: [...getPlaytestShots()] }),
+  savePlaytestRun: () => {
+    const st = useProject.getState();
+    if (isDesktop()) {
+      const stamp = getPlaytestRunStamp();
+      const body = {
+        map: st.mapDoc.mapName, savedAt: new Date().toISOString(),
+        path: getPlaytestPath(),
+        shots: getPlaytestShots().map((s) => ({ name: s.name, at: s.at, pos: s.pos, target: s.target })),
+      };
+      const dir = `${st.projectDir.replace(/[\\/]+$/, "")}\\${PLAYTEST_DIR}\\${stamp}`;
+      void (async () => {
+        try {
+          const { mkdir, writeTextFile } = await import("@tauri-apps/plugin-fs");
+          await mkdir(dir, { recursive: true });
+          await writeTextFile(`${dir}\\path.json`, JSON.stringify(body, null, 2));
+          st.showToast(`Playtest run saved → ${dir} (${body.path.length} pts, ${body.shots.length} shots)`);
+        } catch (e) {
+          st.showToast(`Playtest save failed: ${String(e)}`);
+        }
+      })();
+    } else {
+      st.showToast(`Run kept for this session (web preview has no project dir): ${getPlaytestPath().length} pts, ${getPlaytestShots().length} shots`);
+    }
+  },
+  clearPlaytestRun: () => {
+    clearPlaytestRecorder();
+    set({ playtestPath: [], playtestShots: [] });
+  },
+  savePlaytestCopy: async (dir) => {
+    const st = useProject.getState();
+    const { doc, label } = buildPlaytestCopyDoc(st.mapDoc, st.selectedWorld, st.selectedIds);
+    const clean = (`playtest-${st.mapDoc.mapName}`.replace(/[^A-Za-z0-9_-]/g, "") || "playtest-map").slice(0, 48);
+    const text = serializeProject({
+      mapDoc: doc, siege: st.siege, teamConfigs: st.teamConfigs,
+      icarusScripts: st.icarusScripts, presets: st.presets, generatedSkies: st.generatedSkies,
+      modelPack: st.modelPack, audioPack: st.audioPack, selections: st.selections, stamps: st.stamps,
+      editor: { layers: st.layers, groups: st.groups, brushTint: st.brushTint, brushSrc: st.brushSrc, referenceImages: st.referenceNames },
+    });
+    const savedAt = new Date().toISOString();
+    if (!isDesktop()) {
+      webSnapshots.set(clean, { text, savedAt });
+      set((s) => ({
+        snapshots: [...s.snapshots.filter((x) => x.name !== clean), { name: clean, savedAt, bytes: text.length }]
+          .sort((a, b) => a.name.localeCompare(b.name)),
+        toast: { id: Date.now(), text: `Playtest copy "${clean}" kept for this session (${label}) — restore it from Snapshots` },
+      }));
+      return;
+    }
+    try {
+      const { mkdir, writeTextFile } = await import("@tauri-apps/plugin-fs");
+      const snapDir = `${dir.replace(/[\\/]+$/, "")}/snapshots`;
+      await mkdir(snapDir, { recursive: true });
+      await writeTextFile(`${snapDir}/${clean}.embeemap.json`, text);
+      await st.refreshSnapshots(dir);
+      st.showToast(`Playtest copy "${clean}" saved (${label}) — no compile needed, restore it from Snapshots`);
+    } catch (e) {
+      st.showToast(`Playtest copy failed: ${String(e)}`);
+    }
   },
   placeArmed: brickRef("floor") as string | null,
   // Arming switches to the Place tool: Select itself is never armed.

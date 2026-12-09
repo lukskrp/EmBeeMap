@@ -16,6 +16,7 @@ import { entityColor, getEntityDef } from "../lib/registry";
 import { layerOf } from "../lib/layers";
 import { createBoxBrush, facePolygon, findFacePlane, orientedPlanes } from "../lib/paint";
 import { computeFit, interiorFrame, loadCamMode, panOffset, reportCameraPose, rtsFrame, saveCamMode, type CamMode } from "../lib/cameraRig";
+import { getPlaytestRunStamp, PLAYTEST_DIR, recordPlaytestSample } from "../lib/playtest";
 import { describeRenderer } from "../lib/glInfo";
 import { cloudTransforms, ENV_COLORS, makeCloudTexture, makeGrassTexture, makeSkyDome } from "../lib/environment";
 import { getRotateKey, useHotkeys } from "../lib/hotkeys";
@@ -3132,6 +3133,30 @@ export default function Viewport() {
         }
         if (s.avatarMesh) s.avatarMesh.position.set(s.avatar[0], s.avatar[1], s.avatar[2]);
         c.controls.target.set(s.avatar[0], s.avatar[1], s.avatar[2]);
+        // E4 playtest recording: avatar path + periodic screenshots (throttled
+        // in the recorder; PNG bytes go straight to the run folder on Tauri).
+        {
+          const canvas = typeof document !== "undefined"
+            ? (document.querySelector('[data-testid="viewport"] canvas') as HTMLCanvasElement | null)
+            : null;
+          const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+          const m = recordPlaytestSample(s.avatar, [c.camera.position.x, c.camera.position.y, c.camera.position.z], [c.controls.target.x, c.controls.target.y, c.controls.target.z], {
+            active: true,
+            canvas,
+            writeShot: desktop && canvas ? (name, png) => {
+              const dir = st.projectDir.replace(/[\\/]+$/, "");
+              const stamp = getPlaytestRunStamp();
+              void (async () => {
+                try {
+                  const { mkdir, writeFile } = await import("@tauri-apps/plugin-fs");
+                  await mkdir(`${dir}\\${PLAYTEST_DIR}\\${stamp}`, { recursive: true });
+                  await writeFile(`${dir}\\${PLAYTEST_DIR}\\${stamp}\\${name}`, png);
+                } catch { /* shot kept in memory; disk copy skipped */ }
+              })();
+            } : null,
+          });
+          if (m.path || m.shot) st.notePlaytestSample();
+        }
 
         // --- NPCs ---
         for (const [, n] of s.npcs) {

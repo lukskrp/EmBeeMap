@@ -21,7 +21,7 @@ export const SCORE_GRID = 64;
 export const SCORE_EDGE_WEIGHT = 0.7;
 
 /** Bilinear resample of a grayscale buffer to an N×N grid. */
-export function resampleGray(src: Uint8Array, sw: number, sh: number, n: number): Float64Array {
+export function resampleGray(src: ArrayLike<number>, sw: number, sh: number, n: number): Float64Array {
   const out = new Float64Array(n * n);
   if (sw <= 0 || sh <= 0 || src.length === 0) return out;
   for (let y = 0; y < n; y++) {
@@ -97,8 +97,8 @@ export function blurGrid(mag: Float64Array, n: number): Float64Array {
  * (vacuous but identical — the agent still has to frame something).
  */
 export function scoreOverlay(
-  shot: Uint8Array, sw: number, sh: number,
-  ref: Uint8Array, rw: number, rh: number,
+  shot: ArrayLike<number>, sw: number, sh: number,
+  ref: ArrayLike<number>, rw: number, rh: number,
   size = SCORE_GRID
 ): OverlayScore {
   const n = Math.max(8, Math.min(256, Math.floor(size) || SCORE_GRID));
@@ -148,8 +148,8 @@ export function scoreOverlay(
  * Identical inputs → all zeros; blank-vs-edges → the edge footprint.
  * Normalize by `max` (0 when both blank) and colorize blue→red in the UI. */
 export function diffHeatmap(
-  shot: Uint8Array, sw: number, sh: number,
-  ref: Uint8Array, rw: number, rh: number,
+  shot: ArrayLike<number>, sw: number, sh: number,
+  ref: ArrayLike<number>, rw: number, rh: number,
   size = SCORE_GRID
 ): { cells: Float64Array; max: number; size: number } {
   const n = Math.max(8, Math.min(256, Math.floor(size) || SCORE_GRID));

@@ -15,6 +15,10 @@ export default function SimHud() {
   const simResetPlay = useProject((s) => s.simResetPlay);
   const simPause = useProject((s) => s.simPause);
   const simResume = useProject((s) => s.simResume);
+  const playtestPath = useProject((s) => s.playtestPath);
+  const playtestShots = useProject((s) => s.playtestShots);
+  const savePlaytestRun = useProject((s) => s.savePlaytestRun);
+  const clearPlaytestRun = useProject((s) => s.clearPlaytestRun);
   if (!sim.playing) return null;
 
   const blocks = [siege.teams.team1, siege.teams.team2]
@@ -47,6 +51,15 @@ export default function SimHud() {
       ))}
       <div style={{ maxHeight: 88, overflowY: "auto", marginTop: 4, borderTop: "1px solid #2a2f37", paddingTop: 4, pointerEvents: "auto" }}>
         {sim.messages.slice(-4).map((m, i) => <div key={i} style={{ color: "#b9c0c9" }}>{m}</div>)}
+      </div>
+      <div style={{ display: "flex", gap: 6, marginTop: 6, pointerEvents: "auto" }}>
+        <span data-testid="playtest-rec" title="E4 playtest recording: avatar path + periodic screenshots (Tauri run folder, session-only on web)">
+          ● REC {playtestPath.length} pts · {playtestShots.length} shots
+        </span>
+      </div>
+      <div style={{ display: "flex", gap: 6, marginTop: 6, pointerEvents: "auto" }}>
+        <button className="secondary" style={{ fontSize: 11 }} title="Write path.json for this run (screenshots already landed in the run folder on Tauri)" onClick={savePlaytestRun}>Save run</button>
+        <button className="secondary" style={{ fontSize: 11 }} title="Drop this run's path + shots" onClick={clearPlaytestRun}>Clear</button>
       </div>
       <div style={{ display: "flex", gap: 6, marginTop: 6, pointerEvents: "auto" }}>
         {sim.paused ? (
