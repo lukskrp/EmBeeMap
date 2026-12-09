@@ -49,7 +49,8 @@ export function createEmptyMap(mapName: string, preset: NewMapPreset): MapDoc {
       worldspawn: { classname: "worldspawn", message: mapName },
       worldBrushes: [],
       entities: [],
-      waypoints: { nodes: [] }
+      waypoints: { nodes: [] },
+      cameraBookmarks: []
     };
   }
   if (preset === "duel") {
@@ -65,7 +66,8 @@ export function createEmptyMap(mapName: string, preset: NewMapPreset): MapDoc {
         point("info_player_intermission", [0, -400, 64], { targetname: "inter_target" }),
         point("info_notnull", [0, 0, 64], { targetname: "inter_target" })
       ],
-      waypoints: { nodes: [] }
+      waypoints: { nodes: [] },
+      cameraBookmarks: []
     };
   }
   if (preset === "outpost") {
@@ -89,7 +91,8 @@ export function createEmptyMap(mapName: string, preset: NewMapPreset): MapDoc {
         point("info_player_intermission", [0, -400, 64], { targetname: "inter_target" }),
         point("info_notnull", [0, 0, 64], { targetname: "inter_target" })
       ],
-      waypoints: { nodes: [] }
+      waypoints: { nodes: [] },
+      cameraBookmarks: []
     };
   }
   const R = 1024, H = 256, T = 16;
@@ -102,6 +105,7 @@ export function createEmptyMap(mapName: string, preset: NewMapPreset): MapDoc {
       point("info_player_intermission", [0, -400, 64], { targetname: "inter_target" }),
       point("info_notnull", [0, 0, 64], { targetname: "inter_target" })
     ],
-    waypoints: { nodes: [] }
+    waypoints: { nodes: [] },
+    cameraBookmarks: []
   };
 }

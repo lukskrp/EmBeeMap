@@ -15,7 +15,7 @@ import { useProject, type BrushRef } from "../store";
 import { entityColor, getEntityDef } from "../lib/registry";
 import { layerOf } from "../lib/layers";
 import { createBoxBrush, facePolygon, findFacePlane, orientedPlanes } from "../lib/paint";
-import { computeFit, interiorFrame, loadCamMode, panOffset, rtsFrame, saveCamMode, type CamMode } from "../lib/cameraRig";
+import { computeFit, interiorFrame, loadCamMode, panOffset, reportCameraPose, rtsFrame, saveCamMode, type CamMode } from "../lib/cameraRig";
 import { describeRenderer } from "../lib/glInfo";
 import { cloudTransforms, ENV_COLORS, makeCloudTexture, makeGrassTexture, makeSkyDome } from "../lib/environment";
 import { getRotateKey, useHotkeys } from "../lib/hotkeys";
@@ -2215,6 +2215,14 @@ export default function Viewport() {
         renderer.setScissorTest(false);
         renderer.setViewport(0, 0, sz.x, sz.y);
       }
+      // C2 bookmark feed: publish the live orbit pose (~6Hz) so bookmark
+      // saves capture where the mapper actually is, not the last jump.
+      if (statTick % 10 === 0) {
+        reportCameraPose(
+          [camera.position.x, camera.position.y, camera.position.z],
+          [controls.target.x, controls.target.y, controls.target.z]
+        );
+      }
       // GL object census (~1 Hz, only on change): turns "feels slow" / driver resets into a number.
       if (++statTick % 60 === 0) {
         try {
@@ -3314,6 +3322,10 @@ export default function Viewport() {
     // edit and sim modes — it is ambience, never a map edit.
     "music:next": () => window.dispatchEvent(new Event(MUSIC_NEXT_EVENT)),
     "music:toggle": () => window.dispatchEvent(new Event(MUSIC_TOGGLE_EVENT)),
+    // Shift+B first for the same reason: cycling bookmarks is view-only,
+    // saving is edit-mode only (both skip play mode, which owns the camera).
+    "bookmark:gotoNext": () => { if (!useProject.getState().sim.playing) useProject.getState().cycleCameraBookmark(); },
+    "bookmark:save": () => { if (!useProject.getState().sim.playing) useProject.getState().saveCameraBookmark(); },
     "tool:waypoint": () => { if (!useProject.getState().sim.playing) useProject.getState().setTool("waypoint"); },
     "selection:delete": (ev) => {
       ev.preventDefault(); // Backspace must not navigate back when the canvas has focus

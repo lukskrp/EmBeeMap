@@ -49,7 +49,8 @@ describe("hotkey registry", () => {
       "box:toggleMode", "cut:toggleSide",
       "selection:delete", "selection:group", "selection:mirrorX", "selection:mirrorY",
       "sim:pauseToggle", "edit:undo", "edit:redo", "place:allowOverlap", "place:faceSnap", "place:repeatLast",
-      "view:xray", "edit:moveBy", "music:toggle", "music:next", "palette:open", "escape"
+      "view:xray", "edit:moveBy", "music:toggle", "music:next",
+      "bookmark:save", "bookmark:gotoNext", "palette:open", "escape"
     ]));
     for (const s of SHORTCUTS) {
       expect(s.label.length).toBeGreaterThan(0);
@@ -89,6 +90,16 @@ describe("hotkey registry", () => {
     expect(matchesAction("tool:waypoint", k("w"))).toBe(true);
     expect(matchesAction("tool:waypoint", k("W"))).toBe(true);
     expect(matchesAction("tool:waypoint", k("1"))).toBe(false);
+  });
+
+  it("binds bookmark save to B and next to Shift+B", () => {
+    expect(matchesAction("bookmark:save", k("b"))).toBe(true);
+    expect(matchesAction("bookmark:save", k("B"))).toBe(true);
+    expect(matchesAction("bookmark:save", k("b", false, true))).toBe(true); // non-strict: shift ignored (goto is listed first)
+    expect(matchesAction("bookmark:gotoNext", k("b", false, true))).toBe(true);
+    expect(matchesAction("bookmark:gotoNext", k("b"))).toBe(false); // bare B is save
+    expect(matchesAction("bookmark:save", k("m"))).toBe(false);
+    expect(matchesAction("tool:copy", k("b"))).toBe(false); // B is free of collisions
   });
 
   it("overrides, conflicts, and resets round-trip", () => {

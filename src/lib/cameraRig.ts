@@ -90,6 +90,20 @@ export function panOffset(forward: V3, keys: ReadonlySet<string>, dist: number, 
 
 const KEY = "emmeemap.camMode";
 
+/** Live orbit pose, tapped by the viewport render loop (~6Hz). Null until the
+ * 3D view mounts once — bookmark saves fall back to the default framing. */
+let livePose: { pos: V3; target: V3 } | null = null;
+
+/** Viewport render loop calls this with the current camera + orbit target. */
+export function reportCameraPose(pos: V3, target: V3): void {
+  livePose = { pos: [...pos] as V3, target: [...target] as V3 };
+}
+
+/** Last reported pose (a copy), or null when the viewport never mounted. */
+export function currentCameraPose(): { pos: V3; target: V3 } | null {
+  return livePose ? { pos: [...livePose.pos] as V3, target: [...livePose.target] as V3 } : null;
+}
+
 /** View preference (NOT project state — same framing every map you open). */
 export function loadCamMode(): CamMode {
   try {

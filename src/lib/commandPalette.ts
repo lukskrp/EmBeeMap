@@ -122,6 +122,8 @@ const ACTION_RUNS: Partial<Record<ShortcutId, () => void>> = {
   "place:repeatLast": () => { if (notPlaying()) useProject.getState().repeatLastDrop(); },
   "music:toggle": () => window.dispatchEvent(new Event(MUSIC_TOGGLE_EVENT)),
   "music:next": () => window.dispatchEvent(new Event(MUSIC_NEXT_EVENT)),
+  "bookmark:save": () => { if (notPlaying()) useProject.getState().saveCameraBookmark(); },
+  "bookmark:gotoNext": () => { if (notPlaying()) useProject.getState().cycleCameraBookmark(); },
   "view:xray": () => { if (notPlaying()) useProject.getState().setXray(!useProject.getState().xray); },
   "edit:moveBy": () => {
     if (!notPlaying()) return;
@@ -174,6 +176,7 @@ const NAV: { id: string; label: string; detail: string; run: () => void }[] = [
   { id: "go:layers", label: "Go to Layers tab", detail: "visibility", run: () => useProject.getState().setAsideTab("layers") },
   { id: "go:pack", label: "Go to Pack tab", detail: "ship the .pk3", run: () => useProject.getState().setAsideTab("pack") },
   { id: "go:scenario", label: "Go to Scen. config tab", detail: "round titles + music", run: () => useProject.getState().setAsideTab("scenario") },
+  { id: "go:reference", label: "Go to Reference tab", detail: "overlay image + camera bookmarks", run: () => useProject.getState().setAsideTab("reference") },
   { id: "go:issues", label: "Go to Issues (console)", detail: "validation", run: () => { const s = useProject.getState(); s.setDrawerTab("console"); s.setDrawerOpen(true); } },
   { id: "go:checklist", label: "Go to Workflow checklist", detail: "ten gates", run: () => { const s = useProject.getState(); s.setDrawerTab("checklist"); s.setDrawerOpen(true); } },
   { id: "go:graph", label: "Go to Event graph", detail: "fly to nodes", run: () => { const s = useProject.getState(); s.setDrawerTab("graph"); s.setDrawerOpen(true); } },

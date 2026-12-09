@@ -1,7 +1,10 @@
-// C1 floating reference viewer: the active reference image floats over the
-// viewport at panel opacity. Drag the header to move (position persists);
-// always-on-top pins it above dialogs, otherwise it sits below them.
+// C1 floating reference viewer (+ C2 viewport overlay): the active reference
+// image floats over the app at panel opacity. Drag the header to move
+// (position persists); always-on-top pins it above dialogs, otherwise it sits
+// below them. C2 overlay mode pins the image to the viewport canvas with
+// scale + offset nudge — clicks pass straight through to the 3D view.
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useProject } from "../store";
 import { getReferenceUrl } from "../lib/reference";
 
@@ -12,11 +15,14 @@ export default function ReferenceViewer({ projectDir }: { projectDir: string }) 
   const active = useProject((s) => s.activeReference);
   const opacity = useProject((s) => s.referenceOpacity);
   const onTop = useProject((s) => s.referenceOnTop);
+  const overlay = useProject((s) => s.referenceOverlay);
+  const setOverlay = useProject((s) => s.setReferenceOverlay);
   const xy = useProject((s) => s.referenceViewerXY);
   const setXY = useProject((s) => s.setReferenceViewerXY);
   const setActive = useProject((s) => s.setActiveReference);
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [viewportHost, setViewportHost] = useState<Element | null>(null);
   const dragFrom = useRef<{ x: number; y: number; lx: number; ty: number } | null>(null);
 
   useEffect(() => {
@@ -30,6 +36,12 @@ export default function ReferenceViewer({ projectDir }: { projectDir: string }) 
     });
     return () => { live = false; };
   }, [active, projectDir]);
+
+  // C2 overlay host: the viewport root (position: relative).
+  useEffect(() => {
+    if (!overlay) return;
+    setViewportHost(document.querySelector('[data-testid="viewport"]'));
+  }, [overlay]);
 
   useEffect(() => {
     if (!dragFrom.current) return;
@@ -46,6 +58,43 @@ export default function ReferenceViewer({ projectDir }: { projectDir: string }) 
   }, []);
 
   if (!active) return null;
+  // C2 overlay mode: pin to the viewport canvas (clicks pass through).
+  if (overlay) {
+    if (!viewportHost || (!url && !failed)) return null;
+    return createPortal(
+      <div
+        data-testid="reference-overlay"
+        style={{
+          position: "absolute", inset: 0, overflow: "hidden",
+          display: "flex", alignItems: "center", justifyContent: "center",
+          pointerEvents: "none", zIndex: 5,
+        }}
+      >
+        {failed ? (
+          <div style={{ fontSize: 12, color: "#c98", background: "#1e2228", padding: 8, borderRadius: 6, pointerEvents: "auto" }}>
+            couldn't load "{active}"
+          </div>
+        ) : url ? (
+          <img
+            src={url} alt="" draggable={false}
+            style={{
+              maxWidth: "100%", maxHeight: "100%", opacity,
+              transform: `translate(${overlay.dx}px, ${overlay.dy}px) scale(${overlay.scale / 100})`,
+            }}
+          />
+        ) : null}
+        <button
+          className="secondary"
+          style={{ position: "absolute", top: 8, left: 8, fontSize: 11, pointerEvents: "auto" }}
+          title="unpin from the viewport (back to floating)"
+          onClick={() => setOverlay(null)}
+        >
+          unpin
+        </button>
+      </div>,
+      viewportHost
+    );
+  }
   const pos = xy
     ? { left: xy[0], top: xy[1] }
     : { right: DEFAULT_RIGHT, top: DEFAULT_TOP };

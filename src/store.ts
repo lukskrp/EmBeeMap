@@ -33,6 +33,8 @@ import {
   normalizeWaypoints,
   toggleWaypointLink,
 } from "./lib/waypoints";
+import { addBookmark, deleteBookmark, normalizeBookmarks } from "./lib/bookmarks";
+import { computeFit, currentCameraPose, rtsFrame } from "./lib/cameraRig";
 
 export type PaintTool = "select" | "move" | "box" | "face" | "place" | "copy" | "terraform" | "waypoint";
 
@@ -310,6 +312,16 @@ interface ProjectState {
   /** Floating viewer top-left in px (null = docked top-right default). */
   referenceViewerXY: [number, number] | null;
   setReferenceViewerXY: (xy: [number, number] | null) => void;
+  /** C2 viewport overlay: pinned to the canvas with scale % + px nudge
+   * (null = floating mode from C1). Persisted. */
+  referenceOverlay: { scale: number; dx: number; dy: number } | null;
+  setReferenceOverlay: (o: { scale: number; dx: number; dy: number } | null) => void;
+  /** C2 camera bookmarks (stored in MapDoc; journaled like any doc edit). */
+  saveCameraBookmark: (name?: string) => void;
+  deleteCameraBookmark: (name: string) => void;
+  gotoCameraBookmark: (name: string) => void;
+  /** Cycle through bookmarks in order (Shift+B hotkey + palette). */
+  cycleCameraBookmark: () => void;
   sim: SimState;
   simStart: (side: 1 | 2) => void;
   /** Play Here: start at an explicit origin (Alt+click a spawn), current side kept. */
@@ -333,6 +345,8 @@ interface ProjectState {
   cameraJump: CameraJump | null;
   /** Jump the 3D camera to look at a map position (fixed three-quarter offset). */
   requestCameraJump: (target: [number, number, number]) => void;
+  /** Jump the 3D camera to an exact pose (bookmarks, agent paths). */
+  jumpCamera: (pos: [number, number, number], target: [number, number, number]) => void;
   tool: PaintTool;
   setTool: (t: PaintTool) => void;
   /** Toolbox palette: armed classname follows the cursor as a ghost, click drops it. */
@@ -445,6 +459,8 @@ let historyLastLabel = "";
 let historyLastTime = 0;
 let historyEditSeq = 0;
 let pendingHistoryLabel: string | null = null;
+/** Round-robin index for the Shift+B bookmark cycle (session-only). */
+let bookmarkCycleIdx = -1;
 
 function docSnapshot(s: ProjectState): DocSnapshot {
   return {
@@ -1369,6 +1385,8 @@ export const useProject = create<ProjectState>((set) => ({
         ...p.mapDoc,
         // Old saves predate waypoints: normalize (missing → empty, garbage → cleaned).
         waypoints: normalizeWaypoints((p.mapDoc as { waypoints?: unknown }).waypoints),
+        // Old saves predate bookmarks too: same treatment.
+        cameraBookmarks: normalizeBookmarks((p.mapDoc as { cameraBookmarks?: unknown }).cameraBookmarks),
       },
       siege: p.siege,
       teamConfigs: p.teamConfigs,
@@ -1442,6 +1460,8 @@ export const useProject = create<ProjectState>((set) => ({
   cameraJump: null,
   requestCameraJump: (target) =>
     set({ cameraJump: { pos: [target[0] + 280, target[1] - 320, target[2] + 240], target, seq: Date.now() } }),
+  jumpCamera: (pos, target) =>
+    set({ cameraJump: { pos: [...pos], target: [...target], seq: Date.now() } }),
   tool: "select" as PaintTool,
   setTool: (tool) =>
     set({
@@ -1524,6 +1544,55 @@ export const useProject = create<ProjectState>((set) => ({
       persist("emmeemap.referenceViewerXY", referenceViewerXY ? JSON.stringify(referenceViewerXY) : null);
       return { referenceViewerXY };
     }),
+  referenceOverlay: (() => {
+    try {
+      const raw = localStorage.getItem("emmeemap.referenceOverlay");
+      if (!raw) return null;
+      const p = JSON.parse(raw) as unknown;
+      if (!p || typeof p !== "object") return null;
+      const o = p as Record<string, unknown>;
+      if (typeof o["scale"] !== "number" || typeof o["dx"] !== "number" || typeof o["dy"] !== "number") return null;
+      return {
+        scale: Math.min(200, Math.max(25, Math.round(o["scale"] as number))),
+        dx: Math.min(2000, Math.max(-2000, Math.round(o["dx"] as number))),
+        dy: Math.min(2000, Math.max(-2000, Math.round(o["dy"] as number))),
+      };
+    } catch { return null; }
+  })(),
+  setReferenceOverlay: (referenceOverlay) =>
+    set(() => {
+      persist("emmeemap.referenceOverlay", referenceOverlay ? JSON.stringify(referenceOverlay) : null);
+      return { referenceOverlay };
+    }),
+  saveCameraBookmark: (name) => {
+    const st = useProject.getState();
+    const pose = currentCameraPose() ?? rtsFrame(computeFit(st.mapDoc));
+    const { list, name: final } = addBookmark(normalizeBookmarks(st.mapDoc.cameraBookmarks), name ?? "", pose.pos, pose.target);
+    if (!final) {
+      st.showToast("Bookmark list is full (24) — delete one first");
+      return;
+    }
+    set({ mapDoc: { ...st.mapDoc, cameraBookmarks: list } });
+    st.showToast(`Saved bookmark "${final}"`);
+  },
+  deleteCameraBookmark: (name) =>
+    set((st) => ({ mapDoc: { ...st.mapDoc, cameraBookmarks: deleteBookmark(normalizeBookmarks(st.mapDoc.cameraBookmarks), name) } })),
+  gotoCameraBookmark: (name) => {
+    const st = useProject.getState();
+    const hit = normalizeBookmarks(st.mapDoc.cameraBookmarks).find((b) => b.name === name);
+    if (!hit) { st.showToast(`Bookmark "${name}" is gone`); return; }
+    st.jumpCamera([...hit.pos], [...hit.target]);
+    st.showToast(`Bookmark "${name}"`);
+  },
+  cycleCameraBookmark: () => {
+    const st = useProject.getState();
+    const list = normalizeBookmarks(st.mapDoc.cameraBookmarks);
+    if (!list.length) { st.showToast("No camera bookmarks — press B to save this view"); return; }
+    bookmarkCycleIdx = (bookmarkCycleIdx + 1) % list.length;
+    const hit = list[bookmarkCycleIdx];
+    st.jumpCamera([...hit.pos], [...hit.target]);
+    st.showToast(`Bookmark "${hit.name}" (${bookmarkCycleIdx + 1}/${list.length})`);
+  },
   placeArmed: brickRef("floor") as string | null,
   // Arming switches to the Place tool: Select itself is never armed.
   armPlacement: (classname) => set({ placeArmed: classname, tool: "place" as PaintTool }),

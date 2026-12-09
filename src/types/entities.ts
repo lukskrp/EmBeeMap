@@ -108,6 +108,17 @@ export interface MapDoc {
   entities: EntityInstance[];
   /** D2 bot-route graph (.wnt-native). Empty until the mapper drops nodes. */
   waypoints: WaypointGraph;
+  /** C2 named camera bookmarks (position + target). Editor-only: never
+   * exported to the .map (no engine representation), but travels in the
+   * project file so sketch + playtest reuse the same framing. */
+  cameraBookmarks?: CameraBookmark[];
+}
+
+/** C2 named camera view: orbit position + orbit target, both world V3. */
+export interface CameraBookmark {
+  name: string;
+  pos: [number, number, number];
+  target: [number, number, number];
 }
 
 /** One bot-route node: player-feet position + JKA WPFLAG_ bits + goal weight. */

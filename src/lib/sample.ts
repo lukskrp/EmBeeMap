@@ -70,7 +70,8 @@ export function buildSampleMap(mapName: string): MapDoc {
       ent("misc_resupply_health", [-400, 0, 8], {}),
       ent("misc_resupply_ammo", [400, 0, 8], {})
     ],
-    waypoints: { nodes: [] }
+    waypoints: { nodes: [] },
+    cameraBookmarks: []
   };
 }
 

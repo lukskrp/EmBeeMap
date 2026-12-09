@@ -43,6 +43,8 @@ try {
   // C1 reference images: the dock tab mounts (viewer stays hidden with no images).
   if (await page.getByRole("button", { name: "reference", exact: true }).count() === 0) errors.push("reference tab button not found");
   if (await page.getByTestId("reference-viewer").count() !== 0) errors.push("reference viewer should be hidden with no images");
+  // C2: no overlay without pinning (canvas stays clickable by default).
+  if (await page.getByTestId("reference-overlay").count() !== 0) errors.push("reference overlay should be hidden by default");
   for (const name of ["Save project", "Save as…", "Folder…", "Get q3map2…"]) {
     if (await page.getByRole("button", { name, exact: true }).count() === 0) errors.push(`header button missing: ${name}`);
   }

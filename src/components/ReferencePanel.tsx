@@ -24,8 +24,15 @@ export default function ReferencePanel({ projectDir }: { projectDir: string }) {
   const setOpacity = useProject((s) => s.setReferenceOpacity);
   const onTop = useProject((s) => s.referenceOnTop);
   const setOnTop = useProject((s) => s.setReferenceOnTop);
+  const overlay = useProject((s) => s.referenceOverlay);
+  const setOverlay = useProject((s) => s.setReferenceOverlay);
+  const bookmarks = useProject((s) => s.mapDoc.cameraBookmarks ?? []);
+  const saveBookmark = useProject((s) => s.saveCameraBookmark);
+  const deleteBookmark = useProject((s) => s.deleteCameraBookmark);
+  const gotoBookmark = useProject((s) => s.gotoCameraBookmark);
   const showToast = useProject((s) => s.showToast);
   const [dragging, setDragging] = useState(false);
+  const [bookmarkName, setBookmarkName] = useState("");
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [missing, setMissing] = useState<string[]>([]);
 
@@ -152,6 +159,60 @@ export default function ReferencePanel({ projectDir }: { projectDir: string }) {
           </label>
         </>
       )}
+      <fieldset style={{ marginTop: 10, marginBottom: 8 }}>
+        <legend>Viewport overlay (C2)</legend>
+        <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 6 }}>
+          <input
+            type="checkbox" checked={overlay !== null}
+            onChange={(e) => setOverlay(e.target.checked ? { scale: 100, dx: 0, dy: 0 } : null)}
+          />
+          Pin to viewport (traces over the 3D view)
+        </label>
+        {overlay && (
+          <>
+            <label style={{ display: "block", marginBottom: 6, fontSize: 12 }}>Scale {overlay.scale}%
+              <input
+                type="range" min={25} max={200} value={overlay.scale}
+                aria-label="overlay scale"
+                onChange={(e) => setOverlay({ ...overlay, scale: Number(e.target.value) })}
+                style={{ width: "100%" }}
+              />
+            </label>
+            <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
+              <label>X <input type="number" step={8} value={overlay.dx} aria-label="overlay offset X" onChange={(e) => setOverlay({ ...overlay, dx: Math.round(Number(e.target.value) || 0) })} style={{ width: 64 }} /></label>
+              <label>Y <input type="number" step={8} value={overlay.dy} aria-label="overlay offset Y" onChange={(e) => setOverlay({ ...overlay, dy: Math.round(Number(e.target.value) || 0) })} style={{ width: 64 }} /></label>
+              <button className="secondary" style={{ fontSize: 11 }} title="recenter at 100%" onClick={() => setOverlay({ scale: 100, dx: 0, dy: 0 })}>reset</button>
+            </div>
+            <div style={{ fontSize: 11, color: "#9aa", marginTop: 4 }}>
+              {activeReference ? "Overlay tracks the shown image — clicks pass through to the canvas." : "Show an image above to overlay it."}
+            </div>
+          </>
+        )}
+      </fieldset>
+      <fieldset style={{ marginTop: 10, marginBottom: 8 }}>
+        <legend>Camera bookmarks (B / Shift+B)</legend>
+        <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
+          <input
+            value={bookmarkName} onChange={(e) => setBookmarkName(e.target.value)}
+            placeholder="View name (empty = auto)"
+            aria-label="bookmark name" style={{ flex: 1, fontSize: 12 }}
+          />
+          <button style={{ fontSize: 11 }} title="save the current camera (B)" onClick={() => { saveBookmark(bookmarkName || undefined); setBookmarkName(""); }}>save</button>
+        </div>
+        {bookmarks.length === 0 && (
+          <div style={{ fontSize: 12, color: "#9aa" }}>No bookmarks — frame a view, press B. Stored in MapDoc; sketch + playtest reuse them.</div>
+        )}
+        {bookmarks.map((b) => (
+          <div key={b.name} style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 4 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={b.name}>{b.name}</div>
+              <div style={{ fontSize: 10, color: "#9aa" }}>pos {b.pos.map((v) => Math.round(v)).join(", ")} → tgt {b.target.map((v) => Math.round(v)).join(", ")}</div>
+            </div>
+            <button className="secondary" style={{ fontSize: 11 }} title={`fly to ${b.name}`} onClick={() => gotoBookmark(b.name)}>go</button>
+            <button className="secondary" style={{ fontSize: 11 }} title={`delete ${b.name}`} onClick={() => deleteBookmark(b.name)}>×</button>
+          </div>
+        ))}
+      </fieldset>
       <div style={{ fontSize: 11, color: "#9aa", marginTop: 8 }}>
         Editor-only: reference images never touch the .map, .pk3, or validation.
       </div>
