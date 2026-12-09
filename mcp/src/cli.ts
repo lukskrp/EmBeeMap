@@ -763,7 +763,7 @@ async function main(): Promise<number> {
     return 0;
   }
   if (cmd === "version") {
-    console.log(`embeemap-mcp 0.1.0 (app ${VERSION})`);
+    console.log(`embeemap-mcp ${VERSION} (app ${VERSION})`);
     return 0;
   }
   try {

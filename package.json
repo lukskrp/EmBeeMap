@@ -1,6 +1,6 @@
 {
   "name": "embeemap",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "type": "module",
   "description": "EmBeeMap — all-in-one MB2 (JKA Siege) map editor. Tauri + React + TS, Windows-only v1.",
