@@ -91,7 +91,7 @@ export default function MusicBar() {
       el.src = url;
       el.volume = volume;
       el.muted = muted;
-      el.onended = () => void handleEnded();
+      el.onended = () => void endedRef.current();
       await el.play();
       if (my !== playToken.current) { try { el.pause(); } catch { /* noop */ } return false; }
       setPlaying(true);
@@ -133,6 +133,10 @@ export default function MusicBar() {
     if (!playing) { ownChange.current = true; choose(next); return; }
     playSlot(next);
   };
+  // onended fires long after the closure that installed it (repeat mode or
+  // picker may change mid-track), so playKey dispatches through this ref,
+  // which always points at the latest handleEnded (assigned below it).
+  const endedRef = useRef<() => void>(() => {});
 
   const handleEnded = () => {
     if (mode === "off") { setPlaying(false); return; }
@@ -147,6 +151,7 @@ export default function MusicBar() {
     }
     advance(false);
   };
+  endedRef.current = handleEnded;
 
   // Outside edits (scen. config changes the picked path, or a new project
   // loads): stop rather than play a file the panel no longer names.
@@ -167,8 +172,10 @@ export default function MusicBar() {
     setDuration(0);
     let saved: string | null = null;
     try { saved = localStorage.getItem(musicLastSlotKey(mapName)); } catch { /* ignore */ }
-    ownChange.current = true;
-    setSlot(saved && slots.some((s) => s.slot === saved) ? saved : "music");
+    const next = saved && slots.some((s) => s.slot === saved) ? saved : "music";
+    // Only flag an own-change when the slot actually moves; otherwise a
+    // later genuine edit would find a stale flag and skip its stop.
+    if (next !== slot) { ownChange.current = true; setSlot(next); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapName]);
 
