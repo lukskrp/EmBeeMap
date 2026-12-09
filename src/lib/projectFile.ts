@@ -42,6 +42,9 @@ export interface EditorState {
   brushTint?: (string | null)[];
   /** Editor-only brick provenance, parallel to mapDoc.worldBrushes. Never exported. */
   brushSrc?: ({ brick: string | null; yaw: number } | null)[];
+  /** Editor-only reference images (C1 floating overlay), disk names under
+   * <projectDir>/reference/ on Tauri, session-only on web. Never exported. */
+  referenceImages?: string[];
 }
 
 export interface ProjectFile {
@@ -175,6 +178,12 @@ export function parseProjectFile(text: string): ProjectFile {
         typeof (v as Record<string, unknown>)["yaw"] === "number");
       if (!Array.isArray(ed["brushSrc"]) || !(ed["brushSrc"] as unknown[]).every(ok)) {
         throw new Error('project file has malformed "editor.brushSrc" section');
+      }
+    }
+    if (ed["referenceImages"] !== undefined) {
+      if (!Array.isArray(ed["referenceImages"]) ||
+        !(ed["referenceImages"] as unknown[]).every((v) => typeof v === "string")) {
+        throw new Error('project file has malformed "editor.referenceImages" section');
       }
     }
   }

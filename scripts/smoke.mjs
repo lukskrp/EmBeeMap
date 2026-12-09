@@ -40,6 +40,9 @@ try {
   const tabs = await page.getByRole("button", { name: "pack" }).count();
   if (tabs === 0) errors.push("pack tab button not found");
   if (await page.getByRole("button", { name: "scen. config" }).count() === 0) errors.push("scen. config tab button not found");
+  // C1 reference images: the dock tab mounts (viewer stays hidden with no images).
+  if (await page.getByRole("button", { name: "reference", exact: true }).count() === 0) errors.push("reference tab button not found");
+  if (await page.getByTestId("reference-viewer").count() !== 0) errors.push("reference viewer should be hidden with no images");
   for (const name of ["Save project", "Save as…", "Folder…", "Get q3map2…"]) {
     if (await page.getByRole("button", { name, exact: true }).count() === 0) errors.push(`header button missing: ${name}`);
   }

@@ -68,7 +68,7 @@ import type { GeneratedSky } from "./types/sky";
 import { buildSampleMap, buildSampleSiege } from "./lib/sample";
 
 /** Toolbox tab ids (aside panel). */
-export type AsideTab = "layers" | "place" | "inspector" | "textures" | "pack" | "scenario";
+export type AsideTab = "layers" | "place" | "inspector" | "textures" | "pack" | "scenario" | "reference";
 /** Bottom drawer tab ids. */
 export type DrawerTab = "graph" | "console" | "checklist" | "snapshots";
 
@@ -292,6 +292,24 @@ interface ProjectState {
    * paper backdrop, no env). Render-style only — no room detection yet. */
   sketch: boolean;
   setSketch: (v: boolean) => void;
+  /** C1 reference images: floating overlay of dropped pictures to trace
+   * against. Names live in the project file editor section (Tauri disk
+   * files under reference/, session-only on web); viewer prefs persist. */
+  referenceNames: string[];
+  setReferenceNames: (names: string[]) => void;
+  /** Image currently shown in the floating viewer (null = hidden). */
+  activeReference: string | null;
+  setActiveReference: (name: string | null) => void;
+  /** Floating viewer opacity 0.15–1 (persisted). */
+  referenceOpacity: number;
+  setReferenceOpacity: (v: number) => void;
+  /** Floating viewer layering: above everything (dialogs included) vs below
+   * dialogs but above the canvas (persisted). */
+  referenceOnTop: boolean;
+  setReferenceOnTop: (v: boolean) => void;
+  /** Floating viewer top-left in px (null = docked top-right default). */
+  referenceViewerXY: [number, number] | null;
+  setReferenceViewerXY: (xy: [number, number] | null) => void;
   sim: SimState;
   simStart: (side: 1 | 2) => void;
   /** Play Here: start at an explicit origin (Alt+click a spawn), current side kept. */
@@ -1162,7 +1180,7 @@ export const useProject = create<ProjectState>((set) => ({
       mapDoc: st.mapDoc, siege: st.siege, teamConfigs: st.teamConfigs,
       icarusScripts: st.icarusScripts, presets: st.presets, generatedSkies: st.generatedSkies,
       modelPack: st.modelPack, audioPack: st.audioPack, selections: st.selections, stamps: st.stamps,
-      editor: { layers: st.layers, groups: st.groups, brushTint: st.brushTint, brushSrc: st.brushSrc },
+      editor: { layers: st.layers, groups: st.groups, brushTint: st.brushTint, brushSrc: st.brushSrc, referenceImages: st.referenceNames },
     });
     const savedAt = new Date().toISOString();
     if (!isDesktop()) {
@@ -1387,6 +1405,12 @@ export const useProject = create<ProjectState>((set) => ({
       groups: cleanGroups,
       brushTint,
       brushSrc,
+      // C1 reference images: keep editor-listed disk names, drop the viewer
+      // selection (bytes resolve lazily; web drops are session-only anyway).
+      referenceNames: Array.isArray(p.editor?.referenceImages)
+        ? (p.editor.referenceImages as unknown[]).filter((n): n is string => typeof n === "string" && n.length > 0)
+        : [],
+      activeReference: null,
       selectedId: null,
       selectedIds: [],
       selectedWorld: [],
@@ -1461,6 +1485,44 @@ export const useProject = create<ProjectState>((set) => ({
     set(() => {
       persist("emmeemap.sketch", sketch ? "1" : "0");
       return { sketch };
+    }),
+  referenceNames: [],
+  setReferenceNames: (referenceNames) => set({ referenceNames }),
+  activeReference: null,
+  setActiveReference: (activeReference) => set({ activeReference }),
+  referenceOpacity: (() => {
+    try {
+      const v = Number(localStorage.getItem("emmeemap.referenceOpacity"));
+      return Number.isFinite(v) ? Math.min(1, Math.max(0.15, v)) : 0.85;
+    } catch { return 0.85; }
+  })(),
+  setReferenceOpacity: (v) =>
+    set(() => {
+      const referenceOpacity = Math.min(1, Math.max(0.15, v));
+      persist("emmeemap.referenceOpacity", String(referenceOpacity));
+      return { referenceOpacity };
+    }),
+  referenceOnTop: stored("emmeemap.referenceOnTop") !== "0", // default ON: floats above everything
+  setReferenceOnTop: (referenceOnTop) =>
+    set(() => {
+      persist("emmeemap.referenceOnTop", referenceOnTop ? "1" : "0");
+      return { referenceOnTop };
+    }),
+  referenceViewerXY: (() => {
+    try {
+      const raw = localStorage.getItem("emmeemap.referenceViewerXY");
+      if (!raw) return null;
+      const p = JSON.parse(raw) as unknown;
+      if (Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number" && Number.isFinite(n))) {
+        return [Math.max(0, Math.round(p[0])), Math.max(0, Math.round(p[1]))] as [number, number];
+      }
+      return null;
+    } catch { return null; }
+  })(),
+  setReferenceViewerXY: (referenceViewerXY) =>
+    set(() => {
+      persist("emmeemap.referenceViewerXY", referenceViewerXY ? JSON.stringify(referenceViewerXY) : null);
+      return { referenceViewerXY };
     }),
   placeArmed: brickRef("floor") as string | null,
   // Arming switches to the Place tool: Select itself is never armed.

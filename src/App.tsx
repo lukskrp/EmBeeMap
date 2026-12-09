@@ -23,7 +23,10 @@ import inspectorIcon from "./assets/categories/inspector.png";
 import texturesIcon from "./assets/categories/textures.png";
 import packIcon from "./assets/categories/pack.png";
 import scenarioIcon from "./assets/categories/scenario.png";
+import referenceIcon from "./assets/categories/reference.png";
 import ScenarioPanel from "./components/ScenarioPanel";
+import ReferencePanel from "./components/ReferencePanel";
+import ReferenceViewer from "./components/ReferenceViewer";
 import graphIcon from "./assets/categories/graph.png";
 import consoleIcon from "./assets/categories/console.png";
 import checklistIcon from "./assets/categories/checklist.png";
@@ -46,7 +49,7 @@ import { tutorialScaleScript } from "./types/icarus";
 import { isSoftwareRenderer } from "./lib/glInfo";
 
 const TAB_ICONS: Record<AsideTab, string> = {
-  layers: layersIcon, place: placeTabIcon, inspector: inspectorIcon, textures: texturesIcon, pack: packIcon, scenario: scenarioIcon
+  layers: layersIcon, place: placeTabIcon, inspector: inspectorIcon, textures: texturesIcon, pack: packIcon, scenario: scenarioIcon, reference: referenceIcon
 };
 /** Display labels for tabs whose id is not user-facing. */
 const TAB_LABELS: Partial<Record<AsideTab, string>> = { scenario: "scen. config" };
@@ -211,7 +214,7 @@ export default function App() {
     return {
       mapDoc, siege, teamConfigs, icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
       modelPack: s.modelPack, audioPack: s.audioPack, selections: s.selections, stamps: s.stamps,
-      editor: { layers, groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc }
+      editor: { layers, groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc, referenceImages: s.referenceNames }
     };
   };
 
@@ -560,7 +563,7 @@ export default function App() {
         </div>
         <aside style={{ width: 400, flexShrink: 0, borderLeft: "1px solid #2a2f37", padding: 12, overflowY: "auto" }}>
           <div className="tabs">
-            {(["layers", "place", "inspector", "textures", "pack", "scenario"] as AsideTab[]).map((t) => (
+            {(["layers", "place", "inspector", "textures", "pack", "scenario", "reference"] as AsideTab[]).map((t) => (
               <button key={t} className={tab === t ? "" : "secondary"} onClick={() => setTab(t)}>
                 <img src={TAB_ICONS[t]} alt="" style={tabGlyph} /> {TAB_LABELS[t] ?? t}
               </button>
@@ -572,12 +575,14 @@ export default function App() {
           {tab === "textures" && <TexturePanel />}
           {tab === "pack" && <PackPanel />}
           {tab === "scenario" && <ScenarioPanel projectDir={projectDir} />}
+          {tab === "reference" && <ReferencePanel projectDir={projectDir} />}
         </aside>
       </div>
       {showSetup && <MapSetupDialog onClose={() => setShowSetup(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       {paletteOpen && <CommandPalette />}
       {moveDialogOpen && <MoveByDialog />}
+      <ReferenceViewer projectDir={projectDir} />
       <Toast />
       {showProjects && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 60 }} onClick={() => setShowProjects(false)}>
