@@ -7,7 +7,7 @@ import type { TeamConfig } from "../../types/teamconfig";
 
 function snapshot() {
   return {
-    mapDoc: { mapName: "t", worldspawn: {}, worldBrushes: [], entities: [] },
+    mapDoc: { mapName: "t", worldspawn: {}, worldBrushes: [], entities: [], waypoints: { nodes: [] } },
     siege: createEmptySiege("t", "Team1", "Team2"),
     teamConfigs: {} as Record<string, TeamConfig>,
     icarusScripts: [],

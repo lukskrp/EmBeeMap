@@ -13,7 +13,7 @@ const ent = (classname: string, fields: Record<string, string> = {}): EntityInst
   const origin = o && o.length === 3 && o.every(Number.isFinite) ? (o as [number, number, number]) : undefined;
   return { id: `t${n++}`, classname, origin, fields: { classname, ...fields } };
 };
-const docOf = (entities: EntityInstance[]) => ({ mapName: "t", worldspawn: {}, worldBrushes: [], entities });
+const docOf = (entities: EntityInstance[]) => ({ mapName: "t", worldspawn: {}, worldBrushes: [], entities, waypoints: { nodes: [] } });
 
 describe("sim engine", () => {
   it("propagates trigger -> objective with siege messages", () => {
@@ -126,7 +126,7 @@ describe("npc roster", () => {
 
 describe("E16 preset validation", () => {
   it("warns on missing preset textures (builtins keep the index live from first launch)", () => {
-    const doc = { mapName: "e", worldspawn: {}, worldBrushes: [], entities: [] } as unknown as Parameters<typeof validateProject>[0];
+    const doc = { mapName: "e", worldspawn: {}, worldBrushes: [], entities: [], waypoints: { nodes: [] } } as unknown as Parameters<typeof validateProject>[0];
     const siege = { mapName: "e", teams: { team1: "A", team2: "B" }, blocks: {} } as unknown as Parameters<typeof validateProject>[1];
     const presets = [{ id: "p", name: "P", category: "floor" as const, textures: ["textures/nope/x"], autoPack: true }];
     // builtins are always registered, so the gate is live even with no scanned roots

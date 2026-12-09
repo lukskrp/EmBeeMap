@@ -501,7 +501,29 @@ try {
   } catch (e) {
     errors.push(`env toggle failed: ${String(e).split("\n")[0]}`);
   }
-  // B1 sketch view: paper/ink diagram screenshot, then back to textured.
+  // D2 waypoint tool: drop two nodes (auto-link ≤400u), undo both.
+  try {
+    await page.locator("button[title^='Waypoint']").click();
+    await page.waitForTimeout(300);
+    await page.mouse.click(500, 250);
+    await page.waitForTimeout(600);
+    if (await page.getByText("1 node", { exact: false }).count() === 0) errors.push("waypoint drop did not create a node");
+    await page.mouse.click(650, 250);
+    await page.waitForTimeout(600);
+    if (await page.getByText("2 nodes", { exact: false }).count() === 0) errors.push("second waypoint drop missing");
+    await page.screenshot({ path: "scripts/smoke-waypoints.png" });
+    await page.keyboard.press("Control+z");
+    await page.waitForTimeout(400);
+    await page.keyboard.press("Control+z");
+    await page.waitForTimeout(400);
+    if (await page.getByText("0 nodes", { exact: false }).count() === 0) errors.push("waypoint undo did not clear the nodes");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    await page.keyboard.press("1"); // back to select tool for the legs below
+    await page.waitForTimeout(300);
+  } catch (e) {
+    errors.push(`waypoint tool failed: ${String(e).split("\n")[0]}`);
+  }
   // B2: the Layers tab lists the detected rooms (sample map = one Room).
   try {
     const sketchBox = page.getByRole("checkbox", { name: /sketch/ }).first();

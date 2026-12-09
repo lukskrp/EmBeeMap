@@ -27,8 +27,14 @@ import { defaultLayers, type LayerId, type LayerStates } from "./lib/layers";
 import type { Brush } from "./types/entities";
 import { kashyyykPresets, embeemapPresets, type Preset } from "./types/presets";
 import type { PackExtra } from "./lib/pack";
+import {
+  addWaypointNode,
+  deleteWaypointNode,
+  normalizeWaypoints,
+  toggleWaypointLink,
+} from "./lib/waypoints";
 
-export type PaintTool = "select" | "move" | "box" | "face" | "place" | "copy" | "terraform";
+export type PaintTool = "select" | "move" | "box" | "face" | "place" | "copy" | "terraform" | "waypoint";
 
 export type TerraformToolMode = TerraformMode;
 export type TerraformToolFalloff = TerraformFalloff;
@@ -113,8 +119,20 @@ interface ProjectState {
   /** World-brush selection (grey shell): unified with entity selection, moved together. */
   selectedWorld: number[];
   toggleWorldBrush: (index: number, additive: boolean) => void;
+  /** D2 waypoint selection (separate from entity/world ids — never mixed). */
+  selectedWaypoints: string[];
+  toggleWaypoint: (id: string, additive: boolean) => void;
   duplicateWorldBrush: (index: number) => number;
   deleteWorldBrush: (index: number) => void;
+  /** D2 waypoint graph ops (MapDoc-native; journaled like every doc edit). */
+  addWaypoint: (pos: [number, number, number]) => string | null;
+  moveWaypoint: (id: string, pos: [number, number, number]) => void;
+  deleteWaypoint: (id: string) => void;
+  /** Bulk-delete every selected waypoint in one undo step (Delete key in waypoint tool). */
+  deleteSelectedWaypoints: () => void;
+  toggleWaypointLink: (a: string, b: string, forceJump: boolean) => void;
+  setWaypointFlags: (id: string, flags: number) => void;
+  setWaypointWeight: (id: string, weight: number) => void;
   /**
    * Editor-only view tint per world brush (parallel to mapDoc.worldBrushes).
    * `null` = default green. Outside the .map export (editor section of the
@@ -419,6 +437,10 @@ function docSnapshot(s: ProjectState): DocSnapshot {
   };
 }
 
+/** Snap a V3 to the 8u grid (waypoint drops + drags). */
+const snap8v3 = (p: [number, number, number]): [number, number, number] =>
+  [Math.round(p[0] / 8) * 8, Math.round(p[1] / 8) * 8, Math.round(p[2] / 8) * 8];
+
 /** Obstacles for placement: every existing world solid as a contact box. */
 function obstacleBoxes(mapDoc: { worldBrushes: Brush[] }): ContactBox[] {
   const out: ContactBox[] = [];
@@ -462,7 +484,7 @@ export const useProject = create<ProjectState>((set) => ({
   selectedIds: [] as string[],
   toggleSelected: (id, additive) =>
     set((st) => {
-      if (!additive) return { selectedId: id, selectedIds: [id], selectedWorld: [] };
+      if (!additive) return { selectedId: id, selectedIds: [id], selectedWorld: [], selectedWaypoints: [] };
       const has = st.selectedIds.includes(id);
       const next = has ? st.selectedIds.filter((x) => x !== id) : [...st.selectedIds, id];
       return { selectedIds: next, selectedId: next.length ? next[next.length - 1] : null };
@@ -472,7 +494,16 @@ export const useProject = create<ProjectState>((set) => ({
       const next = [...new Set(ids)];
       return { selectedIds: next, selectedId: next.length ? next[next.length - 1] : null };
     }),
-  clearSelection: () => set({ selectedId: null, selectedIds: [], selectedWorld: [] }),
+  clearSelection: () => set({ selectedId: null, selectedIds: [], selectedWorld: [], selectedWaypoints: [] }),
+  selectedWaypoints: [] as string[],
+  toggleWaypoint: (id, additive) =>
+    set((st) => {
+      if (!additive) {
+        return { selectedWaypoints: [id], selectedId: null, selectedIds: [], selectedWorld: [] };
+      }
+      const has = st.selectedWaypoints.includes(id);
+      return { selectedWaypoints: has ? st.selectedWaypoints.filter((x) => x !== id) : [...st.selectedWaypoints, id] };
+    }),
   moveSelected: (delta) => {
     markMovedOnce();
     set((st) => {
@@ -554,7 +585,7 @@ export const useProject = create<ProjectState>((set) => ({
   selectedWorld: [] as number[],
   toggleWorldBrush: (index, additive) =>
     set((st) => {
-      if (!additive) return { selectedWorld: [index], selectedId: null, selectedIds: [] };
+      if (!additive) return { selectedWorld: [index], selectedId: null, selectedIds: [], selectedWaypoints: [] };
       const has = st.selectedWorld.includes(index);
       return { selectedWorld: has ? st.selectedWorld.filter((x) => x !== index) : [...st.selectedWorld, index] };
     }),
@@ -585,6 +616,85 @@ export const useProject = create<ProjectState>((set) => ({
       brushTint: st.brushTint.filter((_, i) => i !== index),
       brushSrc: st.brushSrc.filter((_, i) => i !== index),
       selectedWorld: st.selectedWorld.filter((x) => x !== index).map((x) => x > index ? x - 1 : x)
+    })),
+  // D2 waypoint graph (all journaled via mapDoc; selection is view-only).
+  addWaypoint: (pos) => {
+    let id: string | null = null;
+    const p = snap8v3(pos);
+    set((st) => {
+      const r = addWaypointNode(st.mapDoc.waypoints.nodes, p);
+      id = r.id;
+      return {
+        mapDoc: { ...st.mapDoc, waypoints: { nodes: r.nodes } },
+        selectedWaypoints: [r.id],
+        selectedId: null,
+        selectedIds: [],
+        selectedWorld: [],
+      };
+    });
+    return id;
+  },
+  moveWaypoint: (id, pos) =>
+    set((st) => ({
+      mapDoc: {
+        ...st.mapDoc,
+        waypoints: {
+          nodes: st.mapDoc.waypoints.nodes.map((n) =>
+            n.id === id ? { ...n, pos: snap8v3(pos) } : n),
+        },
+      },
+    })),
+  deleteWaypoint: (id) =>
+    set((st) => ({
+      mapDoc: {
+        ...st.mapDoc,
+        waypoints: { nodes: deleteWaypointNode(st.mapDoc.waypoints.nodes, id) },
+      },
+      selectedWaypoints: st.selectedWaypoints.filter((x) => x !== id),
+    })),
+  /** Delete every selected waypoint in one undo step (Delete key in waypoint tool). */
+  deleteSelectedWaypoints: () =>
+    set((st) => {
+      if (!st.selectedWaypoints.length) return st;
+      const gone = new Set(st.selectedWaypoints);
+      return {
+        mapDoc: {
+          ...st.mapDoc,
+          waypoints: {
+            nodes: st.mapDoc.waypoints.nodes
+              .filter((n) => !gone.has(n.id))
+              .map((n) => ({ ...n, links: n.links.filter((l) => !gone.has(l.to)) })),
+          },
+        },
+        selectedWaypoints: [],
+      };
+    }),
+  toggleWaypointLink: (a, b, forceJump) =>
+    set((st) => ({
+      mapDoc: {
+        ...st.mapDoc,
+        waypoints: { nodes: toggleWaypointLink(st.mapDoc.waypoints.nodes, a, b, forceJump) },
+      },
+    })),
+  setWaypointFlags: (id, flags) =>
+    set((st) => ({
+      mapDoc: {
+        ...st.mapDoc,
+        waypoints: {
+          nodes: st.mapDoc.waypoints.nodes.map((n) =>
+            n.id === id ? { ...n, flags: Math.floor(flags) || 0 } : n),
+        },
+      },
+    })),
+  setWaypointWeight: (id, weight) =>
+    set((st) => ({
+      mapDoc: {
+        ...st.mapDoc,
+        waypoints: {
+          nodes: st.mapDoc.waypoints.nodes.map((n) =>
+            n.id === id ? { ...n, weight: Number.isFinite(weight) ? weight : 0 } : n),
+        },
+      },
     })),
   brushTint: blankParallel<string | null>(null),
   brushSrc: blankParallel<BrushSrc | null>(null),
@@ -1237,7 +1347,11 @@ export const useProject = create<ProjectState>((set) => ({
       return brick || yaw !== 0 ? { brick, yaw } : null;
     });
     set({
-      mapDoc: p.mapDoc,
+      mapDoc: {
+        ...p.mapDoc,
+        // Old saves predate waypoints: normalize (missing → empty, garbage → cleaned).
+        waypoints: normalizeWaypoints((p.mapDoc as { waypoints?: unknown }).waypoints),
+      },
       siege: p.siege,
       teamConfigs: p.teamConfigs,
       icarusScripts: p.icarusScripts,

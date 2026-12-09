@@ -71,6 +71,7 @@ const ACTION_RUNS: Partial<Record<ShortcutId, () => void>> = {
     if (!st.sim.playing && !st.armCopy()) toast("Select something first — click, Ctrl+click");
   },
   "tool:terraform": () => { if (notPlaying()) useProject.getState().setTool("terraform"); },
+  "tool:waypoint": () => { if (notPlaying()) useProject.getState().setTool("waypoint"); },
   "box:toggleMode": () => {
     const st = useProject.getState();
     if (st.sim.playing) return;

@@ -60,7 +60,7 @@ describe("generated skies", () => {
     }
     const doc = {
       mapName: "m", worldspawn: { classname: "worldspawn", message: "m", sky: "skies/yavin" },
-      worldBrushes: [], entities,
+      worldBrushes: [], entities, waypoints: { nodes: [] },
     };
     const siege = createEmptySiege("m");
     for (const bn of [siege.teams.team1, siege.teams.team2]) {

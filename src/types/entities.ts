@@ -106,4 +106,28 @@ export interface MapDoc {
   worldspawn: Record<string, string>;
   worldBrushes: Brush[];
   entities: EntityInstance[];
+  /** D2 bot-route graph (.wnt-native). Empty until the mapper drops nodes. */
+  waypoints: WaypointGraph;
+}
+
+/** One bot-route node: player-feet position + JKA WPFLAG_ bits + goal weight. */
+export interface WaypointNode {
+  /** Stable editor id ("wp_1" …), renumbered dense only on .wnt export. */
+  id: string;
+  pos: [number, number, number];
+  /** Bitmask of WPFLAG_* (see lib/waypoints.ts). */
+  flags: number;
+  /** Goal weight (WPFLAG_GOALPOINT relevance). 0 = unset. */
+  weight: number;
+  /** Neighbor list; forceJump marks a forced-jump traversal (id-999 in .wnt). */
+  links: WaypointLink[];
+}
+
+export interface WaypointLink {
+  to: string;
+  forceJump: boolean;
+}
+
+export interface WaypointGraph {
+  nodes: WaypointNode[];
 }

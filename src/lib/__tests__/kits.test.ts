@@ -8,7 +8,7 @@ import {
 import { SimEngine, type SimEvent } from "../sim";
 import type { EntityInstance } from "../../types/entities";
 
-const docOf = (entities: EntityInstance[]) => ({ mapName: "t", worldspawn: {}, worldBrushes: [], entities });
+const docOf = (entities: EntityInstance[]) => ({ mapName: "t", worldspawn: {}, worldBrushes: [], entities, waypoints: { nodes: [] } });
 
 function engineFor(events: SimEvent[], indexBySide: Partial<Record<1 | 2, number[]>> = { 1: [1, 2, 3] }) {
   return new SimEngine(

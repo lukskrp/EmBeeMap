@@ -38,6 +38,12 @@ import { getThumbnailUrl } from "../lib/assets";
 import { isModelRef, modelBasename, modelKeyFromRef, MODEL_DROP_CLASSNAME } from "../lib/modelPlace";
 import { isStampRef, stampIdFromRef } from "../lib/stamps";
 import { detectRooms, ROOM_COLORS, type DoorGap, type Room, type RoomScan } from "../lib/rooms";
+import { waypointOrphans, WAYPOINT_FLAGS } from "../lib/waypoints";
+
+/** D2 waypoint marker colors: cyan default, orange orphan, blue selected. */
+const WP_COLOR = 0x22d3ee;
+const WP_ORPHAN_COLOR = 0xfb923c;
+const WP_NODE_R = 10;
 import { getModelView, modelCacheVersion, peekModelGeometry, peekModelView } from "../lib/models/cache";
 import SimHud from "./SimHud";
 
@@ -244,6 +250,10 @@ export default function Viewport() {
   const setPaintTexture = useProject((s) => s.setPaintTexture);
   const tool = useProject((s) => s.tool);
   const setTool = useProject((s) => s.setTool);
+  const setWaypointFlags = useProject((s) => s.setWaypointFlags);
+  const setWaypointWeight = useProject((s) => s.setWaypointWeight);
+  const deleteWaypoint = useProject((s) => s.deleteWaypoint);
+  const moveWaypoint = useProject((s) => s.moveWaypoint);
   const boxMode = useProject((s) => s.boxMode);
   const setBoxMode = useProject((s) => s.setBoxMode);
   const cutMode = useProject((s) => s.cutMode);
@@ -333,6 +343,23 @@ export default function Viewport() {
   doorsRef.current = scan.doors;
   const activeRoomId = useProject((s) => s.activeRoomId);
   const outlineRef = useRef<THREE.LineSegments | null>(null);
+  // D2 waypoint tool: drop/link mode + forceJump toggle live here (overlay row).
+  const [wpMode, setWpMode] = useState<"drop" | "link">("drop");
+  const wpModeRef = useRef<"drop" | "link">("drop");
+  wpModeRef.current = wpMode;
+  const [wpForceJump, setWpForceJump] = useState(false);
+  const wpForceJumpRef = useRef(false);
+  wpForceJumpRef.current = wpForceJump;
+  const selectedWaypoints = useProject((s) => s.selectedWaypoints);
+  const wpSelKey = [...selectedWaypoints].sort().join(",");
+  const wpMeshes = useRef(new Map<string, THREE.Mesh>());
+  const wpDragRef = useRef<{ id: string; moved: boolean; mesh: THREE.Mesh; z: number } | null>(null);
+  // Overlay readouts (counts + single selection), derived per render.
+  const wpNodes = mapDoc.waypoints.nodes;
+  const wpCount = wpNodes.length;
+  const wpOrphans = useMemo(() => waypointOrphans(wpNodes), [mapDoc]).size;
+  const wpSel = selectedWaypoints.length === 1 ? wpNodes.find((n) => n.id === selectedWaypoints[0]) ?? null : null;
+  const wpSelCount = selectedWaypoints.length;
   // Imported-model meshes resolve async (parse on demand, cached by key);
   // each resolution bumps the tick so scene + ghost rebuild with real geometry.
   const [modelTick, setModelTick] = useState(0);
@@ -779,6 +806,43 @@ export default function Viewport() {
         group.add(dm);
       }
     }
+    // D2 waypoint graph: node spheres (pickable) + link lines. Rebuilt with
+    // the scene on every doc edit; selection recolors cheaply below.
+    {
+      wpMeshes.current.clear();
+      const orphans = waypointOrphans(mapDoc.waypoints.nodes);
+      const selW = new Set(useProject.getState().selectedWaypoints);
+      for (const n of mapDoc.waypoints.nodes) {
+        const geo = new THREE.SphereGeometry(WP_NODE_R, 12, 8);
+        const mesh = new THREE.Mesh(
+          geo,
+          new THREE.MeshBasicMaterial({ color: selW.has(n.id) ? SELECTION_BLUE : orphans.has(n.id) ? WP_ORPHAN_COLOR : WP_COLOR })
+        );
+        mesh.position.set(n.pos[0], n.pos[1], n.pos[2]);
+        mesh.userData.waypointId = n.id;
+        pickables.push(mesh);
+        wpMeshes.current.set(n.id, mesh);
+        group.add(mesh);
+      }
+      const byId = new Map(mapDoc.waypoints.nodes.map((n) => [n.id, n.pos]));
+      const plain: number[] = [];
+      const jump: number[] = [];
+      for (const n of mapDoc.waypoints.nodes) {
+        for (const l of n.links) {
+          const q = byId.get(l.to);
+          if (!q) continue;
+          (l.forceJump ? jump : plain).push(n.pos[0], n.pos[1], n.pos[2], q[0], q[1], q[2]);
+        }
+      }
+      const linkMesh = (pts: number[], color: number) => {
+        if (!pts.length) return;
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+        group.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 })));
+      };
+      linkMesh(plain, 0x4ade80);
+      linkMesh(jump, 0xfbbf24);
+    }
     hlRef.current = hl;
 
     // Phase-4 pause survival: scene rebuilds on every doc edit, but live sim state
@@ -1109,6 +1173,21 @@ export default function Viewport() {
         terraLastRef.current = null;
         terraTargetRef.current = null;
       }
+      // D2 waypoint tool: pointerdown only starts a potential node drag here;
+      // clicks (drop/select/link) are handled in move/up/click below.
+      if (ev.button === 0 && toolRef.current === "waypoint") {
+        ray.setFromCamera(ndc(ev), camera);
+        const whit = ray.intersectObjects(pickables, false)[0];
+        const wid = whit?.object.userData.waypointId as string | undefined;
+        if (wid) {
+          const node = useProject.getState().mapDoc.waypoints.nodes.find((n) => n.id === wid);
+          if (node) {
+            wpDragRef.current = { id: wid, moved: false, mesh: whit!.object as THREE.Mesh, z: node.pos[2] };
+            if (camRef.current) camRef.current.controls.enabled = false;
+            return;
+          }
+        }
+      }
       if (ev.button !== 0 || toolRef.current !== "box") return;
       // Build block: start on a hovered face when possible (walls paint
       // vertically), else on the grid plane. The draft plane follows the
@@ -1289,6 +1368,23 @@ export default function Viewport() {
         }
         return;
       }
+      // D2 waypoint node drag: XY plane at the node's height, snapped live,
+      // committed once on pointerup (gizmoDrag-style suppress follows a move).
+      if (wpDragRef.current) {
+        const d = wpDragRef.current;
+        ray.setFromCamera(ndc(ev), camera);
+        const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -d.z);
+        const pt = new THREE.Vector3();
+        if (ray.ray.intersectPlane(plane, pt)) {
+          const s = snapRef.current;
+          const nx = s ? Math.round(pt.x / 8) * 8 : Math.round(pt.x);
+          const ny = s ? Math.round(pt.y / 8) * 8 : Math.round(pt.y);
+          d.mesh.position.set(nx, ny, d.z);
+          const dp = downPosRef.current;
+          if (dp && Math.hypot(ev.clientX - dp.x, ev.clientY - dp.y) > 6) d.moved = true;
+        }
+        return;
+      }
       const t = toolRef.current;
       if (playingRef.current && !pausedRef.current) return;
       const paintHover = (ev2: PointerEvent | MouseEvent): HoverFace | null => {
@@ -1456,6 +1552,20 @@ export default function Viewport() {
         useProject.getState().updateEntityField(d.id, "sim_radius", String(d.radius));
         return;
       }
+      // D2 waypoint node drag: one store write per drag (snap applied live).
+      // A stationary press falls through to the click logic below (select).
+      if (wpDragRef.current) {
+        const d = wpDragRef.current;
+        wpDragRef.current = null;
+        if (camRef.current) camRef.current.controls.enabled = true;
+        if (!d.moved) {
+          // fall through to click handling
+        } else {
+          const p = d.mesh.position;
+          useProject.getState().moveWaypoint(d.id, [p.x, p.y, d.z]);
+          return;
+        }
+      }
       terraLastRef.current = null;
       terraTargetRef.current = null;
       if (playingRef.current && !pausedRef.current) return;
@@ -1581,6 +1691,38 @@ export default function Viewport() {
       // select tool (Ctrl/Cmd-click adds to the selection, click clears it)
       // Alt+click a spawn = Play Here: start the sim at that spawn (side kept).
       const additive = ev.ctrlKey || ev.metaKey;
+      // D2 waypoint tool FIRST (before the empty-click bail): sky clicks
+      // must still drop (grid plane), not just clear the selection.
+      if (t === "waypoint") {
+        const st = useProject.getState();
+        const dp0 = downPosRef.current;
+        if (dp0 && Math.hypot(ev.clientX - dp0.x, ev.clientY - dp0.y) > 6) return; // was a drag
+        const wid = hit?.object.userData.waypointId as string | undefined;
+        if (wid) {
+          if (wpModeRef.current === "link") {
+            const sel = st.selectedWaypoints;
+            if (sel.length === 1 && sel[0] !== wid) {
+              st.toggleWaypointLink(sel[0], wid, wpForceJumpRef.current);
+              st.toggleWaypoint(wid, false); // chain: keep linking from here
+            } else {
+              st.toggleWaypoint(wid, additive);
+            }
+          } else {
+            st.toggleWaypoint(wid, additive);
+          }
+          return;
+        }
+        // Empty space or sky: drop a node at feet (surface hit) or grid plane.
+        const dh = dropHitFor(ev);
+        const gp = dh ? dh.point : gridPlaneHit(ev);
+        if (!gp) { if (!additive) st.clearSelection(); return; }
+        const prev = st.selectedWaypoints.length === 1 ? st.selectedWaypoints[0] : null;
+        const nid = st.addWaypoint([gp[0], gp[1], gp[2]]);
+        if (nid && wpModeRef.current === "link" && prev) {
+          st.toggleWaypointLink(prev, nid, wpForceJumpRef.current);
+        }
+        return;
+      }
       if (!hit) { if (!additive) useProject.getState().clearSelection(); return; }
       // B2: clicking a room fill (sketch only) selects its bounding walls.
       const roomId = hit.object.userData.roomId as string | undefined;
@@ -2212,6 +2354,19 @@ export default function Viewport() {
       if (outlineRef.current === lines) outlineRef.current = null;
     };
   }, [activeRoomId, rooms, sketch]);
+
+  // D2 waypoint highlight: recolor node meshes in place on selection change
+  // (same no-rebuild rule as the entity highlight pass above).
+  useEffect(() => {
+    const st = useProject.getState();
+    const sel = new Set(st.selectedWaypoints);
+    const orphans = waypointOrphans(st.mapDoc.waypoints.nodes);
+    for (const [id, mesh] of wpMeshes.current) {
+      (mesh.material as THREE.MeshBasicMaterial).color.setHex(
+        sel.has(id) ? SELECTION_BLUE : orphans.has(id) ? WP_ORPHAN_COLOR : WP_COLOR
+      );
+    }
+  }, [wpSelKey, mapDoc]);
 
   // Build ghost: translucent draft box, follows the drag on any plane.
   // Cut mode: flat rect outline on the picked face plane (green = In keep,
@@ -3159,6 +3314,7 @@ export default function Viewport() {
     // edit and sim modes — it is ambience, never a map edit.
     "music:next": () => window.dispatchEvent(new Event(MUSIC_NEXT_EVENT)),
     "music:toggle": () => window.dispatchEvent(new Event(MUSIC_TOGGLE_EVENT)),
+    "tool:waypoint": () => { if (!useProject.getState().sim.playing) useProject.getState().setTool("waypoint"); },
     "selection:delete": (ev) => {
       ev.preventDefault(); // Backspace must not navigate back when the canvas has focus
       const st = useProject.getState();
@@ -3168,6 +3324,10 @@ export default function Viewport() {
       }
       if (st.selectedWorld.length) {
         for (const i of [...st.selectedWorld].sort((a, b) => b - a)) st.deleteWorldBrush(i);
+      }
+      // D2: waypoint tool with nothing else selected deletes its nodes.
+      if (!st.selectedIds.length && !st.selectedWorld.length && st.selectedWaypoints.length) {
+        st.deleteSelectedWaypoints();
       }
     },
     "selection:group": (ev) => {
@@ -3312,6 +3472,10 @@ export default function Viewport() {
           : "move: drag the gizmo · corners resize (axis-locked, Shift = free) · diamonds move one face · right-drag orbit · wheel zoom")
         : effectiveTool === "terraform"
           ? `terraform ${terraMode}: drag to sculpt ground slabs · strength ${terraStrength} · radius ${terraRadius} · left-click stamps once · right-drag orbits · Esc cancels`
+        : effectiveTool === "waypoint"
+          ? (wpMode === "link"
+            ? `waypoint link: click a node, then another to toggle a link${wpForceJump ? " (force-jump on)" : ""} · click empty ground to drop+link · Esc done`
+            : "waypoint drop: click to drop nodes at feet (auto-links ≤400u) · drag nodes to move · link mode connects pairs · right-drag orbits · Esc cancels")
         : "select only — clicks never place · Ctrl+click adds · Alt+click spawn = Play Here · Ctrl+G groups · right-click menu · dbl-click path inserts · right-drag orbit · wheel zoom");
 
   return (
@@ -3412,6 +3576,88 @@ export default function Viewport() {
               st.showToast(r.placed ? `Patch: ${r.placed} tiles laid${r.skipped ? ` (${r.skipped} blocked)` : ""}` : "Patch blocked — every tile overlaps solid (O allows)");
             }}>build patch</button>
           </span>
+        </div>
+      )}
+      {tool === "waypoint" && !playing && (
+        <div style={{ position: "absolute", left: 8, top: 44, display: "flex", gap: 6, alignItems: "center", fontSize: 12, flexWrap: "wrap", maxWidth: "70%" }}>
+          <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6, display: "flex", gap: 4, alignItems: "center" }}>
+            {(["drop", "link"] as const).map((m) => (
+              <button key={m} className={wpMode === m ? "" : "secondary"} style={{ fontSize: 12 }} title={m === "drop" ? "Click empty space to drop a node (auto-links ≤400u)" : "Click two nodes to toggle their link"} onClick={() => setWpMode(m)}>{m}</button>
+            ))}
+          </span>
+          {wpMode === "link" && (
+            <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }} title="New links from A→B force a jump (the -999 .wnt suffix)">
+              <input type="checkbox" checked={wpForceJump} onChange={(e) => setWpForceJump(e.target.checked)} /> jump
+            </label>
+          )}
+          <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }} title="cyan = routed, orange = orphan (no links yet)">
+            {wpCount} node{wpCount === 1 ? "" : "s"}{wpOrphans > 0 ? ` · ${wpOrphans} orphan${wpOrphans === 1 ? "" : "s"}` : ""}
+          </span>
+          {wpSel && (
+            <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6, display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
+              <b>{wpSel.id}</b>
+              {WAYPOINT_FLAGS.map((f) => (
+                <label key={f.bit} style={{ flexDirection: "row", alignItems: "center", gap: 2, margin: 0, fontSize: 11 }} title={`${f.hint} (0x${f.bit.toString(16)})`}>
+                  <input
+                    type="checkbox"
+                    checked={(wpSel.flags & f.bit) !== 0}
+                    onChange={(e) => setWaypointFlags(wpSel.id, e.target.checked ? wpSel.flags | f.bit : wpSel.flags & ~f.bit)}
+                  /> {f.label}
+                </label>
+              ))}
+              <label style={{ flexDirection: "row", alignItems: "center", gap: 2, margin: 0, fontSize: 11 }} title="Goal weight (WPFLAG_GOALPOINT relevance)">wt
+                <input type="number" min={0} value={wpSel.weight} onChange={(e) => setWaypointWeight(wpSel.id, Math.max(0, Number(e.target.value) || 0))} style={{ width: 52 }} />
+              </label>
+              <label style={{ flexDirection: "row", alignItems: "center", gap: 2, margin: 0, fontSize: 11 }} title="Node height (feet Z)">z
+                <input type="number" step={8} value={Math.round(wpSel.pos[2])} onChange={(e) => { const z = Number(e.target.value); if (Number.isFinite(z)) moveWaypoint(wpSel.id, [wpSel.pos[0], wpSel.pos[1], Math.round(z / 8) * 8]); }} style={{ width: 64 }} />
+              </label>
+              <button className="secondary" style={{ fontSize: 11 }} title="Delete this node (links to it prune automatically, one undo step)" onClick={() => deleteWaypoint(wpSel.id)}>del</button>
+            </span>
+          )}
+          {!wpSel && wpSelCount > 1 && (
+            <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>{wpSelCount} selected — click one to edit flags</span>
+          )}
+        </div>
+      )}
+      {tool === "waypoint" && !playing && (
+        <div style={{ position: "absolute", left: 8, top: 44, display: "flex", gap: 6, alignItems: "center", fontSize: 12, flexWrap: "wrap", maxWidth: "70%" }}>
+          <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6, display: "flex", gap: 4, alignItems: "center" }}>
+            {(["drop", "link"] as const).map((m) => (
+              <button key={m} className={wpMode === m ? "" : "secondary"} style={{ fontSize: 12 }} title={m === "drop" ? "Click empty space to drop a node (auto-links ≤400u)" : "Click two nodes to toggle their link"} onClick={() => setWpMode(m)}>{m}</button>
+            ))}
+          </span>
+          {wpMode === "link" && (
+            <label style={{ flexDirection: "row", alignItems: "center", gap: 4, margin: 0, background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }} title="New links from A→B force a jump (the -999 .wnt suffix)">
+              <input type="checkbox" checked={wpForceJump} onChange={(e) => setWpForceJump(e.target.checked)} /> jump
+            </label>
+          )}
+          <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }} title="cyan = routed, orange = orphan (no links yet)">
+            {wpCount} node{wpCount === 1 ? "" : "s"}{wpOrphans > 0 ? ` · ${wpOrphans} orphan${wpOrphans === 1 ? "" : "s"}` : ""}
+          </span>
+          {wpSel && (
+            <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6, display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
+              <b>{wpSel.id}</b>
+              {WAYPOINT_FLAGS.map((f) => (
+                <label key={f.bit} style={{ flexDirection: "row", alignItems: "center", gap: 2, margin: 0, fontSize: 11 }} title={`${f.hint} (0x${f.bit.toString(16)})`}>
+                  <input
+                    type="checkbox"
+                    checked={(wpSel.flags & f.bit) !== 0}
+                    onChange={(e) => setWaypointFlags(wpSel.id, e.target.checked ? wpSel.flags | f.bit : wpSel.flags & ~f.bit)}
+                  /> {f.label}
+                </label>
+              ))}
+              <label style={{ flexDirection: "row", alignItems: "center", gap: 2, margin: 0, fontSize: 11 }} title="Goal weight (WPFLAG_GOALPOINT relevance)">wt
+                <input type="number" min={0} value={wpSel.weight} onChange={(e) => setWaypointWeight(wpSel.id, Math.max(0, Number(e.target.value) || 0))} style={{ width: 52 }} />
+              </label>
+              <label style={{ flexDirection: "row", alignItems: "center", gap: 2, margin: 0, fontSize: 11 }} title="Node height (feet Z)">z
+                <input type="number" step={8} value={Math.round(wpSel.pos[2])} onChange={(e) => { const z = Number(e.target.value); if (Number.isFinite(z)) moveWaypoint(wpSel.id, [wpSel.pos[0], wpSel.pos[1], Math.round(z / 8) * 8]); }} style={{ width: 64 }} />
+              </label>
+              <button className="secondary" style={{ fontSize: 11 }} title="Delete this node (links to it prune automatically, one undo step)" onClick={() => deleteWaypoint(wpSel.id)}>del</button>
+            </span>
+          )}
+          {!wpSel && wpSelCount > 1 && (
+            <span style={{ background: "rgba(0,0,0,.55)", padding: "4px 8px", borderRadius: 6 }}>{wpSelCount} selected — click one to edit flags</span>
+          )}
         </div>
       )}
       {planInset && (

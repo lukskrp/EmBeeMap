@@ -165,6 +165,7 @@ export function parseMap(text: string, mapName: string): { doc: MapDoc; warnings
     mapName,
     worldspawn: { ...world.fields },
     worldBrushes: world.brushes,
+    waypoints: { nodes: [] },
     entities: rest.map((e) => {
       if (!e.fields["classname"]) throw new Error(`E102 entity missing classname at line ${e.line}`);
       const inst: EntityInstance = { id: newId(), classname: e.fields["classname"], fields: { ...e.fields } };

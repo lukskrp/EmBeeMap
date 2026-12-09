@@ -17,6 +17,7 @@ function doc(): MapDoc {
       { id: "in1", classname: "light", origin: [100, 100, 100], fields: { classname: "light", origin: "100 100 100" } },
       { id: "out1", classname: "light", origin: [2000, 2000, 100], fields: { classname: "light", origin: "2000 2000 100" } },
     ],
+    waypoints: { nodes: [] },
   };
 }
 
@@ -47,7 +48,7 @@ describe("buildCordonDoc", () => {
     expect(r.mapDoc.worldspawn).toEqual(doc().worldspawn);
     // crossing brush gets clipped to the region
     const r2 = buildCordonDoc(
-      { mapName: "c", worldspawn: {}, worldBrushes: [box(400, 0, 0, 200)], entities: [] },
+      { mapName: "c", worldspawn: {}, worldBrushes: [box(400, 0, 0, 200)], entities: [], waypoints: { nodes: [] } },
       { min: [0, 0, 0], max: [500, 500, 200] }
     );
     expect(r2.worldClipped).toBe(1);

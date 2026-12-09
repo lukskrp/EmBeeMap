@@ -45,7 +45,7 @@ describe("hotkey registry", () => {
   it("documents every shortcut with a label, keycap hint, and defaults", () => {
     const ids = new Set<ShortcutId>(SHORTCUTS.map((s) => s.id));
     expect(ids).toEqual(new Set<ShortcutId>([
-      "tool:select", "tool:move", "tool:box", "tool:face", "tool:copy", "tool:terraform",
+      "tool:select", "tool:move", "tool:box", "tool:face", "tool:copy", "tool:terraform", "tool:waypoint",
       "box:toggleMode", "cut:toggleSide",
       "selection:delete", "selection:group", "selection:mirrorX", "selection:mirrorY",
       "sim:pauseToggle", "edit:undo", "edit:redo", "place:allowOverlap", "place:faceSnap", "place:repeatLast",
@@ -83,6 +83,12 @@ describe("hotkey registry", () => {
     expect(matchesAction("music:next", k("j"))).toBe(false); // bare J is play/stop
     expect(matchesAction("music:toggle", k("m"))).toBe(false);
     expect(matchesAction("tool:copy", k("j"))).toBe(false); // J is free of collisions
+  });
+
+  it("binds the waypoint tool to W", () => {
+    expect(matchesAction("tool:waypoint", k("w"))).toBe(true);
+    expect(matchesAction("tool:waypoint", k("W"))).toBe(true);
+    expect(matchesAction("tool:waypoint", k("1"))).toBe(false);
   });
 
   it("overrides, conflicts, and resets round-trip", () => {

@@ -19,7 +19,8 @@ const TOOL_META = {
   copy: { title: "Copy (C) — stamp the selection", alt: "copy", icon: copyIcon },
   place: { title: "Place — drop the armed palette entry", alt: "place tool", icon: placeIcon },
   box: { title: "Build block (2) — drag floor or wall faces to extrude", alt: "box", icon: boxIcon },
-  face: { title: "Paint faces (3) — click/drag to paint, Shift+click whole brush", alt: "face", icon: faceIcon }
+  face: { title: "Paint faces (3) — click/drag to paint, Shift+click whole brush", alt: "face", icon: faceIcon },
+  waypoint: { title: "Waypoint (W) — drop, drag, and link bot-route nodes", alt: "waypoint" }
 } as const;
 
 export default function ToolRail() {
@@ -39,7 +40,7 @@ export default function ToolRail() {
   const glyph = { width: 22, height: 22 };
   return (
     <div style={{ width: 64, borderRight: "1px solid #2a2f37", padding: "8px 6px", display: "flex", flexDirection: "column", gap: 6, alignItems: "stretch" }}>
-      {(["select", "move", "copy", "place", "box", "face"] as const).map((t) => (
+      {(["select", "move", "copy", "place", "box", "face", "waypoint"] as const).map((t) => (
         <button
           key={t}
           className={tool === t && !playing ? "" : "secondary"}
@@ -56,7 +57,11 @@ export default function ToolRail() {
             setTool(t);
           }}
         >
-          <img src={TOOL_META[t].icon} alt={TOOL_META[t].alt} style={glyph} />
+          {"icon" in TOOL_META[t] && TOOL_META[t].icon ? (
+            <img src={(TOOL_META[t] as { icon: string }).icon} alt={TOOL_META[t].alt} style={glyph} />
+          ) : (
+            <span style={{ ...glyph, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 18 }} role="img" aria-label={TOOL_META[t].alt}>⚑</span>
+          )}
         </button>
       ))}
       <button

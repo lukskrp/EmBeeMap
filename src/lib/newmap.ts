@@ -48,7 +48,8 @@ export function createEmptyMap(mapName: string, preset: NewMapPreset): MapDoc {
       mapName,
       worldspawn: { classname: "worldspawn", message: mapName },
       worldBrushes: [],
-      entities: []
+      entities: [],
+      waypoints: { nodes: [] }
     };
   }
   if (preset === "duel") {
@@ -63,7 +64,8 @@ export function createEmptyMap(mapName: string, preset: NewMapPreset): MapDoc {
         point("info_player_siegeteam2", [0, 350, 8], { targetname: "t2spawn" }),
         point("info_player_intermission", [0, -400, 64], { targetname: "inter_target" }),
         point("info_notnull", [0, 0, 64], { targetname: "inter_target" })
-      ]
+      ],
+      waypoints: { nodes: [] }
     };
   }
   if (preset === "outpost") {
@@ -86,7 +88,8 @@ export function createEmptyMap(mapName: string, preset: NewMapPreset): MapDoc {
         point("info_player_siegeteam2", [512, 0, 8], { targetname: "t2spawn" }),
         point("info_player_intermission", [0, -400, 64], { targetname: "inter_target" }),
         point("info_notnull", [0, 0, 64], { targetname: "inter_target" })
-      ]
+      ],
+      waypoints: { nodes: [] }
     };
   }
   const R = 1024, H = 256, T = 16;
@@ -98,6 +101,7 @@ export function createEmptyMap(mapName: string, preset: NewMapPreset): MapDoc {
       point("light", [0, 0, 220], { light: "1000", _color: "1 1 1" }),
       point("info_player_intermission", [0, -400, 64], { targetname: "inter_target" }),
       point("info_notnull", [0, 0, 64], { targetname: "inter_target" })
-    ]
+    ],
+    waypoints: { nodes: [] }
   };
 }
