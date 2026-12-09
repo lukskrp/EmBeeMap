@@ -171,7 +171,10 @@ export default function ReferenceSidePane({ projectDir }: { projectDir: string }
                     void loadImage(url).then((img) => {
                       const ref = gridPixels(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
                       if (!ref) return;
-                      setRunScore(scorePlaytestRun(playtestShots, ref));
+                      setRunScore(scorePlaytestRun(
+                        playtestShots.map((s) => ({ name: s.name, gray: s.grid, w: SCORE_GRID, h: SCORE_GRID })),
+                        { gray: ref, w: SCORE_GRID, h: SCORE_GRID }
+                      ));
                     });
                   }}
                 >

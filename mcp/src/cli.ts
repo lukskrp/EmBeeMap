@@ -43,6 +43,7 @@ import { readFileSync } from "node:fs";
 import { selectionSaveOp, selectionListOp, selectionDeleteOp, selectionSaveArgs } from "./ops/selections";
 import { waypointAddOp, waypointDeleteOp, waypointLinkOp, waypointListOp, waypointValidateOp } from "./ops/waypoints";
 import { overlayScoreOp } from "./ops/overlay";
+import { playtestCopyOp, playtestScoreOp } from "./ops/playtest";
 import { parseRecipe, runRecipeSteps, RecipeStepError, type RecipeStepResult } from "./ops/recipe";
 import { stampPlaceOp, mirrorBrushesOp } from "./ops/stamp";
 import { snapshotSaveOp, snapshotListOp, snapshotRestoreOp, snapshotDeleteOp } from "./ops/snapshots";
@@ -171,6 +172,8 @@ usage: embee [--json] <command> [options]
   waypoint-delete --project F --id ID (--out F | --in-place | --stdout)
   waypoint-validate --project F
   overlay-score --project F --bookmark NAME --screenshot F.png [--reference NAME] [--size N]
+  playtest-copy --project F [--name NAME] [--region x0,y0,z0,x1,y1,z1 | --sel NAME]
+  playtest-score --project F --run RUN [--reference NAME] [--size N]
   snapshot-save --project F --name NAME
   snapshot-list --project F
   snapshot-restore --project F --name NAME (--out F | --in-place)
@@ -233,6 +236,8 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "waypoint-delete": "usage: embee [--json] waypoint-delete --project <file> --id ID (--out F | --in-place | --stdout)",
   "waypoint-validate": "usage: embee [--json] waypoint-validate --project <file>",
   "overlay-score": "usage: embee [--json] overlay-score --project <file> --bookmark NAME --screenshot <file.png> [--reference NAME] [--size N]",
+  "playtest-copy": "usage: embee [--json] playtest-copy --project <file> [--name NAME] [--region x0,y0,z0,x1,y1,z1 | --sel NAME]",
+  "playtest-score": "usage: embee [--json] playtest-score --project <file> --run RUN [--reference NAME] [--size N]",
   "snapshot-save": "usage: embee [--json] snapshot-save --project <file> --name NAME",
   "snapshot-list": "usage: embee [--json] snapshot-list --project <file>",
   "snapshot-restore": "usage: embee [--json] snapshot-restore --project <file> --name NAME (--out F | --in-place)",
@@ -1799,6 +1804,41 @@ async function main(): Promise<number> {
         const proj = loadProjectFile(project);
         const env: Envelope<unknown> = {
           ok: true, data: overlayScoreOp(proj, { bookmark, screenshot, reference: optString(opts, "reference"), size }),
+          error: null, code: null, validation: validateNow(proj.file),
+        };
+        if (flags.json) console.log(JSON.stringify(env));
+        else printHuman(cmd, env, {});
+        return 0;
+      }
+      case "playtest-copy": {
+        checkOpts(opts, cmd, ["project", "name", "region", "sel"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true,
+          data: playtestCopyOp(project, {
+            name: optString(opts, "name"),
+            region: optString(opts, "region"),
+            sel: optString(opts, "sel"),
+          }),
+          error: null, code: null, validation: validateNow(proj.file),
+        };
+        if (flags.json) console.log(JSON.stringify(env));
+        else printHuman(cmd, env, {});
+        return 0;
+      }
+      case "playtest-score": {
+        checkOpts(opts, cmd, ["project", "run", "reference", "size"]);
+        const project = optString(opts, "project");
+        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const run = optString(opts, "run");
+        if (!run) throw new CodedError("USAGE", "missing --run RUN");
+        const sizeRaw = optString(opts, "size");
+        const size = sizeRaw === undefined ? undefined : parseNumber(sizeRaw, "--size");
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true, data: playtestScoreOp(proj, { run, reference: optString(opts, "reference"), size }),
           error: null, code: null, validation: validateNow(proj.file),
         };
         if (flags.json) console.log(JSON.stringify(env));

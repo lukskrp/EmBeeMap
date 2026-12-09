@@ -33,6 +33,30 @@ function readPng(path: string, what: string): { w: number; h: number; gray: Uint
   }
 }
 
+/**
+ * Resolve which project reference image to score against: explicit --reference
+ * (must be listed), the only image when exactly one, or a USAGE error naming
+ * the choices. Shared with playtest-score.
+ */
+export function resolveReferenceName(proj: LoadedProject, reference: string | undefined): string {
+  const listed = Array.isArray(proj.file.editor?.referenceImages)
+    ? (proj.file.editor.referenceImages as unknown[]).filter((n): n is string => typeof n === "string")
+    : [];
+  if (reference) {
+    if (!listed.includes(reference)) {
+      throw new CodedError("USAGE", `reference "${reference}" is not in this project (have: ${listed.length ? listed.join(", ") : "none"})`);
+    }
+    return reference;
+  }
+  if (!listed.length) {
+    throw new CodedError("USAGE", "project has no reference images — drop one in the reference tab first");
+  }
+  if (listed.length > 1) {
+    throw new CodedError("USAGE", `project has ${listed.length} reference images — pass --reference NAME (have: ${listed.join(", ")})`);
+  }
+  return listed[0] as string;
+}
+
 export function overlayScoreOp(proj: LoadedProject, a: OverlayScoreArgs): Record<string, unknown> {
   const marks = normalizeBookmarks(proj.file.mapDoc.cameraBookmarks);
   const hit = marks.find((b) => b.name === a.bookmark);
@@ -41,21 +65,7 @@ export function overlayScoreOp(proj: LoadedProject, a: OverlayScoreArgs): Record
       ? `no camera bookmark "${a.bookmark}" (have: ${marks.map((b) => b.name).join(", ")})`
       : `project has no camera bookmarks — save one with B first`);
   }
-  const listed = Array.isArray(proj.file.editor?.referenceImages)
-    ? (proj.file.editor.referenceImages as unknown[]).filter((n): n is string => typeof n === "string")
-    : [];
-  let refName = a.reference;
-  if (!refName) {
-    if (!listed.length) {
-      throw new CodedError("USAGE", "project has no reference images — drop one in the reference tab first");
-    }
-    if (listed.length > 1) {
-      throw new CodedError("USAGE", `project has ${listed.length} reference images — pass --reference NAME (have: ${listed.join(", ")})`);
-    }
-    refName = listed[0];
-  } else if (!listed.includes(refName)) {
-    throw new CodedError("USAGE", `reference "${refName}" is not in this project (have: ${listed.length ? listed.join(", ") : "none"})`);
-  }
+  const refName = resolveReferenceName(proj, a.reference);
   const size = a.size ?? SCORE_GRID;
   if (!Number.isInteger(size) || size < 8 || size > 256) {
     throw new CodedError("USAGE", "--size must be an integer 8..256");

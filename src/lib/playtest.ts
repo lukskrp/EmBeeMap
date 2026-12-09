@@ -7,7 +7,7 @@
 import type { MapDoc } from "../types/entities";
 import { brushBBox, entityAnchor, type V3 } from "./gizmo";
 import { buildCordonDoc, type CordonBox } from "./cordon";
-import { scoreOverlay, SCORE_GRID } from "./overlayScore";
+import { scoreOverlay } from "./overlayScore";
 
 /** Project subfolder holding one folder per recorded run. */
 export const PLAYTEST_DIR = "playtest";
@@ -46,12 +46,19 @@ export function playtestShotName(i: number): string {
  * Score recorded shot grids against the reference grid (same C3 math).
  * Null when there is nothing to score.
  */
+export interface PlaytestShotGrid {
+  name: string;
+  gray: ArrayLike<number>;
+  w: number;
+  h: number;
+}
+
 export function scorePlaytestRun(
-  shots: { name: string; grid: ArrayLike<number> }[],
-  ref: ArrayLike<number>
+  shots: PlaytestShotGrid[],
+  ref: { gray: ArrayLike<number>; w: number; h: number }
 ): PlaytestRunScore | null {
   if (!shots.length) return null;
-  const scores = shots.map((s) => scoreOverlay(s.grid, SCORE_GRID, SCORE_GRID, ref, SCORE_GRID, SCORE_GRID).score);
+  const scores = shots.map((s) => scoreOverlay(s.gray, s.w, s.h, ref.gray, ref.w, ref.h).score);
   let best = 0, worst = 0;
   for (let i = 1; i < scores.length; i++) {
     if (scores[i]! > scores[best]!) best = i;
@@ -167,68 +174,49 @@ export function getPlaytestRunStamp(): string {
   return runStamp;
 }
 
-function canvasGrid(canvas: HTMLCanvasElement): Float64Array | null {
-  try {
-    const c = document.createElement("canvas");
-    c.width = SCORE_GRID;
-    c.height = SCORE_GRID;
-    const ctx = c.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, SCORE_GRID, SCORE_GRID);
-    const data = ctx.getImageData(0, 0, SCORE_GRID, SCORE_GRID).data;
-    const out = new Float64Array(SCORE_GRID * SCORE_GRID);
-    for (let i = 0; i < out.length; i++) {
-      out[i] = 0.299 * data[i * 4]! + 0.587 * data[i * 4 + 1]! + 0.114 * data[i * 4 + 2]!;
-    }
-    return out;
-  } catch {
-    return null;
-  }
+/**
+ * Record one play tick's avatar position (path samples every 500ms).
+ * Returns whether the caller should mirror into the store.
+ */
+export function recordPlaytestSample(avatar: V3, active: boolean): { path: boolean } {
+  if (stopped || !active) return { path: false };
+  const now = Date.now();
+  if (now - lastPathAt < PLAYTEST_PATH_EVERY_MS) return { path: false };
+  lastPathAt = now;
+  path = [...path, [...avatar] as V3];
+  return { path: true };
+}
+
+/** A screenshot is due (3s cadence, cap not hit, run live). */
+export function playtestShotDue(now = Date.now()): boolean {
+  if (stopped || capped || shots.length >= PLAYTEST_MAX_SHOTS) return false;
+  return now - lastShotAt >= PLAYTEST_SHOT_EVERY_MS;
+}
+
+export interface PlaytestFrame {
+  gray: Float64Array;
+  png: Uint8Array | null;
 }
 
 /**
- * Record one play-loop tick. Path samples every 500ms; screenshots every 3s
- * (canvas pixels + camera pose, PNG bytes handed to `writeShot` for the
- * Tauri run folder, grids kept in memory). Returns what was appended so the
- * caller can mirror into the store. Stopped runs and paused loops record
- * nothing — pass ` paused` through as `active=false`.
+ * Store one captured frame (grid for in-app scoring, PNG bytes for the run
+ * folder). Null frames back the cadence off without recording. The caller
+ * owns all canvas access, so this file stays DOM-free (headless-safe).
  */
-export function recordPlaytestSample(
-  avatar: V3,
+export function recordPlaytestShot(
+  frame: PlaytestFrame | null,
   camPos: V3,
   camTarget: V3,
-  opts: {
-    active: boolean;
-    canvas: HTMLCanvasElement | null;
-    writeShot: ((name: string, png: Uint8Array) => void) | null;
+  writeShot: ((name: string, png: Uint8Array) => void) | null
+): boolean {
+  if (stopped || capped || shots.length >= PLAYTEST_MAX_SHOTS) return false;
+  lastShotAt = Date.now();
+  if (!frame) return false;
+  const name = playtestShotName(shots.length);
+  shots = [...shots, { name, at: Date.now(), pos: [...camPos] as V3, target: [...camTarget] as V3, grid: frame.gray }];
+  if (shots.length >= PLAYTEST_MAX_SHOTS) capped = true;
+  if (writeShot && frame.png) {
+    try { writeShot(name, frame.png); } catch { /* shot kept in memory; disk copy skipped */ }
   }
-): { path: boolean; shot: boolean } {
-  if (stopped || !opts.active || typeof document === "undefined") return { path: false, shot: false };
-  const now = Date.now();
-  let appendedPath = false, appendedShot = false;
-  if (now - lastPathAt >= PLAYTEST_PATH_EVERY_MS) {
-    lastPathAt = now;
-    path = [...path, [...avatar] as V3];
-    appendedPath = true;
-  }
-  if (!capped && shots.length < PLAYTEST_MAX_SHOTS && now - lastShotAt >= PLAYTEST_SHOT_EVERY_MS && opts.canvas) {
-    const grid = canvasGrid(opts.canvas);
-    if (grid) {
-      lastShotAt = now;
-      const name = playtestShotName(shots.length);
-      shots = [...shots, { name, at: now, pos: [...camPos] as V3, target: [...camTarget] as V3, grid }];
-      appendedShot = true;
-      if (shots.length >= PLAYTEST_MAX_SHOTS) capped = true;
-      if (opts.writeShot) {
-        try {
-          const url = opts.canvas.toDataURL("image/png");
-          const bin = atob(url.split(",")[1] ?? "");
-          const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-          opts.writeShot(name, bytes);
-        } catch { /* shot kept in memory; disk copy skipped */ }
-      }
-    }
-  }
-  return { path: appendedPath, shot: appendedShot };
+  return true;
 }

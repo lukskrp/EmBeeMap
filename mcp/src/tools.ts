@@ -46,6 +46,7 @@ import { selectionSaveOp, selectionListOp, selectionDeleteOp, selectionSaveArgs 
 import { snapshotSaveOp, snapshotListOp, snapshotRestoreOp, snapshotDeleteOp } from "./ops/snapshots";
 import { waypointAddOp, waypointDeleteOp, waypointLinkOp, waypointListOp, waypointValidateOp } from "./ops/waypoints";
 import { overlayScoreOp } from "./ops/overlay";
+import { playtestCopyOp, playtestScoreOp } from "./ops/playtest";
 import { serializeProject } from "../../src/lib/projectFile";
 
 export interface ToolDef {
@@ -666,6 +667,26 @@ export const TOOLS: ToolDef[] = [
       reference: s("project reference image name (default: the only image when exactly one)"),
       size: { type: "integer", minimum: 8, maximum: 256, description: "working grid edge (default 64)" },
     }, required: ["project", "bookmark", "screenshot"] },
+  },
+  {
+    name: "playtest_copy",
+    description: "Clip the project (region/sel, or the whole map by default) into a playtest-<map> snapshot sidecar — instant play, no q3map2. The project file is untouched. Restore it from Snapshots and walk it in-editor.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT,
+      name: s("snapshot name (default playtest-<map>, overwrites)"),
+      region: { type: "array", items: { type: "number" }, minItems: 6, maxItems: 6, description: "cordon clip [x0,y0,z0,x1,y1,z1]; mutually exclusive with sel" },
+      sel: s("saved selection name (see selection_save); mutually exclusive with region"),
+    }, required: ["project"] },
+  },
+  {
+    name: "playtest_score",
+    description: "Score every shot-*.png in a recorded playtest run against the reference overlay (C3 math, mean/best/worst plus per-shot poses). Read-only; the agent plays (or replays poses), then iterates on the number.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT,
+      run: s("run folder name under playtest/ next to the project"),
+      reference: s("project reference image name (default: the only image when exactly one)"),
+      size: { type: "integer", minimum: 8, maximum: 256, description: "working grid edge (default 64)" },
+    }, required: ["project", "run"] },
   },
 ];
 
@@ -1427,6 +1448,35 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       const proj = load(args);
       return {
         ok: true, data: overlayScoreOp(proj, { bookmark, screenshot, reference: str(args["reference"]), size }),
+        error: null, code: null, validation: validateNow(proj.file),
+      } as Envelope<unknown>;
+    }
+    case "playtest_copy": {
+      const project = str(args["project"]);
+      if (!project) throw new CodedError("USAGE", "project is required");
+      const name = str(args["name"]);
+      const region = args["region"];
+      const sel = str(args["sel"]);
+      if (region !== undefined && sel !== undefined) {
+        throw new CodedError("USAGE", "use one of region or sel, not both");
+      }
+      const proj = loadProjectFile(project);
+      return {
+        ok: true, data: playtestCopyOp(project, { name, region, sel }),
+        error: null, code: null, validation: validateNow(proj.file),
+      } as Envelope<unknown>;
+    }
+    case "playtest_score": {
+      const run = str(args["run"]);
+      if (!run) throw new CodedError("USAGE", "run is required");
+      const sizeRaw = args["size"];
+      const size = sizeRaw === undefined ? undefined : typeof sizeRaw === "number" ? sizeRaw : Number(sizeRaw);
+      if (size !== undefined && (!Number.isInteger(size) || size < 8 || size > 256)) {
+        throw new CodedError("USAGE", "size must be an integer 8..256");
+      }
+      const proj = load(args);
+      return {
+        ok: true, data: playtestScoreOp(proj, { run, reference: str(args["reference"]), size }),
         error: null, code: null, validation: validateNow(proj.file),
       } as Envelope<unknown>;
     }

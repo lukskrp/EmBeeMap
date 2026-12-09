@@ -16,7 +16,8 @@ import { entityColor, getEntityDef } from "../lib/registry";
 import { layerOf } from "../lib/layers";
 import { createBoxBrush, facePolygon, findFacePlane, orientedPlanes } from "../lib/paint";
 import { computeFit, interiorFrame, loadCamMode, panOffset, reportCameraPose, rtsFrame, saveCamMode, type CamMode } from "../lib/cameraRig";
-import { getPlaytestRunStamp, PLAYTEST_DIR, recordPlaytestSample } from "../lib/playtest";
+import { getPlaytestRunStamp, PLAYTEST_DIR, playtestShotDue, recordPlaytestSample, recordPlaytestShot, type PlaytestFrame } from "../lib/playtest";
+import { SCORE_GRID } from "../lib/overlayScore";
 import { describeRenderer } from "../lib/glInfo";
 import { cloudTransforms, ENV_COLORS, makeCloudTexture, makeGrassTexture, makeSkyDome } from "../lib/environment";
 import { getRotateKey, useHotkeys } from "../lib/hotkeys";
@@ -240,6 +241,34 @@ function getBrush(mapDoc: { worldBrushes: Brush[]; entities: { id: string; brush
   if (ref.kind === "world") return mapDoc.worldBrushes[ref.index] ?? null;
   const e = mapDoc.entities.find((x) => x.id === ref.entityId);
   return e?.brushes?.[ref.index] ?? null;
+}
+
+/**
+ * E4 screenshot capture: the viewport canvas downsampled to the C3 working
+ * grid + a full PNG for the run folder. Null when unreadable (caller backs
+ * the cadence off and tries again next window).
+ */
+function capturePlaytestFrame(canvas: HTMLCanvasElement | null): PlaytestFrame | null {
+  if (!canvas || !canvas.width || !canvas.height) return null;
+  try {
+    const c = document.createElement("canvas");
+    c.width = SCORE_GRID;
+    c.height = SCORE_GRID;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, SCORE_GRID, SCORE_GRID);
+    const data = ctx.getImageData(0, 0, SCORE_GRID, SCORE_GRID).data;
+    const gray = new Float64Array(SCORE_GRID * SCORE_GRID);
+    for (let i = 0; i < gray.length; i++) {
+      gray[i] = 0.299 * data[i * 4]! + 0.587 * data[i * 4 + 1]! + 0.114 * data[i * 4 + 2]!;
+    }
+    const bin = atob((canvas.toDataURL("image/png").split(",")[1] ?? ""));
+    const png = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) png[i] = bin.charCodeAt(i);
+    return { gray, png };
+  } catch {
+    return null;
+  }
 }
 
 export default function Viewport() {
@@ -3140,22 +3169,29 @@ export default function Viewport() {
             ? (document.querySelector('[data-testid="viewport"] canvas') as HTMLCanvasElement | null)
             : null;
           const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-          const m = recordPlaytestSample(s.avatar, [c.camera.position.x, c.camera.position.y, c.camera.position.z], [c.controls.target.x, c.controls.target.y, c.controls.target.z], {
-            active: true,
-            canvas,
-            writeShot: desktop && canvas ? (name, png) => {
-              const dir = st.projectDir.replace(/[\\/]+$/, "");
-              const stamp = getPlaytestRunStamp();
-              void (async () => {
-                try {
-                  const { mkdir, writeFile } = await import("@tauri-apps/plugin-fs");
-                  await mkdir(`${dir}\\${PLAYTEST_DIR}\\${stamp}`, { recursive: true });
-                  await writeFile(`${dir}\\${PLAYTEST_DIR}\\${stamp}\\${name}`, png);
-                } catch { /* shot kept in memory; disk copy skipped */ }
-              })();
-            } : null,
-          });
-          if (m.path || m.shot) st.notePlaytestSample();
+          const m = recordPlaytestSample(s.avatar, true);
+          let shotTaken = false; // E4: set when a screenshot records
+          if (playtestShotDue()) {
+            const frame = capturePlaytestFrame(canvas);
+            const camPos: [number, number, number] = [c.camera.position.x, c.camera.position.y, c.camera.position.z];
+            const camTgt: [number, number, number] = [c.controls.target.x, c.controls.target.y, c.controls.target.z];
+            if (frame && desktop) {
+              shotTaken = recordPlaytestShot(frame, camPos, camTgt, (name, bytes) => {
+                const dir = st.projectDir.replace(/[\\/]+$/, "");
+                const stamp = getPlaytestRunStamp();
+                void (async () => {
+                  try {
+                    const { mkdir, writeFile } = await import("@tauri-apps/plugin-fs");
+                    await mkdir(`${dir}\\${PLAYTEST_DIR}\\${stamp}`, { recursive: true });
+                    await writeFile(`${dir}\\${PLAYTEST_DIR}\\${stamp}\\${name}`, bytes);
+                  } catch { /* shot kept in memory; disk copy skipped */ }
+                })();
+              });
+            } else {
+              shotTaken = recordPlaytestShot(frame, camPos, camTgt, null);
+            }
+          }
+          if (m.path || shotTaken) st.notePlaytestSample();
         }
 
         // --- NPCs ---

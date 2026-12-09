@@ -2,10 +2,17 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPlaytestCopyDoc,
+  clearPlaytestRun,
+  getPlaytestPath,
+  getPlaytestShots,
   playtestRunStamp,
+  playtestShotDue,
   playtestShotName,
+  recordPlaytestSample,
+  recordPlaytestShot,
   scorePlaytestRun,
   selectionBBox,
+  startPlaytestRun,
 } from "../playtest";
 import { createEmptyMap } from "../newmap";
 import { SCORE_GRID } from "../overlayScore";
@@ -29,10 +36,10 @@ describe("playtest scoring", () => {
   });
 
   it("scores identical runs 100 and shifted runs lower", () => {
-    const ref = barGrid(320, 200, 100, 140);
+    const ref = { gray: barGrid(320, 200, 100, 140), w: SCORE_GRID, h: SCORE_GRID };
     const shots = [
-      { name: "shot-001.png", grid: barGrid(320, 200, 100, 140) },
-      { name: "shot-002.png", grid: barGrid(320, 200, 148, 188) },
+      { name: "shot-001.png", gray: barGrid(320, 200, 100, 140), w: SCORE_GRID, h: SCORE_GRID },
+      { name: "shot-002.png", gray: barGrid(320, 200, 148, 188), w: SCORE_GRID, h: SCORE_GRID },
     ];
     const r = scorePlaytestRun(shots, ref);
     expect(r).not.toBeNull();
@@ -66,5 +73,45 @@ describe("playtest copy doc", () => {
     expect(label).toMatch(/brushes/);
     // bookmarks survive the clip (return-to-view still works)
     expect(clipped.cameraBookmarks).toEqual([]);
+  });
+});
+
+describe("playtest recorder", () => {
+  it("samples the path on cadence and drops stale runs", () => {
+    startPlaytestRun();
+    expect(getPlaytestPath()).toEqual([]);
+    expect(getPlaytestShots()).toEqual([]);
+    expect(recordPlaytestSample([1, 2, 3], true)).toEqual({ path: true });
+    expect(recordPlaytestSample([4, 5, 6], true)).toEqual({ path: false }); // throttled
+    expect(recordPlaytestSample([7, 8, 9], false)).toEqual({ path: false }); // inactive
+    expect(getPlaytestPath()).toEqual([[1, 2, 3]]);
+    clearPlaytestRun();
+    expect(getPlaytestPath()).toEqual([]);
+    // cleared runs stay stopped until the next start
+    expect(recordPlaytestSample([1, 2, 3], true)).toEqual({ path: false });
+    startPlaytestRun();
+  });
+
+  it("banks screenshots on cadence with an in-memory fallback", () => {
+    startPlaytestRun();
+    expect(playtestShotDue()).toBe(true); // fresh run: cadence elapsed
+    // null frame: backed off, nothing banked
+    expect(recordPlaytestShot(null, [0, 0, 0], [0, 0, 0], null)).toBe(false);
+    expect(playtestShotDue()).toBe(false);
+    expect(getPlaytestShots()).toEqual([]);
+    // direct record path (the viewport gates on playtestShotDue): grid + writeShot fire
+    const gray = new Float64Array(64 * 64).fill(128);
+    const wrote: string[] = [];
+    expect(recordPlaytestShot(
+      { gray, png: new Uint8Array([9]) },
+      [1, 2, 3], [0, 0, 0],
+      (name, bytes) => { wrote.push(`${name}:${bytes.length}`); }
+    )).toBe(true);
+    expect(getPlaytestShots()).toHaveLength(1);
+    expect(getPlaytestShots()[0]).toMatchObject({ name: "shot-001.png", pos: [1, 2, 3], target: [0, 0, 0] });
+    expect(wrote).toEqual(["shot-001.png:1"]);
+    expect(playtestShotDue()).toBe(false); // just banked
+    clearPlaytestRun();
+    expect(getPlaytestShots()).toEqual([]);
   });
 });

@@ -73,6 +73,8 @@ waypoint-link --project F --a ID --b ID [--force-jump] (--out F | --in-place | -
 waypoint-delete --project F --id ID (--out F | --in-place | --stdout)
 waypoint-validate --project F
 overlay-score --project F --bookmark NAME --screenshot F.png [--reference NAME] [--size N]
+playtest-copy --project F [--name NAME] [--region x0,y0,z0,x1,y1,z1 | --sel NAME]
+playtest-score --project F --run RUN [--reference NAME] [--size N]
 snapshot-save --project F --name NAME
 snapshot-list --project F
 snapshot-restore --project F --name NAME (--out F | --in-place)
@@ -133,7 +135,22 @@ Supported step ops: all mutating builders (`place-*`, `brush-box`,
 `waypoint-add/link/delete`) plus read-only
 `validate` / `inspect` checkpoints. `pack-project` is excluded (different
 artifact — pack separately). Waypoint reads (`waypoint-list`,
-`waypoint-validate`) and `overlay-score` are CLI/MCP-only, not recipe steps.
+`waypoint-validate`), `overlay-score`, and `playtest-copy/score` are
+CLI/MCP-only, not recipe steps.
+
+## Snapshot playtest loop (agent iteration)
+
+```sh
+node mcp/dist/cli.js playtest-copy --project m.embeemap.json --region 0,0,0,1024,1024,256
+# ...walk the restored copy in-editor (EmBeeSim records path + screenshots)...
+node mcp/dist/cli.js playtest-score --project m.embeemap.json --run run-abc
+```
+
+`playtest-copy` clips the project (region/sel, or the whole map by default)
+into a `snapshots/playtest-<map>.embeemap.json` sidecar — instant open, no
+`q3map2`. `playtest-score` grades every `shot-*.png` in
+`playtest/<run>/` against the reference overlay (same C3 math, poses from
+`path.json` ride along per shot), so the agent can re-frame and iterate.
 
 ## Overlay scoring (camera bookmarks)
 
