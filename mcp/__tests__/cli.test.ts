@@ -231,6 +231,59 @@ describe("bundled CLI under plain node", () => {
     expect(JSON.parse(g.stdout).data.classname).toBe("info_siege_objective");
   });
 
+  it("bsp-scan censuses a .bsp headless (json + human, rejects extras)", () => {
+    // Minimal RBSP: worldspawn + 1 quad planar surface.
+    const enc = new TextEncoder();
+    const ent = enc.encode('{\n"classname" "worldspawn"\n}\n');
+    const sh = new Uint8Array(72);
+    sh.set(enc.encode("textures/x/a").subarray(0, 63), 0);
+    const v = new Uint8Array(4 * 80);
+    const vd = new DataView(v.buffer);
+    [[0, 0, 0], [64, 0, 0], [64, 64, 0], [0, 64, 0]].forEach((p, i) => {
+      vd.setFloat32(i * 80, p[0]!, true); vd.setFloat32(i * 80 + 4, p[1]!, true); vd.setFloat32(i * 80 + 8, p[2]!, true);
+    });
+    const su = new Uint8Array(148);
+    new DataView(su.buffer).setInt32(8, 1, true);
+    const dir = mkdtempSync(join(tmpdir(), "embee-bspcli-"));
+    try {
+      const chunks = [ent, sh,
+        new Uint8Array(0), new Uint8Array(0), new Uint8Array(0), new Uint8Array(0),
+        new Uint8Array(0), new Uint8Array(0), new Uint8Array(0), new Uint8Array(0),
+        v, new Uint8Array(24), new Uint8Array(0), su,
+        new Uint8Array(0), new Uint8Array(0), new Uint8Array(0), new Uint8Array(0)];
+      // fix DRAWINDEXES chunk (index 11): two tris over the quad
+      const ix = new Uint8Array(24);
+      const id = new DataView(ix.buffer);
+      [0, 1, 2, 0, 2, 3].forEach((n, i) => id.setInt32(i * 4, n, true));
+      chunks[11] = ix;
+      new DataView(su.buffer).setInt32(16, 4, true);
+      new DataView(su.buffer).setInt32(24, 6, true);
+      let ofs = 152;
+      const lumps = chunks.map((c) => { const o = ofs; ofs += c.length; return [o, c.length] as const; });
+      const out = new Uint8Array(ofs);
+      out.set([0x52, 0x42, 0x53, 0x50], 0);
+      new DataView(out.buffer).setInt32(4, 1, true);
+      const hd = new DataView(out.buffer, 8, 144);
+      lumps.forEach(([o, l], i) => { hd.setInt32(i * 8, o, true); hd.setInt32(i * 8 + 4, l, true); });
+      let p = 152;
+      for (const c of chunks) { out.set(c, p); p += c.length; }
+      const f = join(dir, "cli.bsp");
+      writeFileSync(f, out);
+      const j = run(["bsp-scan", "--bsp", f, "--json"]);
+      expect(j.status).toBe(0);
+      expect(JSON.parse(j.stdout).data).toMatchObject({ kind: "bsp-scan", map: "cli", verts: 4, faces: 1 });
+      const h = run(["bsp-scan", "--bsp", f]);
+      expect(h.status).toBe(0);
+      expect(h.stdout).toMatch(/cli — RBSP v1/);
+      expect(h.stdout).toMatch(/entities: 1/);
+      expect(run(["bsp-scan"]).status).toBe(2);
+      expect(run(["bsp-scan", "--bsp", join(dir, "nope.bsp"), "--json"]).status).toBe(2);
+      expect(run(["bsp-scan", "--bsp", f, "--project", td("minimal-valid.embeemap.json")]).status).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("rejects unknown commands and missing files with exit 2", () => {
     expect(run(["frobnicate"]).status).toBe(2);
     expect(run(["validate"]).status).toBe(2);

@@ -75,6 +75,7 @@ waypoint-validate --project F
 overlay-score --project F --bookmark NAME --screenshot F.png [--reference NAME] [--size N]
 playtest-copy --project F [--name NAME] [--region x0,y0,z0,x1,y1,z1 | --sel NAME]
 playtest-score --project F --run RUN [--reference NAME] [--size N]
+bsp-scan --bsp F.bsp
 snapshot-save --project F --name NAME
 snapshot-list --project F
 snapshot-restore --project F --name NAME (--out F | --in-place)
@@ -135,8 +136,9 @@ Supported step ops: all mutating builders (`place-*`, `brush-box`,
 `waypoint-add/link/delete`) plus read-only
 `validate` / `inspect` checkpoints. `pack-project` is excluded (different
 artifact — pack separately). Waypoint reads (`waypoint-list`,
-`waypoint-validate`), `overlay-score`, and `playtest-copy/score` are
-CLI/MCP-only, not recipe steps.
+`waypoint-validate`), `overlay-score`, `playtest-copy/score`, and `bsp-scan`
+are CLI/MCP-only, not recipe steps (`bsp-scan` takes a `.bsp` path, not a
+project, so the recipe gate cannot apply).
 
 ## Snapshot playtest loop (agent iteration)
 
@@ -165,6 +167,19 @@ heuristic (70% Sobel cosine + 30% edge-pixel IoU on a 64×64 grid,
 an agent can reproduce the framing, re-screenshot, and iterate. Reference
 art resolves from `reference/` next to the project; `--reference NAME`
 picks one when several are listed.
+
+## BSP scan (compiled-map census)
+
+```sh
+node mcp/dist/cli.js bsp-scan --bsp maps/mymap.bsp
+```
+
+Headless census of a compiled `.bsp` — no q3map2, no Tauri, no project
+file. Reports the RBSP ident/version, entity count, shader list, vert/face
+counts, face-type breakdown, bounds, and triangle total. Read-only; the
+intended agent loop is: scan a stock map to learn its shape, `playtest-copy`
+the project, walk it, `playtest-score` the screenshots. Decompile itself
+stays UI-side (header **Import .bsp**, palette `bsp:import`).
 
 ## Named selections (--sel)
 
@@ -240,12 +255,13 @@ node mcp/dist/cli.js place-brick --project mymap.embeemap.json --brick floor --a
 node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --plane xy --rect 576,576,768,768 --mode out --out draft.embeemap.json
 ```
 
-## MCP tools (54)
+## MCP tools (63)
 
 Read: `project_validate`, `project_inspect`, `project_read`, `map_export`,
 `siege_export`, `palette_list`, `registry_list`, `sky_list`, `faces_query`,
 `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`,
-`pack_readiness`, `project_diff`, `capture_zone`, `selection_list`, `snapshot_list`.
+`pack_readiness`, `project_diff`, `capture_zone`, `selection_list`, `snapshot_list`,
+`bsp_scan`.
 Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `kit_place`, `entity_place`, `brush_cut`, `field_set`, `brush_move`,
 `brush_delete`, `entity_delete`, `siege_objective_add`, `sky_set`,

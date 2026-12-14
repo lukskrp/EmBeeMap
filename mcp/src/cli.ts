@@ -43,6 +43,7 @@ import { readFileSync } from "node:fs";
 import { selectionSaveOp, selectionListOp, selectionDeleteOp, selectionSaveArgs } from "./ops/selections";
 import { waypointAddOp, waypointDeleteOp, waypointLinkOp, waypointListOp, waypointValidateOp } from "./ops/waypoints";
 import { overlayScoreOp } from "./ops/overlay";
+import { bspScanOp } from "./ops/bsp";
 import { playtestCopyOp, playtestScoreOp } from "./ops/playtest";
 import { parseRecipe, runRecipeSteps, RecipeStepError, type RecipeStepResult } from "./ops/recipe";
 import { stampPlaceOp, mirrorBrushesOp } from "./ops/stamp";
@@ -174,6 +175,7 @@ usage: embee [--json] <command> [options]
   overlay-score --project F --bookmark NAME --screenshot F.png [--reference NAME] [--size N]
   playtest-copy --project F [--name NAME] [--region x0,y0,z0,x1,y1,z1 | --sel NAME]
   playtest-score --project F --run RUN [--reference NAME] [--size N]
+  bsp-scan --bsp F.bsp
   snapshot-save --project F --name NAME
   snapshot-list --project F
   snapshot-restore --project F --name NAME (--out F | --in-place)
@@ -238,6 +240,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "overlay-score": "usage: embee [--json] overlay-score --project <file> --bookmark NAME --screenshot <file.png> [--reference NAME] [--size N]",
   "playtest-copy": "usage: embee [--json] playtest-copy --project <file> [--name NAME] [--region x0,y0,z0,x1,y1,z1 | --sel NAME]",
   "playtest-score": "usage: embee [--json] playtest-score --project <file> --run RUN [--reference NAME] [--size N]",
+  "bsp-scan": "usage: embee [--json] bsp-scan --bsp <file.bsp>",
   "snapshot-save": "usage: embee [--json] snapshot-save --project <file> --name NAME",
   "snapshot-list": "usage: embee [--json] snapshot-list --project <file>",
   "snapshot-restore": "usage: embee [--json] snapshot-restore --project <file> --name NAME (--out F | --in-place)",
@@ -444,6 +447,22 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
   }
   if (cmd === "registry") {
     console.log(JSON.stringify(env.data, null, 2));
+    return;
+  }
+  if (cmd === "bsp-scan") {
+    const d = env.data as {
+      file: string; map: string; ident: string; version: number; fileBytes: number;
+      entities: number; shaders: string[]; verts: number; indexes: number;
+      faces: number; facesByType: Record<string, number>; skippedFaces: number;
+      bounds: { min: number[]; max: number[] } | null; triangles: number;
+    };
+    console.log(`${d.map} — ${d.ident} v${d.version} (${d.fileBytes} bytes)`);
+    console.log(`entities: ${d.entities}  shaders: ${d.shaders.length}  verts: ${d.verts}  faces: ${d.faces} (tris: ${d.triangles}, skipped: ${d.skippedFaces})`);
+    console.log(`bounds: ${d.bounds ? `[${d.bounds.min.join(",")}] → [${d.bounds.max.join(",")}]` : "(empty)"}`);
+    const types = Object.entries(d.facesByType).sort((a, b) => b[1] - a[1]);
+    for (const [t, n] of types.slice(0, 8)) console.log(`  ${n}  ${t}`);
+    for (const s of d.shaders.slice(0, 12)) console.log(`  shader ${s}`);
+    if (d.shaders.length > 12) console.log(`  ... and ${d.shaders.length - 12} more shaders`);
     return;
   }
   if (cmd === "faces-query") {
@@ -1840,6 +1859,18 @@ async function main(): Promise<number> {
         const env: Envelope<unknown> = {
           ok: true, data: playtestScoreOp(proj, { run, reference: optString(opts, "reference"), size }),
           error: null, code: null, validation: validateNow(proj.file),
+        };
+        if (flags.json) console.log(JSON.stringify(env));
+        else printHuman(cmd, env, {});
+        return 0;
+      }
+      case "bsp-scan": {
+        checkOpts(opts, cmd, ["bsp"]);
+        const bsp = optString(opts, "bsp");
+        if (!bsp) throw new CodedError("USAGE", "missing --bsp F.bsp");
+        const env: Envelope<unknown> = {
+          ok: true, data: bspScanOp({ bsp }),
+          error: null, code: null, validation: { errors: [], warnings: [] },
         };
         if (flags.json) console.log(JSON.stringify(env));
         else printHuman(cmd, env, {});

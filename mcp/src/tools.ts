@@ -46,6 +46,7 @@ import { selectionSaveOp, selectionListOp, selectionDeleteOp, selectionSaveArgs 
 import { snapshotSaveOp, snapshotListOp, snapshotRestoreOp, snapshotDeleteOp } from "./ops/snapshots";
 import { waypointAddOp, waypointDeleteOp, waypointLinkOp, waypointListOp, waypointValidateOp } from "./ops/waypoints";
 import { overlayScoreOp } from "./ops/overlay";
+import { bspScanOp } from "./ops/bsp";
 import { playtestCopyOp, playtestScoreOp } from "./ops/playtest";
 import { serializeProject } from "../../src/lib/projectFile";
 
@@ -687,6 +688,13 @@ export const TOOLS: ToolDef[] = [
       reference: s("project reference image name (default: the only image when exactly one)"),
       size: { type: "integer", minimum: 8, maximum: 256, description: "working grid edge (default 64)" },
     }, required: ["project", "run"] },
+  },
+  {
+    name: "bsp_scan",
+    description: "Census a compiled .bsp headlessly (RBSP v1): version, lump table, face/vert/entity counts, shader list, bounds. No q3map2, no Tauri — pure bytes. Read-only; the agent loop is: scan a stock map to learn its shape, playtest-copy the project, walk it, playtest-score the screenshots.",
+    inputSchema: { type: "object", properties: {
+      bsp: s("path to a .bsp file"),
+    }, required: ["bsp"] },
   },
 ];
 
@@ -1478,6 +1486,14 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       return {
         ok: true, data: playtestScoreOp(proj, { run, reference: str(args["reference"]), size }),
         error: null, code: null, validation: validateNow(proj.file),
+      } as Envelope<unknown>;
+    }
+    case "bsp_scan": {
+      const bsp = str(args["bsp"]);
+      if (!bsp) throw new CodedError("USAGE", "bsp is required");
+      return {
+        ok: true, data: bspScanOp({ bsp }),
+        error: null, code: null, validation: { errors: [], warnings: [] },
       } as Envelope<unknown>;
     }
     case "snapshot_save": {
