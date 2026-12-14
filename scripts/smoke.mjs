@@ -90,7 +90,11 @@ try {
   // Phase-2 palette: arm the first toolbox entry, drop it on the canvas.
   try {
     await page.getByRole("button", { name: "place", exact: true }).click();
-    await page.waitForTimeout(500);    await page.locator("button[title='place func_timer']").first().click();
+    await page.waitForTimeout(500);
+    // Ice surface: section mounts with the Breakable toggle (no drop — presence only).
+    if (await page.getByText("Ice · slippery surface", { exact: false }).count() === 0) errors.push("Ice section missing in Place tab");
+    if (await page.getByText("Breakable?", { exact: false }).count() === 0) errors.push("Ice Breakable toggle missing in Place tab");
+    await page.locator("button[title='place func_timer']").first().click();
     await page.waitForTimeout(300);
     await page.mouse.click(500, 250);
     await page.waitForTimeout(1000);

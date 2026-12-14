@@ -32,7 +32,7 @@ import { brickDef, brickIdFromRef, buildBrickBrushes, describeBrush, isBrickRef 
 import { brushContactBox, dockToFace, dominantAxis, snapShift, unionContact, type ContactBox } from "../lib/contact";
 import { cutRectFromDraft } from "../lib/clip";
 import { glassDef, glassIdFromRef, isGlassRef, isGlassTexture, buildGlassBrush } from "../lib/glass";
-import { isIceTexture } from "../lib/ice";
+import { buildIceBrush, iceDef, iceIdFromRef, isIceRef, isIceTexture } from "../lib/ice";
 import { SELECTION_BLUE, SKETCH_BACKGROUND, SKETCH_INK, overlayFallbackColor, worldBaseColor, worldEdgeColor } from "../lib/viewTint";
 import { isKitRef, kitDef, kitIdFromRef, uniqueStem } from "../lib/kits";
 import { allChains, chainFrom, chainPoints, nearestSegment, traceChain } from "../lib/paths";
@@ -960,6 +960,7 @@ export default function Viewport() {
       if (!st.faceSnap || !hit.fromFace || !hit.normal) return raw;
       const bref = st.placeArmed ? brickIdFromRef(st.placeArmed) : null;
       const gref = st.placeArmed ? glassIdFromRef(st.placeArmed) : null;
+      const iref = st.placeArmed ? iceIdFromRef(st.placeArmed) : null;
       const yaw = dropYawRef.current;
       let boxes: ContactBox[] = [];
       if (bref) {
@@ -970,6 +971,13 @@ export default function Viewport() {
       } else if (gref) {
         try {
           const built = buildGlassBrush(raw, glassDef(gref), "dock/probe", yaw);
+          const bb = brushContactBox(built);
+          if (bb) boxes = [bb];
+          else return raw;
+        } catch { return raw; }
+      } else if (iref) {
+        try {
+          const built = buildIceBrush(raw, iceDef(iref), "dock/probe", yaw);
           const bb = brushContactBox(built);
           if (bb) boxes = [bb];
           else return raw;
@@ -1006,6 +1014,10 @@ export default function Viewport() {
         if (isGlassRef(st.placeArmed)) {
           const gid = glassIdFromRef(st.placeArmed);
           return gid ? [...glassDef(gid).size] as V3 : null;
+        }
+        if (isIceRef(st.placeArmed)) {
+          const iid = iceIdFromRef(st.placeArmed);
+          return iid ? [...iceDef(iid).size] as V3 : null;
         }
         const stampId = stampIdFromRef(st.placeArmed);
         if (stampId) {
@@ -1089,6 +1101,14 @@ export default function Viewport() {
           const def = glassDef(gid);
           const at = dockedPointForBrick(p, hit);
           const landed = st.placeGlass(def, at, st.paintTexture ?? def.texture, dropYawRef.current, quiet) !== null;
+          if (landed) noteDrop();
+          return landed;
+        } else if (isIceRef(st.placeArmed)) {
+          const iid = iceIdFromRef(st.placeArmed);
+          if (!iid) return false;
+          const def = iceDef(iid);
+          const at = dockedPointForBrick(p, hit);
+          const landed = st.placeIce(def, at, st.paintTexture ?? def.texture, dropYawRef.current, quiet) !== null;
           if (landed) noteDrop();
           return landed;
         } else if (isModelRef(st.placeArmed)) {
@@ -1943,11 +1963,12 @@ export default function Viewport() {
           const kid = kitIdFromRef(st.placeArmed);
           const bid = brickIdFromRef(st.placeArmed);
           const gid = glassIdFromRef(st.placeArmed);
+          const iid = iceIdFromRef(st.placeArmed);
           const mid = modelKeyFromRef(st.placeArmed);
           const stampId = stampIdFromRef(st.placeArmed);
           const stampName = stampId ? useProject.getState().stamps[stampId]?.name ?? stampId : null;
           items.push({
-            label: kid ? `Drop ${kitDef(kid).label} here` : bid ? `Drop ${brickDef(bid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : gid ? `Drop ${glassDef(gid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : mid ? `Drop ${modelBasename(mid)} here (misc_model)` : stampName ? `Drop stamp "${stampName}" here` : `Drop ${st.placeArmed} here`,
+            label: kid ? `Drop ${kitDef(kid).label} here` : bid ? `Drop ${brickDef(bid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : gid ? `Drop ${glassDef(gid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : iid ? `Drop ${iceDef(iid).label} here${st.faceSnap && hit0.fromFace ? " (face-docked)" : ""}` : mid ? `Drop ${modelBasename(mid)} here (misc_model)` : stampName ? `Drop stamp "${stampName}" here` : `Drop ${st.placeArmed} here`,
             action: () => {
               const s2 = useProject.getState();
               if (kid) s2.placeKit(kid, p);
@@ -1981,6 +2002,20 @@ export default function Viewport() {
                   } catch { /* fall back to centered */ }
                 }
                 s2.placeGlass(def, at, s2.paintTexture ?? def.texture, dropYawRef.current);
+              }
+              else if (iid) {
+                const def = iceDef(iid);
+                let at = p;
+                if (s2.faceSnap && hit0.fromFace && hit0.normal) {
+                  try {
+                    const bb = brushContactBox(buildIceBrush(p, def, s2.paintTexture ?? def.texture, dropYawRef.current));
+                    if (bb) {
+                      const s = dockToFace(bb, p, hit0.normal);
+                      at = [Math.round((p[0] + s[0]) / 8) * 8, Math.round((p[1] + s[1]) / 8) * 8, Math.round((p[2] + s[2]) / 8) * 8] as V3;
+                    }
+                  } catch { /* fall back to centered */ }
+                }
+                s2.placeIce(def, at, s2.paintTexture ?? def.texture, dropYawRef.current);
               }
               else if (mid) s2.placeEntityWithFields(MODEL_DROP_CLASSNAME, p, { model: mid });
               else if (stampId) s2.placeStamp(stampId, p, dropYawRef.current);
@@ -2841,9 +2876,10 @@ export default function Viewport() {
       // Mirror of dropArmedAt docking, but probe-only (never commits).
       const bref = placeArmed ? brickIdFromRef(placeArmed) : null;
       const gref = placeArmed ? glassIdFromRef(placeArmed) : null;
+      const iref2 = placeArmed ? iceIdFromRef(placeArmed) : null;
       const sref = placeArmed ? stampIdFromRef(placeArmed) : null;
       const stampSize = sref ? useProject.getState().stamps[sref]?.size : undefined;
-      if (bref || gref || stampSize || (copyGhost && tool === "copy")) {
+      if (bref || gref || iref2 || stampSize || (copyGhost && tool === "copy")) {
         let probe: ContactBox | null = null;
         if (bref) {
           try {
@@ -2854,6 +2890,11 @@ export default function Viewport() {
         } else if (gref) {
           try {
             const built = buildGlassBrush(raw, glassDef(gref), "ghost/probe", dropYaw);
+            probe = brushContactBox(built);
+          } catch { probe = null; }
+        } else if (iref2) {
+          try {
+            const built = buildIceBrush(raw, iceDef(iref2), "ghost/probe", dropYaw);
             probe = brushContactBox(built);
           } catch { probe = null; }
         } else if (stampSize) {
@@ -2894,15 +2935,18 @@ export default function Viewport() {
       const brick = brickId ? brickDef(brickId) : null;
       const glassId = glassIdFromRef(placeArmed);
       const glass = glassId ? glassDef(glassId) : null;
+      const iceId = iceIdFromRef(placeArmed);
+      const ice = iceId ? iceDef(iceId) : null;
       const modelKey = modelKeyFromRef(placeArmed);
       const modelGeo = modelKey ? peekModelGeometry(modelKey) : undefined;
       const modelBounds = modelGeo?.boundingBox ?? null;
       const stampId = stampIdFromRef(placeArmed);
       const stamp = stampId ? useProject.getState().stamps[stampId] : undefined;
-      const def = kitId || brick || glass || modelGeo || stamp ? undefined : getEntityDef(placeArmed);
+      const def = kitId || brick || glass || ice || modelGeo || stamp ? undefined : getEntityDef(placeArmed);
       const size: V3 = kitId ? kitDef(kitId).footprint
         : brick ? brick.size
         : glass ? glass.size
+        : ice ? ice.size
         : stamp ? [...stamp.size] as V3
         : modelBounds
           ? [Math.max(modelBounds.max.x - modelBounds.min.x, 8), Math.max(modelBounds.max.y - modelBounds.min.y, 8), Math.max(modelBounds.max.z - modelBounds.min.z, 8)]
@@ -3541,12 +3585,17 @@ export default function Viewport() {
   const armedKitId = placeArmed ? kitIdFromRef(placeArmed) : null;
   const armedBrickId = placeArmed ? brickIdFromRef(placeArmed) : null;
   const armedGlassId = placeArmed ? glassIdFromRef(placeArmed) : null;
+  const armedIceId = placeArmed ? iceIdFromRef(placeArmed) : null;
+  const iceBreakableHint = useProject((s) => s.iceBreakable);
+  const iceHealthHint = useProject((s) => s.iceHealth);
   const rotKey = getRotateKey().toUpperCase();
   const placingHint = placeArmed && tool === "place" && !playing
     ? (armedBrickId
       ? `placing ${brickDef(armedBrickId).label} · ${dropYaw}° — ${rotKey}+wheel rotates, click/drag to drop${faceSnap ? " · face-docked" : ""}${allowOverlap ? "" : " · red = blocked"} · stays armed · Esc done`
       : armedGlassId
         ? `placing ${glassDef(armedGlassId).label} (${glassDef(armedGlassId).breakable ? `breakable h${glassDef(armedGlassId).health}` : "unbreakable"}) · ${dropYaw}° — click/drag to drop glass · stays armed · Esc done`
+        : armedIceId
+        ? `placing ${iceDef(armedIceId).label} (${iceBreakableHint ? `breakable h${iceHealthHint}` : "solid"}) · ${dropYaw}° — click/drag to drop ice · stays armed · Esc done`
         : `placing ${armedKitId ? kitDef(armedKitId).label + " kit" : placeArmed}${!armedKitId && isNpcClassname(placeArmed) ? ` (${npcDraft.side === 0 ? "no side" : `Team ${npcDraft.side}`} · ${npcDraft.behavior})` : ""} — click to drop · stays armed · Esc done`)
     : null;
   const copyCount = copyGhost ? copyGhost.entities.length + copyGhost.worldBrushes.length : 0;

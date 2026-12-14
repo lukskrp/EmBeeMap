@@ -20,6 +20,7 @@ import { hasPlayedOnce, hasSeenBrickToast, markDroppedBrick, markMovedOnce, mark
 import { DEFAULT_WORLD_TINT, normalizeHex } from "./lib/viewTint";
 import { buildKit, kitBase, uniqueStem, type KitId } from "./lib/kits";
 import { buildGlassEntity, type GlassDef } from "./lib/glass";
+import { buildIceBrush, buildIceEntity, type IceDef } from "./lib/ice";
 import { createBoxBrush } from "./lib/paint";
 import { setTopHeight, topFaceIndex, type TerraformFalloff, type TerraformMode } from "./lib/terraform";
 import { cutBrushPieces, type CutMode, type CutRect } from "./lib/clip";
@@ -175,6 +176,16 @@ interface ProjectState {
    */
   dragPaint: boolean;
   setDragPaint: (v: boolean) => void;
+  /**
+   * Ice slab breakable toggle (persisted view pref, default off): when ON,
+   * ice-floor drops land as func_breakable brush entities with iceHealth;
+   * when OFF they are plain worldspawn slabs (structural, sealing).
+   */
+  iceBreakable: boolean;
+  setIceBreakable: (v: boolean) => void;
+  /** Health for breakable ice slabs (persisted view pref, default 10). */
+  iceHealth: number;
+  setIceHealth: (v: number) => void;
   /** Box tool sub-mode: Build extrudes new blocks, Cut carves the picked brush. */
   boxMode: "build" | "cut";
   setBoxMode: (v: "build" | "cut") => void;
@@ -405,6 +416,12 @@ interface ProjectState {
   placeKit: (kit: KitId, origin: [number, number, number]) => string[];
   /** Drop a glass/breakable brush entity (`glass:<id>` refs). Returns entity id. */
   placeGlass: (def: GlassDef, origin: [number, number, number], texture: string, yaw?: number, quiet?: boolean) => string | null;
+  /**
+   * Drop an ice floor slab (`ice:<id>` refs). Breakable ON lands a
+   * func_breakable entity (returns its id); OFF lands a worldspawn brush
+   * (returns world brush indices). Selects the drop. Returns null when blocked.
+   */
+  placeIce: (def: IceDef, origin: [number, number, number], texture: string, yaw?: number, quiet?: boolean) => string | number[] | null;
   /**
    * Rectangle through-cut on one brush (single undo step). World brushes are
    * replaced in place; entity brushes replace that entity's brush list.
@@ -967,6 +984,19 @@ export const useProject = create<ProjectState>((set) => ({
     set(() => {
       persist("emmeemap.dragPaint", dragPaint ? "1" : "0");
       return { dragPaint };
+    }),
+  iceBreakable: stored("emmeemap.iceBreakable") === "1", // breakable ice slabs; default off
+  setIceBreakable: (iceBreakable) =>
+    set(() => {
+      persist("emmeemap.iceBreakable", iceBreakable ? "1" : "0");
+      return { iceBreakable };
+    }),
+  iceHealth: Math.max(1, Math.round(Number(stored("emmeemap.iceHealth")) || 10)), // default 10
+  setIceHealth: (iceHealth) =>
+    set(() => {
+      const v = Math.max(1, Math.round(iceHealth) || 10);
+      persist("emmeemap.iceHealth", String(v));
+      return { iceHealth: v };
     }),
   boxMode: (stored("emmeemap.boxMode") === "cut" ? "cut" : "build") as "build" | "cut",
   setBoxMode: (boxMode) =>
@@ -1871,6 +1901,81 @@ export const useProject = create<ProjectState>((set) => ({
       selectedIds: [finalInst.id]
     }));
     return finalInst.id;
+  },
+  placeIce: (def, origin, texture, yaw = 0, quiet = false) => {
+    const st0 = useProject.getState();
+    const side = texture || def.texture;
+    if (st0.iceBreakable) {
+      // Breakable ON: func_breakable brush entity with the armed health.
+      let inst: EntityInstance | null = null;
+      try {
+        inst = buildIceEntity(origin, def, side, yaw, st0.iceHealth);
+      } catch {
+        if (!quiet) set({ toast: { id: Date.now(), text: "Blocked: degenerate ice drop" } });
+        return null;
+      }
+      // Overlap rule applies to the solid volume like glass (ice collides).
+      if (!st0.allowOverlap && inst.brushes?.length) {
+        const boxes = inst.brushes.map((b) => brushContactBox(b)).filter((b): b is ContactBox => !!b);
+        const union = unionContact(boxes);
+        let brushes = inst.brushes;
+        if (union) {
+          const shift = snapShift(union, obstacleBoxes(st0.mapDoc));
+          if (shift[0] || shift[1] || shift[2]) {
+            const d: GizmoV3 = [shift[0], shift[1], shift[2]];
+            brushes = brushes.map((b) => translateBrush(b, d));
+            const movedOrigin: GizmoV3 = [origin[0] + d[0], origin[1] + d[1], origin[2] + d[2]];
+            inst = { ...inst, origin: movedOrigin as [number, number, number], fields: { ...inst.fields, origin: `${movedOrigin[0]} ${movedOrigin[1]} ${movedOrigin[2]}` }, brushes };
+          }
+        }
+        if (brushes.some((b) => st0.mapDoc.worldBrushes.some((o) => brushesOverlap(b, o)))) {
+          if (!quiet) set({ toast: { id: Date.now(), text: "Blocked: overlaps existing geometry — tick Allow overlaps to place it" } });
+          return null;
+        }
+      }
+      const finalInst = inst;
+      set((s) => ({
+        mapDoc: { ...s.mapDoc, entities: [...s.mapDoc.entities, finalInst] },
+        selectedId: finalInst.id,
+        selectedIds: [finalInst.id]
+      }));
+      return finalInst.id;
+    }
+    // Breakable OFF: plain worldspawn slab (structural, seals the map).
+    let brushes: Brush[];
+    try {
+      brushes = [buildIceBrush(origin, def, side, yaw)];
+    } catch {
+      if (!quiet) set({ toast: { id: Date.now(), text: "Blocked: degenerate ice drop" } });
+      return null;
+    }
+    if (!st0.allowOverlap) {
+      const union = unionContact(brushes.map((b) => brushContactBox(b)).filter((b): b is ContactBox => !!b));
+      if (union) {
+        const shift = snapShift(union, obstacleBoxes(st0.mapDoc));
+        if (shift[0] || shift[1] || shift[2]) {
+          const d: GizmoV3 = [shift[0], shift[1], shift[2]];
+          brushes = brushes.map((b) => translateBrush(b, d));
+        }
+      }
+      if (brushes.some((b) => st0.mapDoc.worldBrushes.some((o) => brushesOverlap(b, o)))) {
+        if (!quiet) set({ toast: { id: Date.now(), text: "Blocked: overlaps existing geometry — tick Allow overlaps to place it" } });
+        return null;
+      }
+    }
+    let ni: number[] = [];
+    set((s) => {
+      ni = brushes.map((_, k) => s.mapDoc.worldBrushes.length + k);
+      return {
+        mapDoc: { ...s.mapDoc, worldBrushes: [...s.mapDoc.worldBrushes, ...brushes] },
+        brushTint: [...s.brushTint, ...brushes.map(() => null)],
+        brushSrc: [...s.brushSrc, ...brushes.map(() => null)],
+        selectedWorld: ni,
+        selectedId: null,
+        selectedIds: []
+      };
+    });
+    return ni;
   },
   cutBrush: (ref, rect, mode) => {
     const st0 = useProject.getState();

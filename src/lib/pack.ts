@@ -18,6 +18,7 @@ import { serializeWaypointNetwork, WAYPOINT_EXPORT_LIMIT } from "./waypoints";
 import type { IcarusScript } from "../types/icarus";
 import { exportBlueprint, exportGuide } from "./icarus";
 import { skyPackFiles } from "./sky";
+import { icePackFiles, mapUsesIce } from "./ice";
 import { safeSkyName } from "../types/sky";
 import type { GeneratedSky } from "../types/sky";
 
@@ -112,6 +113,12 @@ export function buildPack(
       continue;
     }
     for (const f of skyPackFiles(sky)) put(f.path, f.data, "generated", `AI sky: ${sky.description}`);
+  }
+
+  // Ice surface: the slick shader + generated pixels ride the pack whenever a
+  // face carries the surface (world or brush-entity). Engine reads `shaders/`.
+  if (mapUsesIce(mapDoc)) {
+    for (const f of icePackFiles()) put(f.path, f.data, "generated", "ice surface: surfaceparm slick (slippery)");
   }
 
   for (const s of opts.icarus ?? []) {

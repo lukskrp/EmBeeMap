@@ -77,6 +77,12 @@ export function icePackFiles(): { path: string; data: Uint8Array }[] {
   ];
 }
 
+/** True when staged (prefix-less, see serializeMapForCompiler) map text
+ * references the ice surface — the compile stager's trigger. */
+export function mapTextUsesIce(mapText: string): boolean {
+  return /(^|[\s("'])embeemap\/ice\b/.test(mapText);
+}
+
 /** True when any world or brush-entity face carries the ice surface. */
 export function mapUsesIce(doc: MapDoc): boolean {
   for (const b of doc.worldBrushes) {

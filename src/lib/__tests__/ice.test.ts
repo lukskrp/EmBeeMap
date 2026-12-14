@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ICE_BLUE, ICE_IMAGE_PATH, ICE_SHADER_FILE, ICE_TEXTURE,
-  icePackFiles, iceShaderText, iceTga, isIceTexture, mapUsesIce,
+  icePackFiles, iceShaderText, iceTga, isIceTexture, mapTextUsesIce, mapUsesIce,
 } from "../ice";
 import { parseShaderFile } from "../shader";
 import { boxBrush } from "../sample";
@@ -64,6 +64,13 @@ describe("ice surface", () => {
     expect(icePackFiles().map((f) => f.path).sort()).toEqual(
       [ICE_IMAGE_PATH, ICE_SHADER_FILE].sort());
     expect(ICE_SHADER_FILE.startsWith("shaders/")).toBe(true);
+  });
+
+  it("detects ice in staged (prefix-less) map text for the compile stager", () => {
+    expect(mapTextUsesIce(`( 0 0 0 ) ( 0 1 0 ) ( 1 1 0 ) embeemap/ice 0 0 0 1 1 0 0 0`)).toBe(true);
+    expect(mapTextUsesIce(`"texture" "textures/embeemap/ice"`)).toBe(false); // editor form, not staged
+    expect(mapTextUsesIce(`( 0 0 0 ) ( 0 1 0 ) ( 1 1 0 ) embeemap_starter/rock 0 0 0 1 1 0 0 0`)).toBe(false);
+    expect(mapTextUsesIce(`( 0 0 0 ) ( 0 1 0 ) ( 1 1 0 ) textures/embeemap/icecream 0 0 0 1 1 0 0 0`)).toBe(false);
   });
 
   it("detects ice on world and entity faces", () => {

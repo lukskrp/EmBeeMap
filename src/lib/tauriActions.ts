@@ -1,5 +1,6 @@
 // Tauri wrappers with web-dev fallback (download files instead of writing to disk).
 import { serializeMap } from "./mapParser";
+import { mapTextUsesIce } from "./ice";
 import { exportSiege } from "./siegeExport";
 import type { MapDoc } from "../types/entities";
 import type { SiegeDef } from "../types/siege";
@@ -69,6 +70,18 @@ export async function compileCurrentMap(
     await writeFile(dest, f.data);
   }
   onLog(`staged ${files.length} textures to EmBeeMap/`);
+  // Ice is editor-generated: stage the slick shader + pixels into the compile
+  // VFS whenever the staged map references the surface (prefix-less token,
+  // same adaptation as serializeMapForCompiler).
+  if (mapTextUsesIce(mapText)) {
+    const { icePackFiles } = await import("./ice");
+    for (const f of icePackFiles()) {
+      const dest = `${root}/EmBeeMap/${f.path}`;
+      await mkdir(dest.slice(0, dest.lastIndexOf("/")), { recursive: true });
+      await writeFile(dest, f.data);
+    }
+    onLog("staged ice surface (surfaceparm slick) to EmBeeMap/");
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   const { listen } = await import("@tauri-apps/api/event");
   const un = await listen<string>("q3map2-log", (e) => onLog(e.payload));

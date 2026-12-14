@@ -7,6 +7,7 @@ import { useProject } from "../store";
 import { buildPalette, filterPalette, isNpcClassname } from "../lib/palette";
 import { BRICK_DEFS, brickDef, brickIdFromRef, brickRef, isBrickRef } from "../lib/bricks";
 import { GLASS_DEFS, glassDef, glassIdFromRef, glassRef, isGlassRef } from "../lib/glass";
+import { ICE_DEFS, iceDef, iceIdFromRef, iceRef, isIceRef } from "../lib/ice";
 import { KIT_DEFS, isKitRef, kitDef, kitIdFromRef, kitRef } from "../lib/kits";
 import { stampIdFromRef, stampRef } from "../lib/stamps";
 import { entityColor } from "../lib/registry";
@@ -324,6 +325,10 @@ export default function PlacePanel() {
   const setFaceSnap = useProject((s) => s.setFaceSnap);
   const dragPaint = useProject((s) => s.dragPaint);
   const setDragPaint = useProject((s) => s.setDragPaint);
+  const iceBreakable = useProject((s) => s.iceBreakable);
+  const setIceBreakable = useProject((s) => s.setIceBreakable);
+  const iceHealth = useProject((s) => s.iceHealth);
+  const setIceHealth = useProject((s) => s.setIceHealth);
   const npcDraft = useProject((s) => s.npcDraft);
   const setNpcDraft = useProject((s) => s.setNpcDraft);
   const [query, setQuery] = useState("");
@@ -339,10 +344,11 @@ export default function PlacePanel() {
     return [...m.entries()];
   }, [entries]);
 
-  const armedIsNpc = placeArmed ? !isKitRef(placeArmed) && !isBrickRef(placeArmed) && !isGlassRef(placeArmed) && isNpcClassname(placeArmed) : false;
+  const armedIsNpc = placeArmed ? !isKitRef(placeArmed) && !isBrickRef(placeArmed) && !isGlassRef(placeArmed) && !isIceRef(placeArmed) && isNpcClassname(placeArmed) : false;
   const armedKit = placeArmed ? kitIdFromRef(placeArmed) : null;
   const armedBrick = placeArmed ? brickIdFromRef(placeArmed) : null;
   const armedGlass = placeArmed ? glassIdFromRef(placeArmed) : null;
+  const armedIce = placeArmed ? iceIdFromRef(placeArmed) : null;
   const armedModel = placeArmed ? modelKeyFromRef(placeArmed) : null;
   const armedStampId = placeArmed ? stampIdFromRef(placeArmed) : null;
   const stamps = useProject((s) => s.stamps);
@@ -359,6 +365,13 @@ export default function PlacePanel() {
     const q = query.trim().toLowerCase();
     const list = !q ? GLASS_DEFS : GLASS_DEFS.filter((g) =>
       g.label.toLowerCase().includes(q) || g.description.toLowerCase().includes(q) || g.id.includes(q) || g.classname.includes(q));
+    return list;
+  }, [query]);
+
+  const iceEntries = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = !q ? ICE_DEFS : ICE_DEFS.filter((g) =>
+      g.label.toLowerCase().includes(q) || g.description.toLowerCase().includes(q) || g.id.includes(q) || "ice slippery breakable".includes(q));
     return list;
   }, [query]);
 
@@ -396,6 +409,8 @@ export default function PlacePanel() {
             ? <>placing <b>{brickDef(armedBrick).label}</b> — click or drag on the green floor to drop slabs (stays armed for multi-drops), then press ▶ to walk on it.</>
             : armedGlass
               ? <>placing <b>{glassDef(armedGlass).label}</b> ({glassDef(armedGlass).breakable ? `breakable · health ${glassDef(armedGlass).health}` : "unbreakable"}) — click or drag to drop glass (stays armed).</>
+              : armedIce
+              ? <>placing <b>{iceDef(armedIce).label}</b> ({iceBreakable ? `breakable · health ${iceHealth}` : "solid"}) — click or drag to drop ice (stays armed).</>
               : <>placing <b>{armedKit ? kitDef(armedKit).label : armedModel ? `${modelBasename(armedModel)} (misc_model)` : armedStampName ? `stamp "${armedStampName}"` : placeArmed}</b> — click or drag in the viewport to drop (stays armed
             for multi-drops)</>}
           <div style={{ marginTop: 4, display: "flex", gap: 6 }}>
@@ -484,6 +499,42 @@ export default function PlacePanel() {
                   onClick={() => (armed ? donePlacing() : armPlacement(ref))}
                 >
                   <span style={{ width: 10, height: 10, borderRadius: 2, background: g.breakable ? "#f87171" : "#7dd3fc", flexShrink: 0 }} />
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.label}</span>
+                  <span style={{ color: "#9aa", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>· {g.size.join("×")} {g.description}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {iceEntries.length > 0 && (
+          <div key="__ice" style={{ marginBottom: 8 }}>
+            <div style={{ fontSize: 11, color: "#9aa", textTransform: "uppercase", letterSpacing: 0.5 }}>Ice · slippery surface ({iceEntries.length})</div>
+            <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8, margin: "4px 0" }} title="Off (default): ice slabs land as solid worldspawn floors. On: they land as func_breakable brush entities with the health below — shootable, breakable ice.">
+              <input type="checkbox" checked={iceBreakable} onChange={(e) => setIceBreakable(e.target.checked)} />
+              <span style={{ fontSize: 12 }}>Breakable? <span style={{ color: "#9aa" }}>— ice lands as func_breakable</span></span>
+            </label>
+            {iceBreakable && (
+              <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8, margin: "0 0 4px 24px", fontSize: 12 }}>
+                health
+                <input
+                  type="number" min={1} value={iceHealth} style={{ width: 64 }}
+                  title="func_breakable health for ice drops (shots to break)"
+                  onChange={(e) => setIceHealth(Number(e.target.value))}
+                />
+              </label>
+            )}
+            {iceEntries.map((g) => {
+              const ref = iceRef(g.id);
+              const armed = placeArmed === ref;
+              return (
+                <button
+                  key={g.id}
+                  className={armed ? "" : "secondary"}
+                  style={{ display: "flex", gap: 6, alignItems: "center", width: "100%", textAlign: "left", fontSize: 12, marginBottom: 2 }}
+                  title={armed ? `placing ${g.label} — click to disarm` : `place ${ref} (${g.size.join("×")}) · top face ice${iceBreakable ? ` · func_breakable health ${iceHealth}` : ""}`}
+                  onClick={() => (armed ? donePlacing() : armPlacement(ref))}
+                >
+                  <span style={{ width: 10, height: 10, borderRadius: 2, background: "#9fd8ef", flexShrink: 0 }} />
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.label}</span>
                   <span style={{ color: "#9aa", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>· {g.size.join("×")} {g.description}</span>
                 </button>
