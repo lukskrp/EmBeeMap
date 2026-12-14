@@ -5,7 +5,7 @@
 export type LayerId =
   | "world" | "decor" | "triggers" | "spawns1" | "spawns2" | "objectives"
   | "func" | "logic" | "scripts" | "npcs" | "paths" | "lights" | "fx"
-  | "markers" | "pickups" | "other" | "grid";
+  | "markers" | "pickups" | "other" | "grid" | "bspref";
 
 export interface LayerDef {
   id: LayerId;
@@ -30,7 +30,8 @@ export const LAYER_DEFS: LayerDef[] = [
   { id: "markers", label: "Markers", hint: "intermission, teleporter dests, look targets" },
   { id: "pickups", label: "Pickups", hint: "resupply, gametype items" },
   { id: "other", label: "Other", hint: "anything unclassified (never hidden by logic)" },
-  { id: "grid", label: "Grid", hint: "viewport grid + axes (not saved)" }
+  { id: "grid", label: "Grid", hint: "viewport grid + axes (not saved)" },
+  { id: "bspref", label: "BSP Reference", hint: "read-only compiled-map ghost for tracing (session-only, never saved or picked)" }
 ];
 
 export interface LayerState {

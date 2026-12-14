@@ -556,6 +556,10 @@ try {
     await sketchBox.uncheck();
     await page.waitForTimeout(1000);
     if (await sketchBox.isChecked()) errors.push("sketch toggle did not switch back off");
+    // F2: BSP reference section mounts in Layers (no file picked headless — native dialogs).
+    if (await page.getByText("BSP reference", { exact: false }).count() === 0) errors.push("BSP reference section missing in Layers");
+    await page.getByRole("button", { name: "place", exact: true }).click();
+    await page.waitForTimeout(300);
   } catch (e) {
     errors.push(`sketch toggle failed: ${String(e).split("\n")[0]}`);
   }

@@ -313,6 +313,11 @@ interface ProjectState {
   /** Image currently shown in the floating viewer (null = hidden). */
   activeReference: string | null;
   setActiveReference: (name: string | null) => void;
+  /** F2 BSP reference: a compiled map loaded as a read-only ghost for
+   * tracing against. Session-only bytes (never in MapDoc or the project
+   * file); shown when the bspref layer is visible. */
+  bspRef: { name: string; data: Uint8Array } | null;
+  setBspRef: (ref: { name: string; data: Uint8Array } | null) => void;
   /** Floating viewer opacity 0.15–1 (persisted). */
   referenceOpacity: number;
   setReferenceOpacity: (v: number) => void;
@@ -1394,6 +1399,11 @@ export const useProject = create<ProjectState>((set) => ({
         if (saved) layers[k] = { visible: saved.visible ?? true, locked: saved.locked ?? false };
       }
     }
+    // F2 BSP ghost defaults to hidden (it only exists while a BSP is loaded
+    // this session); an explicit saved visible flag is still honored.
+    if (!p.editor?.layers || (p.editor.layers as Partial<Record<string, { visible?: boolean }>>).bspref === undefined) {
+      layers.bspref = { visible: false, locked: false };
+    }
     const groups = Array.isArray(p.editor?.groups)
       ? (p.editor.groups as EditorGroup[]).filter((g) => g && typeof g.id === "string").map((g) => ({
           id: g.id, name: String(g.name ?? "Group"), memberIds: (g.memberIds ?? []).filter((m) => typeof m === "string")
@@ -1466,6 +1476,9 @@ export const useProject = create<ProjectState>((set) => ({
       referenceNames: Array.isArray(p.editor?.referenceImages)
         ? (p.editor.referenceImages as unknown[]).filter((n): n is string => typeof n === "string" && n.length > 0)
         : [],
+      // F2 BSP reference: session-only bytes, dropped on load; layer off
+      // by default (a saved visible flag is honored, like other layers).
+      bspRef: null,
       activeReference: null,
       selectedId: null,
       selectedIds: [],
@@ -1551,6 +1564,8 @@ export const useProject = create<ProjectState>((set) => ({
   setReferenceNames: (referenceNames) => set({ referenceNames }),
   activeReference: null,
   setActiveReference: (activeReference) => set({ activeReference }),
+  bspRef: null,
+  setBspRef: (bspRef) => set({ bspRef }),
   referenceOpacity: (() => {
     try {
       const v = Number(localStorage.getItem("emmeemap.referenceOpacity"));

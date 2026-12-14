@@ -41,6 +41,10 @@ import { isModelRef, modelBasename, modelKeyFromRef, MODEL_DROP_CLASSNAME } from
 import { isStampRef, stampIdFromRef } from "../lib/stamps";
 import { detectRooms, ROOM_COLORS, type DoorGap, type Room, type RoomScan } from "../lib/rooms";
 import { waypointOrphans, WAYPOINT_FLAGS } from "../lib/waypoints";
+import { parseBsp } from "../lib/bsp";
+
+/** F2 BSP reference ghost: violet wireframe, depth-tested like model ghosts. */
+const BSP_GHOST_COLOR = 0xa78bfa;
 
 /** D2 waypoint marker colors: cyan default, orange orphan, blue selected. */
 const WP_COLOR = 0x22d3ee;
@@ -469,6 +473,9 @@ export default function Viewport() {
   const cornerGroupRef = useRef<THREE.Group | null>(null);
   // Placement ghost marker (separate overlay effect owns its lifecycle).
   const dropGhostRef = useRef<THREE.Group | null>(null);
+  // F2 BSP reference ghost (own effect below; never enters pickables).
+  const bspGhostRef = useRef<THREE.Group | null>(null);
+  const bspRef = useProject((s) => s.bspRef);
   const dropPointRef = useRef<GizmoV3 | null>(null);
   const dropHitRef = useRef<DropHit | null>(null);
   // Drag-to-drop stroke: while the button is held in Place/Copy, every step
@@ -2394,6 +2401,52 @@ export default function Viewport() {
       if (outlineRef.current === lines) outlineRef.current = null;
     };
   }, [activeRoomId, rooms, sketch]);
+
+  // F2 BSP reference ghost: face soup from the loaded .bsp, depth-tested
+  // wireframe that never enters pickables (not clickable, invisible to the
+  // click-eater audit). Entity markers deferred (see plan).
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (bspGhostRef.current) {
+      try {
+        scene?.remove(bspGhostRef.current);
+        bspGhostRef.current.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh) {
+            m.geometry.dispose();
+            (m.material as THREE.Material).dispose();
+          }
+        });
+      } catch { /* already gone with a rebuilt scene */ }
+      bspGhostRef.current = null;
+    }
+    if (!scene || !bspRef || !(layers.bspref?.visible ?? false)) return;
+    const parsed = parseBsp(bspRef.data);
+    if (!parsed.ok) {
+      useProject.getState().showToast(`BSP "${bspRef.name}" unreadable: ${parsed.error.message}`);
+      return;
+    }
+    if (!parsed.mesh.triangles) return;
+    const group = new THREE.Group();
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(parsed.mesh.positions, 3));
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({ color: BSP_GHOST_COLOR, wireframe: true, transparent: true, opacity: 0.45 })
+    );
+    group.add(mesh);
+    scene.add(group);
+    bspGhostRef.current = group;
+    return () => {
+      try {
+        sceneRef.current?.remove(group);
+        geo.dispose();
+        (mesh.material as THREE.Material).dispose();
+      } catch { /* scene already rebuilt */ }
+      if (bspGhostRef.current === group) bspGhostRef.current = null;
+    };
+  }, [bspRef, layers, mapDoc]);
 
   // D2 waypoint highlight: recolor node meshes in place on selection change
   // (same no-rebuild rule as the entity highlight pass above).

@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useProject } from "../store";
 import { LAYER_DEFS, defaultLayers, layerOf, type LayerId } from "../lib/layers";
 import { detectRooms } from "../lib/rooms";
+import { parseBsp } from "../lib/bsp";
 import { roomDiagramCanvas, roomDiagramSvg } from "../lib/roomsExport";
 
 export default function LayersTab() {
@@ -21,6 +22,9 @@ export default function LayersTab() {
   const setSketch = useProject((s) => s.setSketch);
   const clearSelection = useProject((s) => s.clearSelection);
   const toggleWorldBrush = useProject((s) => s.toggleWorldBrush);
+  const bspRef = useProject((s) => s.bspRef);
+  const setBspRef = useProject((s) => s.setBspRef);
+  const bspParsed = useMemo(() => (bspRef ? parseBsp(bspRef.data) : null), [bspRef]);
   const setActiveRoomId = useProject((s) => s.setActiveRoomId);
 
   // B2 rooms: detected only while sketch mode is on (same gate as the fills).
@@ -63,8 +67,9 @@ export default function LayersTab() {
     c.world = mapDoc.worldBrushes.length;
     for (const e of mapDoc.entities) c[layerOf(e.classname)]++;
     c.grid = 1;
+    c.bspref = bspParsed && bspParsed.ok ? bspParsed.census.faces : 0;
     return c;
-  }, [mapDoc]);
+  }, [mapDoc, bspParsed]);
 
   const anyHidden = LAYER_DEFS.some((d) => !layers[d.id]?.visible);
 
@@ -118,6 +123,45 @@ export default function LayersTab() {
           )}
         </div>
       )}
+      <div style={{ marginBottom: 8, border: "1px solid #2a2f37", borderRadius: 6, padding: 6 }} title="Compiled-map ghost for tracing: read-only face soup, never editable, never saved. Session-only (unload drops the bytes).">
+        <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>BSP reference</div>
+        {!bspRef && (
+          <label style={{ display: "block", fontSize: 12, color: "#9aa" }}>
+            Load a .bsp to trace against it
+            <input
+              type="file" accept=".bsp,.RBSP,.BSP"
+              style={{ display: "block", marginTop: 4 }}
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                try {
+                  const data = new Uint8Array(await f.arrayBuffer());
+                  setBspRef({ name: f.name, data });
+                } catch {
+                  setBspRef(null);
+                }
+              }}
+            />
+          </label>
+        )}
+        {bspRef && (
+          <div style={{ fontSize: 12 }}>
+            <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginBottom: 2 }} title={bspRef.name}>{bspRef.name}</div>
+            {bspParsed && bspParsed.ok ? (
+              <div style={{ color: "#9aa", marginBottom: 4 }}>
+                {bspParsed.census.faces} faces · {bspParsed.census.verts} verts · {bspParsed.census.entities} entities
+                {bspParsed.census.skippedFaces > 0 && <span> · {bspParsed.census.skippedFaces} skipped</span>}
+              </div>
+            ) : (
+              <div style={{ color: "#f87171", marginBottom: 4 }}>
+                unreadable{(bspParsed && !bspParsed.ok) ? `: ${bspParsed.error.message}` : ""}
+              </div>
+            )}
+            <button className="secondary" style={{ fontSize: 11 }} title="Unload the BSP ghost (frees the bytes)" onClick={() => setBspRef(null)}>unload</button>
+          </div>
+        )}
+      </div>
       {LAYER_DEFS.map((d) => {
         const st = layers[d.id] ?? defaultLayers()[d.id];
         return (
