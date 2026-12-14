@@ -27,6 +27,8 @@ describe("palette registry", () => {
     expect(searchPalette("sketch").some((c) => c.id === "view:sketch")).toBe(true);
     expect(searchPalette("music").some((c) => c.id === "music:toggle")).toBe(true);
     expect(searchPalette("music").some((c) => c.id === "music:next")).toBe(true);
+    expect(searchPalette("bsp").some((c) => c.id === "bsp:import")).toBe(true);
+    expect(searchPalette("decompile").some((c) => c.id === "bsp:import")).toBe(true);
     expect(searchPalette("bookmark").some((c) => c.id === "bookmark:save")).toBe(true);
     expect(searchPalette("bookmark").some((c) => c.id === "bookmark:gotoNext")).toBe(true);
     expect(searchPalette("reference").some((c) => c.id === "go:reference")).toBe(true);

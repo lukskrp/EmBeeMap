@@ -79,3 +79,25 @@ export async function compileCurrentMap(
     un();
   }
 }
+
+/**
+ * Decompile through q3map2 (F3 extraction mechanic): runs the user's binary
+ * with the F1-frozen flags (`-convert -format map -game ja`; JKA BSPs are
+ * RBSP v1, which convert rejects without `-game ja`). Returns the converted
+ * .map path (verified to exist server-side). Needs the Tauri shell; web gets
+ * the needs-desktop message like compile.
+ */
+export async function convertBsp(
+  bspPath: string,
+  onLog: (line: string) => void
+): Promise<string> {
+  if (!isTauri()) return "Convert needs the Tauri shell (user-provided q3map2). Use a desktop build: pick a .bsp and decompile it.";
+  const { invoke } = await import("@tauri-apps/api/core");
+  const { listen } = await import("@tauri-apps/api/event");
+  const un = await listen<string>("q3map2-log", (e) => onLog(e.payload));
+  try {
+    return await invoke<string>("convert_bsp", { bspPath, format: "map" });
+  } finally {
+    un();
+  }
+}

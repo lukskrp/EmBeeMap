@@ -92,6 +92,46 @@ async fn compile_map(
     Ok("compile finished".into())
 }
 
+/// BSP -> .map decompile (F3 extraction mechanic): runs the user's q3map2
+/// with the F3-frozen flags (`-convert -format map -game ja`; JKA BSPs are
+/// RBSP v1, which convert rejects without `-game ja`). Streams the same
+/// `q3map2-log` events as compile. Output lands next to the input as
+/// `<stem>_converted.map`; the returned path is verified to exist.
+#[tauri::command]
+async fn convert_bsp(app: tauri::AppHandle, bsp_path: String, format: String) -> Result<String, String> {
+    let q3map2 = resolve_q3map2(&app);
+    let mut command = tokio::process::Command::new(&q3map2);
+    command
+        .args(["-convert", "-format", &format, "-game", "ja", &bsp_path])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|e| {
+        format!("failed to spawn q3map2 (looked for {q3map2:?}): {e}. Place q3map2.exe beside the app or on PATH")
+    })?;
+    let stdout = child.stdout.take().ok_or("no stdout")?;
+    let mut lines = BufReader::new(stdout).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        let _ = app.emit("q3map2-log", line);
+    }
+    let status = child.wait().await.map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(format!("q3map2 convert exited with {status}"));
+    }
+    let input = std::path::Path::new(&bsp_path);
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or("cannot derive an output name from the .bsp path")?;
+    let out = input
+        .parent()
+        .unwrap_or(std::path::Path::new("."))
+        .join(format!("{stem}_converted.map"));
+    if !out.is_file() {
+        return Err(format!("convert finished but {} is missing", out.display()));
+    }
+    Ok(out.to_string_lossy().into_owned())
+}
+
 #[derive(Serialize)]
 struct Pk3Scan {
     file: String,
@@ -207,7 +247,7 @@ fn main() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .invoke_handler(tauri::generate_handler![compile_map, scan_asset_root, read_asset_file])
+        .invoke_handler(tauri::generate_handler![compile_map, convert_bsp, scan_asset_root, read_asset_file])
         .run(tauri::generate_context!())
         .expect("error while running EmBeeMap");
 }

@@ -6,6 +6,7 @@
 import { useProject } from "../store";
 import { SHORTCUTS, type ShortcutId } from "./hotkeys";
 import { MUSIC_NEXT_EVENT, MUSIC_TOGGLE_EVENT } from "./audio";
+import { BSP_IMPORT_EVENT } from "./bsp";
 import { BRICK_DEFS, brickRef } from "./bricks";
 import { GLASS_DEFS, glassRef } from "./glass";
 import { KIT_DEFS, kitRef } from "./kits";
@@ -151,6 +152,11 @@ const EXTRA_ACTIONS: PaletteCommand[] = [
     keywords: "sketch architect diagram rooms layout",
     run: () => { const s = useProject.getState(); if (!s.sim.playing) s.setSketch(!s.sketch); },
   },
+  {
+    id: "bsp:import", group: "Action", label: "Import .bsp…", detail: "decompile a compiled map via q3map2, open as project",
+    keywords: "bsp decompile convert import compiled map",
+    run: () => { if (!useProject.getState().sim.playing) window.dispatchEvent(new Event(BSP_IMPORT_EVENT)); },
+  },
 ];
 
 export function actionCommands(): PaletteCommand[] {
@@ -170,8 +176,7 @@ export function actionlessIds(): ShortcutId[] {
 }
 
 const NAV: { id: string; label: string; detail: string; run: () => void }[] = [
-  { id: "go:place", label: "Go to Place tab", detail: "toolbox", run: () => useProject.getState().setAsideTab("place") },
-  { id: "go:textures", label: "Go to Textures tab", detail: "paint buckets", run: () => useProject.getState().setAsideTab("textures") },
+  { id: "go:place", label: "Go to Place tab", detail: "toolbox", run: () => useProject.getState().setAsideTab("place") },  { id: "go:textures", label: "Go to Textures tab", detail: "paint buckets", run: () => useProject.getState().setAsideTab("textures") },
   { id: "go:inspector", label: "Go to Inspector tab", detail: "entity keys", run: () => useProject.getState().setAsideTab("inspector") },
   { id: "go:layers", label: "Go to Layers tab", detail: "visibility", run: () => useProject.getState().setAsideTab("layers") },
   { id: "go:pack", label: "Go to Pack tab", detail: "ship the .pk3", run: () => useProject.getState().setAsideTab("pack") },

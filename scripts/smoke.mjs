@@ -51,6 +51,8 @@ try {
   for (const name of ["Save project", "Save as…", "Folder…", "Get q3map2…"]) {
     if (await page.getByRole("button", { name, exact: true }).count() === 0) errors.push(`header button missing: ${name}`);
   }
+  // F3: BSP import action mounts (never clicked headless — native dialog).
+  if (await page.getByRole("button", { name: "Import .bsp", exact: true }).count() === 0) errors.push("Import .bsp button missing");
   // A1/A2 music player: header now-playing strip mounts.
   if (await page.getByTestId("music-bar").count() === 0) errors.push("music bar missing");
   // A3: seek slider + repeat mode ride in the same strip (single header row).

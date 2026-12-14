@@ -31,6 +31,9 @@ export interface BspError {
   message: string;
 }
 
+/** F3 import intent shared by the header button and the palette (`bsp:import`). */
+export const BSP_IMPORT_EVENT = "embeemap:bsp-import";
+
 export interface BspCensus {
   ident: string;
   version: number;

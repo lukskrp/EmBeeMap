@@ -32,8 +32,9 @@ import graphIcon from "./assets/categories/graph.png";
 import consoleIcon from "./assets/categories/console.png";
 import checklistIcon from "./assets/categories/checklist.png";
 import { validateProject } from "./lib/validation";
-import { saveProject, compileCurrentMap } from "./lib/tauriActions";
-import { serializeMapForCompiler } from "./lib/mapParser";
+import { saveProject, compileCurrentMap, convertBsp } from "./lib/tauriActions";
+import { parseMap, serializeMapForCompiler } from "./lib/mapParser";
+import { BSP_IMPORT_EVENT } from "./lib/bsp";
 import { brushBBox, entityAnchor } from "./lib/gizmo";
 import { buildCordonDoc } from "./lib/cordon";
 import { serializeProject, parseProjectFile } from "./lib/projectFile";
@@ -300,6 +301,59 @@ export default function App() {
     setDrawerOpen(true);
   };
 
+  /** F3 one-click BSP import: pick a .bsp, decompile via the user's q3map2
+   * (`-convert -format map -game ja`, same sidecar pattern as compile),
+   * parse the converted text, and open it as a fresh editable project
+   * (same assembly as New, so undo/journal/validation all apply). The
+   * project folder is untouched — this opens a new unsaved project.
+   * Reads projectDir from the store: the palette event listener below
+   * captures this closure once. */
+  const doImportBsp = async () => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      setStatus("Import .bsp needs the Tauri shell (user-provided q3map2). Use a desktop build.");
+      return;
+    }
+    try {
+      const dir = useProject.getState().projectDir;
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const { readTextFile } = await import("@tauri-apps/plugin-fs");
+      const f = await open({ filters: [{ name: "Compiled map", extensions: ["bsp"] }], defaultPath: dir, title: "Pick a .bsp to decompile + open" });
+      if (!f || Array.isArray(f)) return;
+      setDrawerTab("console");
+      setDrawerOpen(true);
+      setLog((l) => [...l, `$ q3map2 convert: -convert -format map -game ja "${f}"`]);
+      const outPath = await convertBsp(f as string, (line) => setLog((l) => [...l, line]));
+      const text = await readTextFile(outPath);
+      const stem = (f as string).split(/[\\/]/).pop()!.replace(/\.bsp$/i, "");
+      const name = (stem.replace(/[^A-Za-z0-9_-]/g, "") || "mymap").slice(0, 48);
+      const { doc, warnings } = parseMap(text, name);
+      const siege0 = createEmptySiege(name, "Team1", "Team2");
+      const t1 = siege0.blocks[siege0.teams.team1].UseTeam, t2 = siege0.blocks[siege0.teams.team2].UseTeam;
+      loadProject({
+        app: "EmBeeMap", version: 1, savedAt: new Date().toISOString(),
+        mapDoc: { ...doc, mapName: name },
+        siege: siege0,
+        teamConfigs: {
+          [t1]: createDefaultTeamConfig(t1, "Team 1", 1),
+          [t2]: createDefaultTeamConfig(t2, "Team 2", 2)
+        },
+        icarusScripts: [tutorialScaleScript()],
+        presets: [...kashyyykPresets(), ...embeemapPresets()]
+      });
+      useProject.getState().setTool("select");
+      setTab("place");
+      setStatus(`imported ${doc.worldBrushes.length} brushes, ${doc.entities.length} entities from ${stem}.bsp (decompiled — check validation)${warnings.length ? ` · ${warnings.length} parse notes` : ""}`);
+    } catch (e) { setStatus(`import failed: ${String(e)}`); }
+  };
+
+  // Palette `bsp:import` fans out here (App owns log/status/drawer).
+  useEffect(() => {
+    const onImport = () => { void doImportBsp(); };
+    window.addEventListener(BSP_IMPORT_EVENT, onImport);
+    return () => window.removeEventListener(BSP_IMPORT_EVENT, onImport);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   /** Projects picker: re-scan the project folder for .embeemap.json saves. */
   const openProjects = async () => {
     setShowProjects(true);
@@ -456,6 +510,7 @@ export default function App() {
           } catch (e) { setStatus(String(e)); }
           finally { compilingRef.current = false; setCompiling(false); }
         }}>{compiling ? "Compiling…" : "Compile (q3map2)"}</button>
+        <button className="secondary" title="Decompile a .bsp into an editable project via the user's q3map2 (-convert -format map -game ja). Lossy by nature — validation will show what didn't survive." onClick={() => { void doImportBsp(); }}>Import .bsp</button>
         <select value={regionSrc} onChange={(e) => setRegionSrc(e.target.value)} title="Cordon source: current selection or a saved selection" style={{ fontSize: 12, maxWidth: 140 }}>
           <option value="__selection">selection</option>
           {Object.keys(selections).sort().map((n) => <option key={n} value={n}>sel: {n}</option>)}
