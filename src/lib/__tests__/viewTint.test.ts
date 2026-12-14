@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_WORLD_TINT, NEUTRAL_TEXTURED_BASE, SELECTION_BLUE, SKETCH_BACKGROUND, SKETCH_INK, SKETCH_PAPER, TINT_PRESETS, hexToInt, normalizeHex, overlayFallbackColor, worldBaseColor, worldEdgeColor } from "../viewTint";
+import { ICE_BLUE } from "../ice";
 import { serializeMap } from "../mapParser";
 import { buildSampleMap } from "../sample";
 
@@ -71,5 +72,10 @@ describe("view tint", () => {
     expect(overlayFallbackColor({ selected: false, tint: clay, glassy: false })).toBe(clay);
     expect(overlayFallbackColor({ selected: true, tint: clay, glassy: false })).toBe(SELECTION_BLUE);
     expect(overlayFallbackColor({ selected: false, tint: clay, glassy: true })).toBe(0xffffff);
+    // Ice: pale-blue surface visual unselected, selection blue when selected.
+    expect(overlayFallbackColor({ selected: false, tint: clay, glassy: false, icy: true })).toBe(ICE_BLUE);
+    expect(overlayFallbackColor({ selected: true, tint: clay, glassy: false, icy: true })).toBe(SELECTION_BLUE);
+    // Glass still wins over ice (a face can't be both, but the order is fixed).
+    expect(overlayFallbackColor({ selected: false, tint: clay, glassy: true, icy: true })).toBe(0xffffff);
   });
 });

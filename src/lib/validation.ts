@@ -5,6 +5,7 @@ import type { IcarusScript } from "../types/icarus";
 import type { Preset } from "../types/presets";
 import { validateScriptRefs } from "./icarus";
 import { assetIndex, normalizeModelKey, normalizeTexKey } from "./assetIndex";
+import { isIceTexture } from "./ice";
 import { resolveAudioKey } from "./audio";
 import { findCoplanarPairs } from "./overlap";
 import { skyShaderName } from "../types/sky";
@@ -146,6 +147,9 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
     for (const e of doc.entities) addFaces(e.brushes);
     for (const [tex, n] of faceTextures) {
       const k = normalizeTexKey(tex);
+      // Ice is editor-generated (pixels + slick shader ride the pack), so it
+      // never counts as missing even with no asset root attached.
+      if (isIceTexture(tex)) continue;
       if (!assetIndex.textures[k] && !assetIndex.shaders[k]) {
         issues.push({
           code: "E13", severity: "warn", message: `Texture "${tex}" not found in asset index — attach it in the Pack tab or re-texture.`,

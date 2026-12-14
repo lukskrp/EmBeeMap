@@ -8,6 +8,7 @@ import {
   removeAssetRoot, scanTauriAssetDir, searchTextures
 } from "../lib/assets";
 import { isToolPath } from "../lib/shader";
+import { ICE_TEXTURE, isIceTexture } from "../lib/ice";
 import { createPreset, type PresetCategory } from "../types/presets";
 import allIcon from "../assets/categories/all.png";
 import starterIcon from "../assets/categories/starter.png";
@@ -71,6 +72,7 @@ export default function TexturePanel() {
   const missing = useMemo(() => {
     void assetVersion;
     return [...used].filter((t) => {
+      if (isIceTexture(t)) return false; // editor-generated: pixels + slick shader ride the pack
       const k = t.toLowerCase();
       return !assetIndex.textures[k] && !assetIndex.shaders[k];
     }).sort();
@@ -127,6 +129,22 @@ export default function TexturePanel() {
       ))}
       <div style={{ fontSize: 12, marginTop: 4 }}>
         index: {assetIndex.counts.textures} textures · {assetIndex.counts.shaders} shaders · map uses {used.size} · <span style={{ color: missing.length ? "#f87171" : "#4ade80" }}>{missing.length} missing</span>
+      </div>
+
+      <h3 style={{ margin: "12px 0 4px" }}>Surface properties — generated, auto-packed</h3>
+      <div style={{ fontSize: 11, color: "#9aa", marginBottom: 6 }}>Gameplay surfaces the editor generates itself: pixels + shader stage into the compile and ride the .pk3 automatically. No asset root needed.</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+        <div style={{ border: `1px solid ${paintTexture === ICE_TEXTURE ? "#3b82f6" : "#2a2f37"}`, borderRadius: 8, padding: 6 }}>
+          <div style={{ width: "100%", aspectRatio: "1", borderRadius: 4, background: "linear-gradient(135deg, #e8f6fc 0%, #9fd8ef 45%, #6fb9dd 100%)" }} title="ice surface swatch" />
+          <div style={{ fontSize: 11, marginTop: 4 }}><b>Ice</b> <span style={{ color: "#9aa" }}>· slippery</span></div>
+          <div style={{ fontSize: 10, color: "#9aa", wordBreak: "break-all" }}>
+            {ICE_TEXTURE} · surfaceparm slick · generated
+          </div>
+          <div style={{ display: "flex", gap: 4, marginTop: 4, flexWrap: "wrap" }}>
+            <button className="secondary" style={{ fontSize: 11 }} title="arm ice for face painting — slippery in-game" onClick={() => { setPaintTexture(ICE_TEXTURE); setTool("face"); }}>paint</button>
+            <button className="secondary" style={{ fontSize: 11 }} title="arm ice for building new blocks" onClick={() => { setPaintTexture(ICE_TEXTURE); setTool("box"); }}>build</button>
+          </div>
+        </div>
       </div>
 
       <h3 style={{ margin: "12px 0 4px" }}>Presets — paint buckets that auto-pack</h3>

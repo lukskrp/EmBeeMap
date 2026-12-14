@@ -2,7 +2,6 @@
 // Default green replaces the old grey so the viewport reads "solid" at a glance;
 // triggers keep their own translucent green, so the default here is a muted sage.
 export const DEFAULT_WORLD_TINT = "#6AA86A";
-
 /** Fallback base under textured faces when tint-in-textured is OFF.
  * Earthy clay brown: missing/slow thumbnails read as soil, never green. */
 export const NEUTRAL_TEXTURED_BASE = "#B07A5A";
@@ -33,6 +32,8 @@ export const TINT_PRESETS: string[] = [
   "#E8DCC0", // cream
   "#4A5568"  // dark slate
 ];
+
+import { ICE_BLUE } from "./ice";
 
 /** Normalize "#abc" / "abc" / "#AABBCC" to uppercase "#AABBCC". Null on garbage. */
 export function normalizeHex(raw: string): string | null {
@@ -78,14 +79,17 @@ export function worldBaseColor(opts: {
  * thumbnail loads — and forever when the texture can't be resolved (no asset
  * root, missing file). Non-glass faces blend into the brush base (clay when
  * unselected, blue when selected) instead of flashing white; glass stays
- * white-translucent so the glass look never changes.
+ * white-translucent so the glass look never changes; ice faces read pale
+ * blue (the surface-property visual) but still flash blue on selection.
  */
 export function overlayFallbackColor(opts: {
   selected: boolean;
   tint: number;
   glassy: boolean;
+  icy?: boolean;
 }): number {
   if (opts.glassy) return 0xffffff;
+  if (opts.icy) return opts.selected ? SELECTION_BLUE : ICE_BLUE;
   return opts.selected ? SELECTION_BLUE : opts.tint;
 }
 

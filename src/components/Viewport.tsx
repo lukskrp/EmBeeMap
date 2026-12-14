@@ -32,6 +32,7 @@ import { brickDef, brickIdFromRef, buildBrickBrushes, describeBrush, isBrickRef 
 import { brushContactBox, dockToFace, dominantAxis, snapShift, unionContact, type ContactBox } from "../lib/contact";
 import { cutRectFromDraft } from "../lib/clip";
 import { glassDef, glassIdFromRef, isGlassRef, isGlassTexture, buildGlassBrush } from "../lib/glass";
+import { isIceTexture } from "../lib/ice";
 import { SELECTION_BLUE, SKETCH_BACKGROUND, SKETCH_INK, overlayFallbackColor, worldBaseColor, worldEdgeColor } from "../lib/viewTint";
 import { isKitRef, kitDef, kitIdFromRef, uniqueStem } from "../lib/kits";
 import { allChains, chainFrom, chainPoints, nearestSegment, traceChain } from "../lib/paths";
@@ -660,9 +661,12 @@ export default function Viewport() {
             geo.computeVertexNormals();
             applyBoxUVs(geo);
             const glassy = isGlassTexture(pl.texture);
+            // Ice is the slippery surface property: pale-blue faces flag it
+            // with no asset thumbnail needed (pixels are generated at pack).
+            const icy = isIceTexture(pl.texture);
             // Unloaded faces read as the brush base (clay/selected), never
             // white: slow or unresolvable thumbnails blend into the brush.
-            const faceBase = overlayFallbackColor({ selected: opts.selected, tint, glassy });
+            const faceBase = overlayFallbackColor({ selected: opts.selected, tint, glassy, icy });
             const face = new THREE.Mesh(
               geo,
               new THREE.MeshLambertMaterial({
