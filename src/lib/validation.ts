@@ -1,5 +1,5 @@
 // Cross-model validators E1-E16 + W107 (specs/REVIEW.md + follow-up specs). Pure functions for UI + pre-compile gate.
-import type { MapDoc } from "../types/entities";
+import type { Brush, MapDoc } from "../types/entities";
 import type { SiegeDef } from "../types/siege";
 import type { IcarusScript } from "../types/icarus";
 import type { Preset } from "../types/presets";
@@ -7,7 +7,7 @@ import { validateScriptRefs } from "./icarus";
 import { assetIndex, normalizeModelKey, normalizeTexKey } from "./assetIndex";
 import { isIceTexture } from "./ice";
 import { resolveAudioKey } from "./audio";
-import { findCoplanarPairs } from "./overlap";
+import { brushesOverlap, findCoplanarPairs } from "./overlap";
 import { skyShaderName } from "../types/sky";
 import type { GeneratedSky } from "../types/sky";
 import { isKnownSky } from "./sky";
@@ -48,6 +48,13 @@ export interface IssueFix {
   /** When true the apply step needs an armed paint texture. */
   needsPaintTexture?: boolean;
   payload: Record<string, string | number>;
+}
+
+/** Centroid of a brush's plane points, rounded for display. */
+function brushCenter(b: Brush): [number, number, number] {
+  let x = 0, y = 0, z = 0, n = 0;
+  for (const pl of b.planes) for (const v of [pl.p1, pl.p2, pl.p3] as const) { x += v[0]; y += v[1]; z += v[2]; n++; }
+  return n ? [Math.round(x / n), Math.round(y / n), Math.round(z / n)] : [0, 0, 0];
 }
 
 export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScript[] = [], presets: Preset[] = [], generatedSkies: GeneratedSky[] = []): Issue[] {
@@ -252,6 +259,24 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
   // of the pair — the overlap rule already blocks new interpenetrations.
   for (const pair of findCoplanarPairs(doc.worldBrushes)) {
     issues.push({ code: "W108", severity: "warn", message: `World brushes #${pair.a} + #${pair.b}: coplanar same-facing faces overlap ~${pair.area}u² near [${pair.at.join(", ")}] — z-fighting shimmer in-game. Move or delete one.` });
+  }
+  // W109 interpenetration: volumes crossing each other compile whole faces
+  // (no CSG split — lab W2 App. M), resolved purely by BSP sorting, so the
+  // in-game result is z-fighting/sorting artifacts. Placement already blocks
+  // new interpenetrations; this flags pre-existing pairs (edits, moves,
+  // imports). Touching faces stay quiet (OVERLAP_EPS inside
+  // brushesOverlap); triggers excluded there too. World brushes only —
+  // mirrors the placement scope (entity brushes live outside worldBrushes;
+  // doors embed by design).
+  {
+    const wb = doc.worldBrushes;
+    for (let i = 0; i < wb.length; i++) {
+      for (let j = i + 1; j < wb.length; j++) {
+        if (!brushesOverlap(wb[i], wb[j])) continue;
+        const at = brushCenter(wb[i]);
+        issues.push({ code: "W109", severity: "warn", message: `World brushes #${i} + #${j}: volumes interpenetrate near [${at.join(", ")}] — the compiler does not split intersecting brushes (whole faces, BSP sorting only); expect z-fighting/sorting artifacts in-game. Move or separate one.` });
+      }
+    }
   }
   issues.push(...validateWaypoints(doc));
   return issues;
