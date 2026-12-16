@@ -85,3 +85,30 @@ export function rotatePatchYaw(p: Patch, pivot: V3, yawDeg: number): Patch {
     }),
   };
 }
+
+/**
+ * Translate one control vertex by a delta. `joint` (Ctrl-drag) also moves
+ * the patch's immediate row/column neighbours with a smooth falloff, so
+ * dragging a single point doesn't tear the arch into a spike. Grid indices:
+ * vert[r * height + c], width = outer rows. UVs are never touched.
+ */
+export function movePatchControlVert(p: Patch, vert: number, delta: V3, joint = false): Patch {
+  if (vert < 0 || vert >= p.verts.length) return p;
+  const r = Math.floor(vert / p.height), c = vert % p.height;
+  const weight = (rr: number, cc: number): number => {
+    if (!joint) return rr === r && cc === c ? 1 : 0;
+    const d = Math.max(Math.abs(rr - r), Math.abs(cc - c));
+    return d === 0 ? 1 : d === 1 ? 0.5 : 0;
+  };
+  return {
+    width: p.width, height: p.height, shader: p.shader,
+    verts: p.verts.map((v, i) => {
+      const k = weight(Math.floor(i / p.height), i % p.height);
+      if (k === 0) return v;
+      return {
+        xyz: [v.xyz[0] + k * delta[0], v.xyz[1] + k * delta[1], v.xyz[2] + k * delta[2]] as V3,
+        uv: [...v.uv] as [number, number],
+      };
+    }),
+  };
+}

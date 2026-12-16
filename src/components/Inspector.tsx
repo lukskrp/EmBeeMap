@@ -4,13 +4,54 @@
 // Phase 1: multi-selection view (member list, shared NPC side, group/delete-all),
 // plus named groups (select together, move together via the viewport gizmo).
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { useProject } from "../store";
+import { useProject, type PatchRef } from "../store";
+import type { MapDoc, Patch } from "../types/entities";
 import { getEntityDef, registry } from "../lib/registry";
 import { searchModels } from "../lib/assets";
 import { describeBrush } from "../lib/bricks";import { DEFAULT_WORLD_TINT, TINT_PRESETS } from "../lib/viewTint";
 
 function isNpcClass(classname: string): boolean {
   return classname === "NPC_spawner" || classname.startsWith("NPC_");
+}
+
+/** Numeric editor for the focused patch control vertex (xyz only; uv untouched). */
+function PatchControlEditor(props: {
+  hit: { patchRef: PatchRef; vert: number } | null;
+  onClose: () => void;
+  onMove: (ref: PatchRef, vert: number, delta: [number, number, number], joint?: boolean) => void;
+  mapDoc: MapDoc;
+}) {
+  const { hit, onClose, onMove, mapDoc } = props;
+  if (!hit) return null;
+  const patch: Patch | undefined = hit.patchRef.kind === "worldPatch"
+    ? (mapDoc.worldPatches ?? [])[hit.patchRef.index]
+    : mapDoc.entities.find((e) => e.id === hit.patchRef.entityId)?.patches?.[hit.patchRef.index];
+  const v = patch?.verts[hit.vert];
+  if (!patch || !v) return null;
+  const setAxis = (a: 0 | 1 | 2, raw: string) => {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return;
+    const delta: [number, number, number] = [0, 0, 0];
+    delta[a] = n - v.xyz[a];
+    if (delta[a] !== 0) onMove(hit.patchRef, hit.vert, delta);
+  };
+  return (
+    <div style={{ margin: "8px 0", padding: 8, border: "1px solid #38bdf8", borderRadius: 6 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <h4 style={{ margin: "0 0 4px" }}>Patch control #{hit.vert} ({patch.shader} {patch.width}×{patch.height})</h4>
+        <button className="secondary" style={{ fontSize: 11 }} onClick={onClose}>close</button>
+      </div>
+      <div style={{ fontSize: 12, color: "#9aa" }}>Drag the blue handles in the Move tool (Ctrl = joint neighbours).</div>
+      <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+        {(["x", "y", "z"] as const).map((name, a) => (
+          <label key={name} style={{ flex: 1, fontSize: 12 }}>
+            {name}
+            <DebouncedInput type="number" value={String(v.xyz[a])} onCommit={(nv) => setAxis(a as 0 | 1 | 2, nv)} />
+          </label>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -92,7 +133,10 @@ export default function Inspector() {
   const pendingFacePick = useProject((s) => s.pendingFacePick);
   const deleteEntity = useProject((s) => s.deleteEntity);
   const selectedWorld = useProject((s) => s.selectedWorld);
+  const focusedPatchControl = useProject((s) => s.focusedPatchControl);
   const selectedPatches = useProject((s) => s.selectedPatches);
+  const setFocusedPatchControl = useProject((s) => s.setFocusedPatchControl);
+  const movePatchControl = useProject((s) => s.movePatchControl);
   const toggleWorldBrush = useProject((s) => s.toggleWorldBrush);
   const duplicateWorldBrush = useProject((s) => s.duplicateWorldBrush);
   const deleteWorldBrush = useProject((s) => s.deleteWorldBrush);
@@ -242,6 +286,7 @@ export default function Inspector() {
         <p style={{ fontSize: 12, color: "#9aa" }}>
           Click anything in the viewport to edit it — or add what's missing:
         </p>
+        <PatchControlEditor hit={focusedPatchControl} onClose={() => setFocusedPatchControl(null)} onMove={movePatchControl} mapDoc={mapDoc} />
         {(missingT1 || missingT2 || missingLight) && (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
             {missingT1 && <button onClick={() => placeEntity("info_player_siegeteam1", [0, -256, 8])} title="drop a Team 1 spawn">Add Team 1 spawn</button>}
@@ -348,6 +393,7 @@ export default function Inspector() {
       {selectedPatches.length > 0 && (
         <div style={{ fontSize: 12, color: "#9aa" }}>{selectedPatches.length} world patch{selectedPatches.length === 1 ? "" : "es"} also selected — moves together via the gizmo. Preview tessellation is approximate; in-game density comes from the shader.</div>
       )}
+      <PatchControlEditor hit={focusedPatchControl} onClose={() => setFocusedPatchControl(null)} onMove={movePatchControl} mapDoc={mapDoc} />
       <label>origin (x y z)
         <DebouncedInput
           value={sel.fields["origin"] ?? ""}

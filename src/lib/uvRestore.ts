@@ -11,6 +11,10 @@
 // Offsets restore exactly modulo IMG (appearance-exact under wrap; the
 // baked STs cannot distinguish off + k·IMG — fundamental, lab spike).
 // See EmbeeMap-BSP-Lab spec v0.8 + F:\tmp\uvfit\VERDICT.md (T_RES rule).
+// Entity-origin track: convert TRANSLATES entity-brush dec geometry by
+// +origin and distorts dec offsets (VERDICT §4), while BSP verts/STs stay
+// absolute. Those planes get a least-squares refit candidate computed
+// directly from baked STs, still behind the same forward-verification gate.
 import type { BrushPlane, MapDoc, UvFailReason, UvRestoreProvenance } from "../types/entities";
 import type { BspSurfaceUv } from "./bsp";
 import type { ImageSize } from "./imageSize";
@@ -20,6 +24,8 @@ export interface UvRestoreReport extends UvRestoreProvenance {
   hidden: number;
   degenerateSurfaces: number;
   orphanSurfaces: number;
+  /** Entity-origin planes recovered by ST-direct refit (second candidate). */
+  refitted: number;
 }
 
 /** Canonical shader key: lowercase, one leading `textures/` stripped. */
@@ -81,6 +87,10 @@ interface PlaneMatch {
   plane: BrushPlane;
   candidates: PreparedSurface[];
   tool: boolean;
+  /** Entity-brush planes may be translated by +origin in convert output. */
+  entityBrush: boolean;
+  /** BSP surfaces matching this plane after undoing the +origin translation. */
+  shifted: PreparedSurface[];
 }
 
 function dominantAxis(n: V3): number {
@@ -91,6 +101,7 @@ function dominantAxis(n: V3): number {
 /** Pair dec planes with BSP surfaces (geometry + shader, tolerances per lab fit2). */
 function matchPlanes(doc: MapDoc, surfaces: BspSurfaceUv[]): { matches: PlaneMatch[]; degenerateSurfaces: number } {
   const buckets = new Map<string, Map<number, PreparedSurface[]>>();
+  const allPreps: PreparedSurface[] = [];
   let degenerateSurfaces = 0;
   for (const surf of surfaces) {
     if (surf.type !== 1) continue;
@@ -111,12 +122,53 @@ function matchPlanes(doc: MapDoc, surfaces: BspSurfaceUv[]): { matches: PlaneMat
     const list = byAxis.get(prep.axis) ?? [];
     list.push(prep);
     byAxis.set(prep.axis, list);
+    allPreps.push(prep);
   }
 
   const matches: PlaneMatch[] = [];
-  const consider = (plane: BrushPlane) => {
+  // Convert translates entity-brush dec geometry by +origin and distorts
+  // dec offsets (lab VERDICT §4), leaving BSP verts/STs absolute. Recover
+  // the translation from centroids, then require the same plane/extent
+  // checks as the normal path before trusting a shifted candidate.
+  const findShifted = (plane: BrushPlane, nd: V3, dd: number, key: string, pool: PreparedSurface[]): PreparedSurface[] => {
+    const pts = [plane.p1, plane.p2, plane.p3];
+    const out: PreparedSurface[] = [];
+    for (const prep of pool) {
+      if (prep.key !== key || Math.abs(dot(prep.n, nd)) <= 0.999) continue;
+      const n = prep.surf.numVerts;
+      if (!n) continue;
+      // A plane triplet is 3 of the face's corners — centroids don't
+      // coincide. Derive the translation from corner-to-corner pairs.
+      let found = false;
+      for (const p0 of pts) {
+        for (let i = 0; i < n && !found; i++) {
+          const q0: V3 = [prep.surf.positions[i * 3]!, prep.surf.positions[i * 3 + 1]!, prep.surf.positions[i * 3 + 2]!];
+          const T: V3 = [q0[0] - p0[0], q0[1] - p0[1], q0[2] - p0[2]];
+          if (Math.abs(dot(prep.n, [pts[0][0] + T[0], pts[0][1] + T[1], pts[0][2] + T[2]] as V3) - prep.d) > 0.1) continue;
+          let ok = true;
+          for (const p of pts) {
+            const q: V3 = [p[0] + T[0], p[1] + T[1], p[2] + T[2]];
+            if (Math.abs(dot(prep.n, q) - prep.d) > 0.1) { ok = false; break; }
+            for (let a = 0; a < 3; a++) if (q[a] < prep.min[a]! - 0.1 || q[a] > prep.max[a]! + 0.1) { ok = false; break; }
+            if (!ok) break;
+          }
+          if (!ok) continue;
+          const pos = prep.surf.positions;
+          for (let k = 0; k + 2 < pos.length; k += 3) {
+            const q: V3 = [pos[k]! - T[0], pos[k + 1]! - T[1], pos[k + 2]! - T[2]];
+            if (Math.abs(dot(nd, q) - dd) > 0.1) { ok = false; break; }
+          }
+          if (ok) { found = true; out.push(prep); }
+        }
+        if (found) break;
+      }
+    }
+    return out;
+  };
+
+  const consider = (plane: BrushPlane, entityBrush = false) => {
     if (isToolTexture(plane.texture)) {
-      matches.push({ plane, candidates: [], tool: true });
+      matches.push({ plane, candidates: [], tool: true, entityBrush, shifted: [] });
       return;
     }
     const cr = cross(sub(plane.p2, plane.p1), sub(plane.p3, plane.p1));
@@ -147,11 +199,11 @@ function matchPlanes(doc: MapDoc, surfaces: BspSurfaceUv[]): { matches: PlaneMat
       }
       if (ok) candidates.push(prep);
     }
-    matches.push({ plane, candidates, tool: false });
+    matches.push({ plane, candidates, tool: false, entityBrush, shifted: entityBrush ? findShifted(plane, nd, dd, key, allPreps) : [] });
   };
 
   for (const b of doc.worldBrushes) for (const p of b.planes) consider(p);
-  for (const e of doc.entities) for (const b of e.brushes ?? []) for (const p of b.planes) consider(p);
+  for (const e of doc.entities) for (const b of e.brushes ?? []) for (const p of b.planes) consider(p, true);
   return { matches, degenerateSurfaces };
 }
 
@@ -163,6 +215,78 @@ function posMod(v: number, m: number): number {
 function ulp32(maxAbs: number): number {
   const e = Math.max(1, maxAbs);
   return Math.pow(2, Math.floor(Math.log2(e)) - 23);
+}
+
+function solve3(m: number[][], r: number[]): number[] | null {
+  const d = (a: number[][]) => {
+    const [x, y, z] = a;
+    return x[0]! * (y[1]! * z[2]! - y[2]! * z[1]!)
+      - x[1]! * (y[0]! * z[2]! - y[2]! * z[0]!)
+      + x[2]! * (y[0]! * z[1]! - y[1]! * z[0]!);
+  };
+  const det = d(m);
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-18) return null;
+  const cols = [0, 1, 2].map((c) => d(m.map((row, i) => row.map((v, j) => (j === c ? r[i]! : v)))));
+  const out = cols.map((v) => v / det);
+  return out.every(Number.isFinite) ? out : null;
+}
+
+interface TexCandidate { xScale: number; yScale: number; rotation: number; xOff: number; yOff: number }
+
+/**
+ * Least-squares texdef refit directly from baked STs (lab fit2 decomposition).
+ * Used ONLY as a second candidate for entity-brush planes whose inversion
+ * failed the forward gate — convert shifts their dec geometry by +origin
+ * and distorts offsets, while BSP STs stay absolute (VERDICT §4). Never
+ * applied without passing forwardVerifies afterwards.
+ */
+function refitTexdef(prep: PreparedSurface, img: ImageSize): TexCandidate | null {
+  const { surf } = prep;
+  const n = surf.numVerts;
+  if (n < 3 || !(img.w > 0) || !(img.h > 0)) return null;
+  const frame = textureAxisFromPlane(prep.n);
+  const a = frame.sv, b = frame.tv;
+  const P: V3[] = [];
+  let ca = 0, cb = 0;
+  for (let i = 0; i < n; i++) {
+    const p: V3 = [surf.positions[i * 3]!, surf.positions[i * 3 + 1]!, surf.positions[i * 3 + 2]!];
+    P.push(p);
+    ca += p[a]! / n; cb += p[b]! / n;
+  }
+  const XtX = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const Xts = [0, 0, 0], Xtt = [0, 0, 0];
+  for (let i = 0; i < n; i++) {
+    const r = [P[i]![a]! - ca, P[i]![b]! - cb, 1];
+    for (let x = 0; x < 3; x++) for (let y = 0; y < 3; y++) XtX[x]![y] = XtX[x]![y]! + r[x]! * r[y]!;
+    for (let x = 0; x < 3; x++) { Xts[x] = Xts[x]! + r[x]! * surf.sts[i * 2]!; Xtt[x] = Xtt[x]! + r[x]! * surf.sts[i * 2 + 1]!; }
+  }
+  const cs = solve3(XtX, Xts), ct = solve3(XtX, Xtt);
+  if (!cs || !ct) return null;
+  const A = cs[0]!, B = cs[1]!, Cc = cs[2]! - cs[0]! * ca - cs[1]! * cb;
+  const D = ct[0]!, E = ct[1]!, F = ct[2]! - ct[0]! * ca - ct[1]! * cb;
+  if (![A, B, Cc, D, E, F].every(Number.isFinite)) return null;
+  const xvs = frame.xv[a]!, yvs = frame.yv[b]!;
+  const thS = Math.atan2(B * xvs, A * xvs);
+  const thT = Math.atan2(-D * yvs, E * yvs);
+  const shear = Math.abs(thS - thT);
+  if (shear > 1e-6) return null;
+  const rowS = Math.hypot(A, B), rowT = Math.hypot(D, E);
+  if (!(rowS > 0) || !(rowT > 0)) return null;
+  if ((A * E - B * D) * xvs * yvs < 0) return null; // mirror
+  const xs = 1 / (img.w * rowS), ys = 1 / (img.h * rowT);
+  let rawSMin = Infinity, rawSMax = -Infinity, rawTMin = Infinity, rawTMax = -Infinity;
+  for (const p of P) {
+    const rs = A * p[a]! + B * p[b]!, rt = D * p[a]! + E * p[b]!;
+    rawSMin = Math.min(rawSMin, rs); rawSMax = Math.max(rawSMax, rs);
+    rawTMin = Math.min(rawTMin, rt); rawTMax = Math.max(rawTMax, rt);
+  }
+  const Bs = Math.floor((rawSMin + rawSMax) / 2), Bt = Math.floor((rawTMin + rawTMax) / 2);
+  const cand: TexCandidate = {
+    xScale: xs, yScale: ys, rotation: ((thS + thT) / 2) * 180 / Math.PI,
+    xOff: posMod((Cc + Bs) * img.w, img.w),
+    yOff: posMod((F + Bt) * img.h, img.h),
+  };
+  return [cand.xScale, cand.yScale, cand.rotation, cand.xOff, cand.yOff].every(Number.isFinite) ? cand : null;
 }
 
 /** Forward-bake a candidate texdef over a surface window; true iff it re-bakes to the baked STs. */
@@ -215,7 +339,7 @@ function forwardVerifies(cand: { xScale: number; yScale: number; rotation: numbe
 function applyWithMatches(doc: MapDoc, matches: PlaneMatch[], texSize: Map<string, ImageSize>, degenerateSurfaces: number, surfaces: BspSurfaceUv[]): { notes: string[]; report: UvRestoreReport } {
   const report: UvRestoreReport = {
     restored: 0, failed: 0, reasons: {}, skippedTool: 0, hidden: 0,
-    degenerateSurfaces, orphanSurfaces: 0,
+    degenerateSurfaces, orphanSurfaces: 0, refitted: 0,
   };
   const fail = (r: UvFailReason) => {
     report.failed++;
@@ -224,7 +348,7 @@ function applyWithMatches(doc: MapDoc, matches: PlaneMatch[], texSize: Map<strin
   const matchedIdx = new Set<number>();
   for (const m of matches) {
     if (m.tool) { report.skippedTool++; continue; }
-    if (m.candidates.length === 0) { report.hidden++; continue; }
+    if (m.candidates.length === 0 && m.shifted.length === 0) { report.hidden++; continue; }
     for (const c of m.candidates) matchedIdx.add(c.surf.index);
     const p = m.plane;
     const img = texSize.get(normShaderKey(p.texture));
@@ -239,10 +363,26 @@ function applyWithMatches(doc: MapDoc, matches: PlaneMatch[], texSize: Map<strin
     const sane = [cand.xScale, cand.yScale, cand.rotation, cand.xOff, cand.yOff].every(Number.isFinite)
       && cand.xScale > 0 && cand.yScale > 0 && cand.xScale <= 1e6 && cand.yScale <= 1e6;
     if (!sane) { fail("BAD_TEXDEF"); continue; }
-    if (!m.candidates.some((prep) => forwardVerifies(cand, prep, img))) { fail("RESIDUAL"); continue; }
-    p.xScale = cand.xScale; p.yScale = cand.yScale;
-    p.xOff = cand.xOff; p.yOff = cand.yOff;
-    // rotation is copied verbatim by the law — no write needed.
+    let applied: TexCandidate | null = null;
+    if (m.candidates.some((prep) => forwardVerifies(cand, prep, img))) applied = cand;
+    else if (m.entityBrush && m.shifted.length) {
+      // Entity-origin fallback: convert displaced this plane's geometry and
+      // offsets; refit straight from baked STs (absolute BSP coords), still
+      // behind the very same forward gate. No gate weakening.
+      for (const prep of m.shifted) {
+        const fit = refitTexdef(prep, img);
+        if (fit && forwardVerifies(fit, prep, img)) {
+          applied = fit;
+          matchedIdx.add(prep.surf.index);
+          report.refitted++;
+          break;
+        }
+      }
+    }
+    if (!applied) { fail("RESIDUAL"); continue; }
+    p.xScale = applied.xScale; p.yScale = applied.yScale;
+    p.xOff = applied.xOff; p.yOff = applied.yOff;
+    p.rotation = applied.rotation;
     report.restored++;
   }
   const type1Total = surfaces.filter((s) => s.type === 1).length;
@@ -251,6 +391,7 @@ function applyWithMatches(doc: MapDoc, matches: PlaneMatch[], texSize: Map<strin
 
   const notes: string[] = [];
   if (report.restored > 0) notes.push(`restored UVs on ${report.restored} face${report.restored === 1 ? "" : "s"}`);
+  if (report.refitted > 0) notes.push(`refitted ${report.refitted} entity-origin face${report.refitted === 1 ? "" : "s"} from baked STs`);
   if (report.failed > 0) {
     const parts: string[] = [];
     for (const r of ["UNKNOWN_TEXSIZE", "RESIDUAL", "BAD_TEXDEF"] as UvFailReason[]) {
@@ -282,7 +423,7 @@ export async function restoreImportedUvs(
   const { matches, degenerateSurfaces } = matchPlanes(doc, surfaces);
   const keys = new Set<string>();
   for (const m of matches) {
-    if (!m.tool && m.candidates.length > 0) keys.add(normShaderKey(m.plane.texture));
+    if (!m.tool && (m.candidates.length > 0 || m.shifted.length > 0)) keys.add(normShaderKey(m.plane.texture));
   }
   const texSize = new Map<string, ImageSize>();
   await Promise.all([...keys].map(async (k) => {

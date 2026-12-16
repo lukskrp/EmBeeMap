@@ -1,7 +1,7 @@
 // Patch tessellation + degeneracy + store move integration.
 import { describe, expect, it } from "vitest";
 import { tessellatePatch } from "../patchMesh";
-import { patchDegeneracy, patchBBox, patchCentroid, translatePatch, rotatePatchYaw } from "../patch";
+import { patchDegeneracy, patchBBox, patchCentroid, translatePatch, rotatePatchYaw, movePatchControlVert as patchControl } from "../patch";
 import { createEmptyMap } from "../newmap";
 import { createEmptySiege } from "../../types/siege";
 import { validateProject } from "../validation";
@@ -95,6 +95,44 @@ describe("validation W111", () => {
     const issues = validateProject(doc, createEmptySiege("t", "T1", "T2")).filter((i) => i.code === "W111");
     expect(issues).toHaveLength(1);
     expect(issues[0]!.severity).toBe("warn");
+  });
+});
+
+describe("movePatchControlVert", () => {
+  it("moves one vertex; joint drag falls off to neighbours; uv unchanged", () => {
+    const p = arch(5, 5);
+    const one = patchControl(p, 12, [8, 0, 0], false);
+    expect(one.verts[12]!.xyz[0]).toBe(p.verts[12]!.xyz[0] + 8);
+    expect(one.verts[11]!.xyz[0]).toBe(p.verts[11]!.xyz[0]);
+    const joint = patchControl(p, 12, [8, 0, 0], true);
+    expect(joint.verts[12]!.xyz[0]).toBe(p.verts[12]!.xyz[0] + 8);
+    expect(joint.verts[11]!.xyz[0]).toBe(p.verts[11]!.xyz[0] + 4);
+    expect(joint.verts[0]!.xyz[0]).toBe(p.verts[0]!.xyz[0]);
+    expect(joint.verts[12]!.uv).toEqual(p.verts[12]!.uv);
+    expect(patchControl(p, -1, [8, 0, 0], false)).toBe(p);
+  });
+});
+
+describe("store control-point editing", () => {
+  it("movePatchControl + focused selection + undo", () => {
+    const st = useProject.getState();
+    st.loadProject({
+      app: "EmBeeMap", version: 1, savedAt: new Date().toISOString(),
+      mapDoc: { ...createEmptyMap("c", "empty"), worldPatches: [arch(3, 3)] },
+      siege: createEmptySiege("c", "T1", "T2"),
+      teamConfigs: {}, icarusScripts: [], presets: [],
+    } as never);
+    const S = useProject.getState;
+    S().toggleWorldPatch(0, false);
+    S().setFocusedPatchControl({ patchRef: { kind: "worldPatch", index: 0 }, vert: 4 });
+    expect(S().focusedPatchControl?.vert).toBe(4);
+    const before = S().mapDoc.worldPatches![0]!.verts[4]!.xyz[1];
+    S().movePatchControl({ kind: "worldPatch", index: 0 }, 4, [0, 16, 0], false);
+    expect(S().mapDoc.worldPatches![0]!.verts[4]!.xyz[1]).toBe(before + 16);
+    S().undo();
+    expect(S().mapDoc.worldPatches![0]!.verts[4]!.xyz[1]).toBe(before);
+    S().deleteWorldPatch(0);
+    expect(S().focusedPatchControl).toBeNull();
   });
 });
 

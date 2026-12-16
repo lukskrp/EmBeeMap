@@ -133,6 +133,38 @@ describe("applyUvRestore (unit)", () => {
     expect(p.xScale).toBe(1);
   });
 
+  it("refits entity-origin brush planes from baked STs (convert shifts dec geometry)", () => {
+    // Authored texdef: gray32, off (3,4), rot 0, scale 1. BSP STs are
+    // absolute-coord (refit authoritative, lab VERDICT §4); convert emits
+    // the SAME plane shifted by +origin (64,32,0) with distorted offsets.
+    const baked = surf({
+      sts: new Float32Array([
+        -256 / 32 + 3 / 32, 256 / 32 + 4 / 32,
+        256 / 32 + 3 / 32, 256 / 32 + 4 / 32,
+        256 / 32 + 3 / 32, -256 / 32 + 4 / 32,
+        -256 / 32 + 3 / 32, -256 / 32 + 4 / 32,
+      ]),
+    });
+    const shifted = plane({
+      p1: [-192, -224, 0], p2: [-192, 288, 0], p3: [320, 288, 0],
+      xScale: 0.5, yScale: 0.5, xOff: 7, yOff: 11, // convert-distorted
+    });
+    const doc = createEmptyMap("t", "empty");
+    doc.entities = [{
+      id: "e_origin", classname: "func_breakable", fields: { classname: "func_breakable", health: "10" },
+      brushes: [{ planes: [shifted] }],
+    }];
+    const r = applyUvRestore(doc, [baked], GRAY32);
+    expect(r.report.refitted).toBe(1);
+    expect(r.report.restored).toBe(1);
+    expect(r.report.failed).toBe(0);
+    expect(shifted.xScale).toBeCloseTo(1, 6);
+    expect(shifted.yScale).toBeCloseTo(1, 6);
+    expect(shifted.rotation).toBeCloseTo(0, 6);
+    expect(Math.round(shifted.xOff)).toBe(3);
+    expect(Math.round(shifted.yOff)).toBe(4);
+  });
+
   it("async wrapper resolves sizes only for matched keys", async () => {
     const p = plane();
     const doc = docWithPlane(p);

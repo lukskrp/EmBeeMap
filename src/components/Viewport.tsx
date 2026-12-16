@@ -468,8 +468,15 @@ export default function Viewport() {
   const ringMeshes = useRef(new Map<string, THREE.Mesh>());
   // Corner resize handles (Move tool): 8 bbox-corner spheres; drag resizes the selection.
   const cornerMeshes = useRef(new Map<number, THREE.Mesh>());
+  /** Control-vertex drag handles (selected patches only), rebuilt with the scene. */
+  const ctrlHandles = useRef<THREE.Mesh[]>([]);
   const [cornerDrag, setCornerDrag] = useState<{ corner: number; totals: V3; locked: 0 | 1 | 2 | null } | null>(null);
   const cornerDragRef = useRef<{ corner: number; start: V3; totals: V3; locked: 0 | 1 | 2 | null } | null>(null);
+  /** Patch control-vertex drag: ray/plane → snapped delta, committed once on pointerup. */
+  const ctrlDragRef = useRef<{
+    patchRef: import("../store").PatchRef; vert: number; start: V3;
+    delta: V3; joint: boolean; planeNormal: V3;
+  } | null>(null);
   // Face resize handles (Move tool): 6 bbox-face diamonds; drag moves ONE face.
   const faceMeshes = useRef(new Map<number, THREE.Mesh>());
   const [faceDrag, setFaceDrag] = useState<{ face: number; totals: V3 } | null>(null);
@@ -627,6 +634,7 @@ export default function Viewport() {
     const pickables: THREE.Object3D[] = [];
     const textured: THREE.Mesh[] = [];
     const hl: HlRec[] = [];
+    ctrlHandles.current = [];
     const group = new THREE.Group();
     scene.add(group);
 
@@ -738,6 +746,21 @@ export default function Viewport() {
       ctrl.visible = opts.selected || !tess;
       ctrl.userData.always = !tess;
       group.add(ctrl);
+      if (opts.selected && opts.patchRef) {
+        // Draggable control-point handles (Move tool): one small sphere per
+        // control vert, raycast-only (never pickables — no click-select).
+        patch.verts.forEach((v, vi) => {
+          const dot = new THREE.Mesh(
+            new THREE.SphereGeometry(3, 8, 6),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+          );
+          dot.position.set(v.xyz[0], v.xyz[1], v.xyz[2]);
+          dot.userData.ctrlPatchRef = opts.patchRef;
+          dot.userData.ctrlVert = vi;
+          ctrlHandles.current.push(dot);
+          group.add(dot);
+        });
+      }
 
       let fill: THREE.Mesh;
       if (tess) {
@@ -1234,6 +1257,28 @@ export default function Viewport() {
     const onPointerDown = (ev: PointerEvent) => {
       downPosRef.current = { x: ev.clientX, y: ev.clientY };
       if (ev.button !== 2) closeMenu();
+      // Patch control-point drag (Move tool): grab a sphere handle.
+      if (ev.button === 0 && toolRef.current === "move" && ctrlHandles.current.length) {
+        ray.setFromCamera(ndc(ev), camera);
+        const hh = ray.intersectObjects(ctrlHandles.current, false)[0];
+        const ref = hh?.object.userData.ctrlPatchRef as PatchRef | undefined;
+        const vert = hh?.object.userData.ctrlVert as number | undefined;
+        if (ref && vert !== undefined) {
+          const st = useProject.getState();
+          const patch = ref.kind === "worldPatch"
+            ? (st.mapDoc.worldPatches ?? [])[ref.index]
+            : st.mapDoc.entities.find((e) => e.id === ref.entityId)?.patches?.[ref.index];
+          const p = patch?.verts[vert]?.xyz;
+          if (p) {
+            // Drag plane faces the camera; Ctrl = joint (neighbours follow).
+            const planeNormal: V3 = [camera.getWorldDirection(new THREE.Vector3()).x, camera.getWorldDirection(new THREE.Vector3()).y, camera.getWorldDirection(new THREE.Vector3()).z];
+            ctrlDragRef.current = { patchRef: ref, vert, start: [...p] as V3, delta: [0, 0, 0], joint: ev.ctrlKey, planeNormal };
+            st.setFocusedPatchControl({ patchRef: ref, vert });
+            controls.enabled = false;
+            return;
+          }
+        }
+      }
       // Corner-handle resize (Move tool): drag a bbox corner to expand the room.
       if (ev.button === 0 && toolRef.current === "move" && cornerMeshes.current.size) {
         ray.setFromCamera(ndc(ev), camera);
@@ -1436,6 +1481,30 @@ export default function Viewport() {
       if (r.skipped > 0) st.showToast(`Terraformed ${r.applied} tile${r.applied === 1 ? "" : "s"} (${r.skipped} skipped: blocked or too thin)`);
     };
     const onPointerMove = (ev: PointerEvent) => {
+      // Patch control-point drag: ray/plane intersection → snapped delta.
+      // Preview is state-only (no store write); commit once on pointerup.
+      if (ctrlDragRef.current) {
+        const d = ctrlDragRef.current;
+        d.joint = ev.ctrlKey;
+        ray.setFromCamera(ndc(ev), camera);
+        const n = new THREE.Vector3(...d.planeNormal);
+        const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, new THREE.Vector3(...d.start));
+        const hit = new THREE.Vector3();
+        if (ray.ray.intersectPlane(plane, hit)) {
+          const snap = (v: number) => Math.round(v / 8) * 8;
+          d.delta = [snap(hit.x - d.start[0]), snap(hit.y - d.start[1]), snap(hit.z - d.start[2])];
+          // Live preview: shift the grabbed handle in place (joint
+          // neighbours move at commit); no store write until pointerup.
+          for (const handle of ctrlHandles.current) {
+            const hr = handle.userData.ctrlPatchRef as PatchRef | undefined;
+            const hv = handle.userData.ctrlVert as number | undefined;
+            if (hv !== d.vert || !hr || hr.kind !== d.patchRef.kind || hr.index !== d.patchRef.index) continue;
+            if (hr.kind === "entityPatch" && hr.entityId !== d.patchRef.entityId) continue;
+            handle.position.set(d.start[0] + d.delta[0], d.start[1] + d.delta[1], d.start[2] + d.delta[2]);
+          }
+        }
+        return;
+      }
       // Corner-handle resize in progress (commits once on pointerup).
       // Closest approach of the pointer ray to each axis line through the
       // grabbed corner; the dominant axis locks so a horizontal drag can't
@@ -1634,6 +1703,17 @@ export default function Viewport() {
       }
     };
     const onPointerUp = (ev: PointerEvent) => {
+      // Commit a patch control-point drag (one store write per drag).
+      if (ctrlDragRef.current) {
+        const d = ctrlDragRef.current;
+        ctrlDragRef.current = null;
+        controls.enabled = true;
+        gizmoDragRef.current = true; // suppress the click that follows a drag
+        if (d.delta.some((v) => v !== 0)) {
+          useProject.getState().movePatchControl(d.patchRef, d.vert, d.delta, d.joint);
+        }
+        return;
+      }
       // commit a corner-handle resize (one store write per drag; rejected ops are no-ops)
       if (cornerDragRef.current) {
         const d = cornerDragRef.current;
@@ -3618,6 +3698,7 @@ export default function Viewport() {
           if (camRef.current) camRef.current.controls.enabled = true;
           return;
         }
+        if (ctrlDragRef.current) { ctrlDragRef.current = null; return; }
         if (cornerDragRef.current) {
           cornerDragRef.current = null;
           setCornerDrag(null);

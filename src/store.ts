@@ -10,7 +10,7 @@ import type { ProjectFile, EditorGroup, SelectionDef, StampDef } from "./lib/pro
 import { serializeProject } from "./lib/projectFile";
 import { uniqueStampName, captureStampFragment, buildStampPlacement, mirrorBrush, mirrorFragmentEntities, remapTargetnames, stampFootprint } from "./lib/stamps";
 import { moveEntities, translateBrush, cloneBrush, resizeBrush, collectFollows, brushHasVolume, unionBBox, brushBBox, entityAnchor, FACE_EPS, type V3 as GizmoV3 } from "./lib/gizmo";
-import { translatePatch, clonePatch, patchBBox } from "./lib/patch";
+import { translatePatch, clonePatch, patchBBox, movePatchControlVert } from "./lib/patch";
 import { brushesOverlap } from "./lib/overlap";
 import { snapShift, unionContact, brushContactBox, type ContactBox } from "./lib/contact";
 import { buildPlacedEntity, isNpcClassname, npcDropFields } from "./lib/palette";
@@ -150,6 +150,11 @@ interface ProjectState {
   selectedPatches: number[];
   toggleWorldPatch: (index: number, additive: boolean) => void;
   deleteWorldPatch: (index: number) => void;
+  /** Focused patch control vertex (Inspector numeric editor; session-only). */
+  focusedPatchControl: { patchRef: PatchRef; vert: number } | null;
+  setFocusedPatchControl: (hit: { patchRef: PatchRef; vert: number } | null) => void;
+  /** Translate ONE patch control vertex (or a joint set around it), journaled. */
+  movePatchControl: (patchRef: PatchRef, vert: number, delta: GizmoV3, joint?: boolean) => void;
   /** D2 waypoint graph ops (MapDoc-native; journaled like every doc edit). */
   addWaypoint: (pos: [number, number, number]) => string | null;
   moveWaypoint: (id: string, pos: [number, number, number]) => void;
@@ -725,8 +730,33 @@ export const useProject = create<ProjectState>((set) => ({
   deleteWorldPatch: (index) =>
     set((st) => ({
       mapDoc: { ...st.mapDoc, worldPatches: (st.mapDoc.worldPatches ?? []).filter((_, i) => i !== index) },
-      selectedPatches: st.selectedPatches.filter((x) => x !== index).map((x) => x > index ? x - 1 : x)
+      selectedPatches: st.selectedPatches.filter((x) => x !== index).map((x) => x > index ? x - 1 : x),
+      focusedPatchControl: st.focusedPatchControl?.patchRef.kind === "worldPatch" && st.focusedPatchControl.patchRef.index === index
+        ? null : st.focusedPatchControl
     })),
+  focusedPatchControl: null as { patchRef: PatchRef; vert: number } | null,
+  setFocusedPatchControl: (hit) => set({ focusedPatchControl: hit }),
+  movePatchControl: (ref, vert, delta, joint = false) => {
+    if (delta[0] === 0 && delta[1] === 0 && delta[2] === 0) return;
+    markMovedOnce();
+    set((st) => {
+      const edit = (p: import("./types/entities").Patch) => movePatchControlVert(p, vert, delta, joint);
+      if (ref.kind === "worldPatch") {
+        const list = st.mapDoc.worldPatches ?? [];
+        if (!list[ref.index]) return st;
+        return { mapDoc: { ...st.mapDoc, worldPatches: list.map((p, i) => (i === ref.index ? edit(p) : p)) } };
+      }
+      return {
+        mapDoc: {
+          ...st.mapDoc,
+          entities: st.mapDoc.entities.map((e) => {
+            if (e.id !== ref.entityId || !e.patches?.[ref.index]) return e;
+            return { ...e, patches: e.patches.map((p, i) => (i === ref.index ? edit(p) : p)) };
+          })
+        }
+      };
+    });
+  },
   // D2 waypoint graph (all journaled via mapDoc; selection is view-only).
   addWaypoint: (pos) => {
     let id: string | null = null;
