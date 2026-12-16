@@ -33,6 +33,25 @@ describe("canonicalizeImportedDoc", () => {
     expect(notes.some((n) => n.includes("sorted 3 entities"))).toBe(true);
   });
 
+  it("sorts patches geometry-keyed on import (convert reorders them)", () => {
+    const doc = createEmptyMap("c", "empty");
+    const mkPatch = (x0: number) => ({
+      width: 2, height: 2, shader: "embeemap/gray",
+      verts: [
+        { xyz: [x0, 0, 0] as [number, number, number], uv: [0, 0] as [number, number] },
+        { xyz: [x0 + 64, 0, 16] as [number, number, number], uv: [1, 0] as [number, number] },
+        { xyz: [x0, 32, 16] as [number, number, number], uv: [0, 1] as [number, number] },
+        { xyz: [x0 + 64, 32, 32] as [number, number, number], uv: [1, 1] as [number, number] },
+      ],
+    });
+    doc.worldPatches = [mkPatch(200), mkPatch(0)];
+    const notes = canonicalizeImportedDoc(doc);
+    expect(doc.worldPatches![0].verts[0]!.xyz[0]).toBe(0);
+    expect(notes.some((n) => n.includes("sorted 2 patches"))).toBe(true);
+    // Idempotent second pass.
+    expect(canonicalizeImportedDoc(doc)).toEqual([]);
+  });
+
   it("is idempotent: second run is a no-op with no notes", () => {
     const doc = docWith([ent("e2", "b"), ent("e1", "a")]);
     canonicalizeImportedDoc(doc);

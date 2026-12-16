@@ -23,7 +23,7 @@
 //   origin churn (none observed to date).
 // Volatile `_q3map2_*` build-metadata keys ARE stripped: meaningless and
 // noisy in user files (engine ignores them; lab treats them as volatile).
-import type { Brush, EntityInstance, MapDoc } from "../types/entities";
+import type { Brush, EntityInstance, MapDoc, Patch } from "../types/entities";
 
 type V3 = [number, number, number];
 
@@ -49,7 +49,14 @@ function entityBody(e: EntityInstance): string {
   const keys = Object.keys(e.fields).sort();
   const fs = keys.map((k) => `${k}=${e.fields[k]}`).join(";");
   const bs = (e.brushes ?? []).map(brushKey).join(" // ");
-  return `${e.classname} { ${fs} } [ ${bs} ]`;
+  const ps = (e.patches ?? []).map(patchKey).join(" // ");
+  return `${e.classname} { ${fs} } [ ${bs} ] ( ${ps} )`;
+}
+
+/** Geometry-keyed patch identity (convert reorders patches positionally). */
+function patchKey(p: Patch): string {
+  const verts = p.verts.map((v) => `${v.xyz.join(",")}@${v.uv.join(",")}`).join("|");
+  return `${p.width}x${p.height} ${p.shader} ${verts}`;
 }
 
 /**
@@ -114,6 +121,32 @@ export function canonicalizeImportedDoc(doc: MapDoc): string[] {
     }
   }
   if (brushLists > 0) notes.push(`sorted ${brushCount} brushes`);
+
+  // Patches: geometry-keyed order (convert reorders patches; within a
+  // patch file order is identity and never sorted).
+  const sortPatches = (list: Patch[]): boolean => {
+    const before = list.slice();
+    const keys = new Map<Patch, string>();
+    for (const p of list) keys.set(p, patchKey(p));
+    list.sort((a, b) => {
+      const ka = keys.get(a)!, kb = keys.get(b)!;
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+    return list.some((p, i) => p !== before[i]);
+  };
+  let patchLists = 0;
+  let patchCount = 0;
+  if (doc.worldPatches && doc.worldPatches.length) {
+    if (sortPatches(doc.worldPatches)) patchLists++;
+    patchCount += doc.worldPatches.length;
+  }
+  for (const e of doc.entities) {
+    if (e.patches && e.patches.length) {
+      if (sortPatches(e.patches)) patchLists++;
+      patchCount += e.patches.length;
+    }
+  }
+  if (patchLists > 0) notes.push(`sorted ${patchCount} patches`);
 
   return notes;
 }

@@ -3,7 +3,7 @@
 // A stamp is a deep-frozen copy of dropped geometry: world brushes with brick
 // provenance, entity shells (classname/fields/brushes), and the anchor the
 // fragment stamps relative to (bbox center, like the copy tool).
-import type { Brush, EntityInstance } from "../types/entities";
+import type { Brush, EntityInstance, Patch } from "../types/entities";
 import {
   brushBBox, cloneBrush, entityAnchor, rotateBrushYaw, rotatePointZ, translateBrush,
   type V3 as GizmoV3,
@@ -11,6 +11,7 @@ import {
 import { brushesOverlap } from "./overlap";
 import { brushContactBox, snapShift, unionContact, type ContactBox } from "./contact";
 import { buildPlacedEntity } from "./palette";
+import { clonePatch, patchBBox, rotatePatchYaw, translatePatch } from "./patch";
 import { uniqueStem } from "./kits";
 
 export type V3 = [number, number, number];
@@ -20,12 +21,14 @@ export interface StampEntityShell {
   fields: Record<string, string>;
   origin?: GizmoV3;
   brushes?: Brush[];
+  patches?: Patch[];
 }
 
 export interface StampFragment {
   anchor: GizmoV3;
   entities: StampEntityShell[];
   worldBrushes: Brush[];
+  worldPatches?: Patch[];
   /** Brick provenance aligned with worldBrushes (rotated stamps stay rigid). */
   src: ({ brick: string | null; yaw: number } | null)[];
 }
@@ -33,6 +36,7 @@ export interface StampFragment {
 export interface StampPlacement {
   entities: EntityInstance[];
   worldBrushes: Brush[];
+  worldPatches: Patch[];
   src: ({ brick: string | null; yaw: number } | null)[];
 }
 
@@ -41,7 +45,7 @@ export type StampBlockReason = "overlap";
 const r8 = (v: number): number => Math.round(v);
 const normYaw = (yaw: number): number => ((Math.round(yaw / 30) * 30) % 360 + 360) % 360; // 12 stops
 
-function fragmentBBox(frag: Pick<StampFragment, "entities" | "worldBrushes">): { min: GizmoV3; max: GizmoV3 } | null {
+function fragmentBBox(frag: Pick<StampFragment, "entities" | "worldBrushes" | "worldPatches">): { min: GizmoV3; max: GizmoV3 } | null {
   let min: GizmoV3 | null = null;
   let max: GizmoV3 | null = null;
   const eat = (p: GizmoV3) => {
@@ -53,6 +57,8 @@ function fragmentBBox(frag: Pick<StampFragment, "entities" | "worldBrushes">): {
   };
   for (const e of frag.entities) { const a = entityAnchor(e as EntityInstance); if (a) eat(a); }
   for (const b of frag.worldBrushes) { const bb = brushBBox(b); if (bb) { eat(bb.min); eat(bb.max); } }
+  for (const e of frag.entities) for (const p of e.patches ?? []) { const bb = patchBBox(p); eat(bb.min); eat(bb.max); }
+  for (const p of frag.worldPatches ?? []) { const bb = patchBBox(p); eat(bb.min); eat(bb.max); }
   if (!min || !max) return null;
   return { min, max };
 }
@@ -61,9 +67,10 @@ function fragmentBBox(frag: Pick<StampFragment, "entities" | "worldBrushes">): {
 export function captureStampFragment(
   entities: EntityInstance[],
   worldBrushes: Brush[],
-  src: ({ brick: string | null; yaw: number } | null)[]
+  src: ({ brick: string | null; yaw: number } | null)[],
+  worldPatches: Patch[] = []
 ): StampFragment | null {
-  const bb = fragmentBBox({ entities, worldBrushes });
+  const bb = fragmentBBox({ entities: entities as StampEntityShell[], worldBrushes, worldPatches });
   if (!bb) return null;
   const anchor: GizmoV3 = [(bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, (bb.min[2] + bb.max[2]) / 2];
   return {
@@ -73,14 +80,16 @@ export function captureStampFragment(
       fields: { ...e.fields },
       ...(e.origin ? { origin: [...e.origin] as GizmoV3 } : {}),
       brushes: e.brushes?.map(cloneBrush),
+      patches: e.patches?.map(clonePatch),
     })),
     worldBrushes: worldBrushes.map(cloneBrush),
+    worldPatches: worldPatches.map(clonePatch),
     src: [...src],
   };
 }
 
 /** Footprint (bbox size) for ghosts, tags, and the place UI. */
-export function stampFootprint(frag: Pick<StampFragment, "entities" | "worldBrushes">): V3 {
+export function stampFootprint(frag: Pick<StampFragment, "entities" | "worldBrushes" | "worldPatches">): V3 {
   const bb = fragmentBBox(frag);
   if (!bb) return [16, 16, 16];
   return [
@@ -103,6 +112,7 @@ export function uniqueStampName(taken: Set<string> | string[], base: string): st
 export interface StampTargetDoc {
   entities: EntityInstance[];
   worldBrushes: Brush[];
+  worldPatches?: Patch[];
 }
 
 /**
@@ -124,6 +134,8 @@ export function buildStampPlacement(
   const delta: GizmoV3 = [r8(origin[0] - frag.anchor[0]), r8(origin[1] - frag.anchor[1]), r8(origin[2] - frag.anchor[2])];
   const rotAll = (brushes: Brush[]): Brush[] =>
     brushes.map((b) => translateBrush(rotateBrushYaw(cloneBrush(b), frag.anchor, nyaw), delta));
+  const rotAllPatches = (list: Patch[]): Patch[] =>
+    list.map((p) => translatePatch(rotatePatchYaw(clonePatch(p), frag.anchor, nyaw), delta));
   // Contact snap for the whole stamp (brushes only; entities ride along).
   let snapExtra: GizmoV3 = [0, 0, 0];
   if (!allowOverlap) {
@@ -179,13 +191,17 @@ export function buildStampPlacement(
     if (e.brushes?.length) {
       inst.brushes = rotAll(e.brushes).map((b) => translateBrush(b, snapExtra));
     }
+    if (e.patches?.length) {
+      inst.patches = rotAllPatches(e.patches).map((p) => translatePatch(p, snapExtra));
+    }
     return inst;
   });
   const newBrushes = rotAll(frag.worldBrushes).map((b) => translateBrush(b, snapExtra));
+  const newPatches = rotAllPatches(frag.worldPatches ?? []).map((p) => translatePatch(p, snapExtra));
   const newSrc = frag.src.map((s) => s
     ? { brick: s.brick, yaw: (s.yaw + nyaw) % 360 }
     : (nyaw !== 0 ? { brick: null as string | null, yaw: nyaw } : null));
-  return { ok: true, placement: { entities: newEntities, worldBrushes: newBrushes, src: newSrc } };
+  return { ok: true, placement: { entities: newEntities, worldBrushes: newBrushes, worldPatches: newPatches, src: newSrc } };
 }
 
 /** Obstacle set for stamp placement (same rule as the editor: world solids). */

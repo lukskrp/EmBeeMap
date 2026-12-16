@@ -74,11 +74,78 @@ describe("parseMap", () => {
     expect(serializeMap(doc)).toContain("npc_custom_thing");
   });
 
-  it("skips patchDef2 blocks with W105 and parses the rest", () => {
+  it("preserves patchDef2 (world + entity) and still skips terrain with W105", () => {
+    const patch = [
+      "{",
+      " patchDef2",
+      " {",
+      "  embeemap/gray",
+      "  ( 2 2 0 0 0 )",
+      "  (",
+      "   ( ( 0 0 0 0 0 ) ( 64 0 16 0.5 0 ) )",
+      "   ( ( 0 32 16 0 0.5 ) ( 64 32 32 0.5 0.5 ) )",
+      "  )",
+      " }",
+      "}",
+    ].join("\n");
     const { doc, warnings } = parseMap(
-      `{\n"classname" "worldspawn"\n{\n patchDef2\n {\n  ( 1 1 1 )\n }\n}\n}\n{\n"classname" "light"\n}\n`, "t");
-    expect(warnings.some((w) => w.code === "W105")).toBe(true);
-    expect(doc.entities).toHaveLength(1);
+      `{\n"classname" "worldspawn"\n${patch}\n}\n{\n"classname" "func_static"\n${patch}\n}\n{\n"classname" "light"\n}\n`, "t");
+    expect(warnings.some((w) => w.code === "W105")).toBe(false);
+    expect(doc.worldPatches).toHaveLength(1);
+    expect(doc.worldPatches![0]).toMatchObject({ width: 2, height: 2, shader: "embeemap/gray" });
+    expect(doc.worldPatches![0].verts).toHaveLength(4);
+    expect(doc.worldPatches![0].verts[3]).toEqual({ xyz: [64, 32, 32], uv: [0.5, 0.5] });
+    expect(doc.entities).toHaveLength(2);
+    expect(doc.entities[0].patches).toHaveLength(1);
+    // Round-trip: serialize -> parse is stable (ids stripped).
+    const a = stripIds(parseMap(serializeMap(doc), "t").doc);
+    const b = stripIds(doc);
+    expect(a).toEqual(b);
+    // Terrain still skipped with W105.
+    const terr = parseMap(
+      `{\n"classname" "worldspawn"\n{\n terrain\n {\n  ( 1 1 1 )\n }\n}\n}\n{\n"classname" "light"\n}\n`, "t");
+    expect(terr.warnings.some((w) => w.code === "W105")).toBe(true);
+    expect(terr.doc.worldPatches).toEqual([]);
+  });
+
+  it("rejects malformed patchDef2 with E105 (truncated, bad header, oversize)", () => {
+    const wrap = (body: string) => `{\n"classname" "worldspawn"\n{\n patchDef2\n {\n  embeemap/gray\n${body}\n }\n}\n}\n`;
+    // Truncated grid: header promises 2x2, one vert present.
+    expect(() => parseMap(wrap(`  ( 2 2 0 0 0 )\n  ( ( ( 0 0 0 0 0 ) ) )`), "t")).toThrow(/E105/);
+    // Header with 4 ints.
+    expect(() => parseMap(wrap(`  ( 2 2 0 0 )\n  (\n   ( ( 0 0 0 0 0 ) ( 1 0 0 0 0 ) )\n   ( ( 0 1 0 0 0 ) ( 1 1 0 0 0 ) )\n  )`), "t")).toThrow(/E105/);
+    // Oversize width.
+    expect(() => parseMap(wrap(`  ( 129 2 0 0 0 )\n  (\n  )`), "t")).toThrow(/E105/);
+    // Non-finite coord.
+    expect(() => parseMap(wrap(`  ( 2 2 0 0 0 )\n  (\n   ( ( NaN 0 0 0 0 ) ( 1 0 0 0 0 ) )\n   ( ( 0 1 0 0 0 ) ( 1 1 0 0 0 ) )\n  )`), "t")).toThrow(/E105/);
+  });
+
+  it("warns W111 on degenerate patches but preserves them", () => {
+    const strip = [
+      "{",
+      " patchDef2",
+      " {",
+      "  embeemap/gray",
+      "  ( 1 5 0 0 0 )",
+      "  (",
+      "   ( ( 0 0 0 0 0 ) ( 16 0 0 0.2 0 ) ( 32 0 0 0.4 0 ) ( 48 0 0 0.6 0 ) ( 64 0 0 0.8 0 ) )",
+      "  )",
+      " }",
+      "}",
+    ].join("\n");
+    const { doc, warnings } = parseMap(`{\n"classname" "worldspawn"\n${strip}\n}\n`, "t");
+    expect(doc.worldPatches).toHaveLength(1);
+    expect(warnings.some((w) => w.code === "W111")).toBe(true);
+  });
+
+  it("compiler staging strips the patch shader prefix exactly once", () => {
+    const { doc } = parseMap(
+      `{\n"classname" "worldspawn"\n{\n patchDef2\n {\n  textures/embeemap/gray\n  ( 2 2 0 0 0 )\n  (\n   ( ( 0 0 0 0 0 ) ( 64 0 16 0.5 0 ) )\n   ( ( 0 32 16 0 0.5 ) ( 64 32 32 0.5 0.5 ) )\n  )\n }\n}\n}\n`, "t");
+    const staged = serializeMapForCompiler(doc);
+    expect(staged).toContain("\n      embeemap/gray\n");
+    expect(staged).not.toContain("textures/textures/");
+    // Editor serialization keeps the stored token verbatim.
+    expect(serializeMap(doc)).toContain("textures/embeemap/gray");
   });
 
   it("parses q3map2 -convert output (F3 import shape): comments, brush groups, underscore keys, tab-indented planes", () => {

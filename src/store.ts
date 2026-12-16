@@ -10,6 +10,7 @@ import type { ProjectFile, EditorGroup, SelectionDef, StampDef } from "./lib/pro
 import { serializeProject } from "./lib/projectFile";
 import { uniqueStampName, captureStampFragment, buildStampPlacement, mirrorBrush, mirrorFragmentEntities, remapTargetnames, stampFootprint } from "./lib/stamps";
 import { moveEntities, translateBrush, cloneBrush, resizeBrush, collectFollows, brushHasVolume, unionBBox, brushBBox, entityAnchor, FACE_EPS, type V3 as GizmoV3 } from "./lib/gizmo";
+import { translatePatch, clonePatch, patchBBox } from "./lib/patch";
 import { brushesOverlap } from "./lib/overlap";
 import { snapShift, unionContact, brushContactBox, type ContactBox } from "./lib/contact";
 import { buildPlacedEntity, isNpcClassname, npcDropFields } from "./lib/palette";
@@ -55,8 +56,9 @@ export type TerraformToolFalloff = TerraformFalloff;
 
 /** A picked-up Copy source: deep data + the anchor it is stamped relative to. */
 export interface CopyGhost {
-  entities: { classname: string; fields: Record<string, string>; brushes?: Brush[] }[];
+  entities: { classname: string; fields: Record<string, string>; brushes?: Brush[]; patches?: import("./types/entities").Patch[] }[];
   worldBrushes: Brush[];
+  worldPatches?: import("./types/entities").Patch[];
   /** Brick provenance aligned with worldBrushes (rotated stamps stay rigid). */
   src: (BrushSrc | null)[];
   anchor: GizmoV3;
@@ -92,6 +94,12 @@ export type DrawerTab = "graph" | "console" | "checklist" | "snapshots";
 export interface BrushSrc { brick: string | null; yaw: number }
 export interface BrushRef {
   kind: "world" | "entity";
+  index: number;
+  entityId?: string;
+}
+/** Viewport pick reference for patches (parallel lists, index-based like brushes). */
+export interface PatchRef {
+  kind: "worldPatch" | "entityPatch";
   index: number;
   entityId?: string;
 }
@@ -138,6 +146,10 @@ interface ProjectState {
   toggleWaypoint: (id: string, additive: boolean) => void;
   duplicateWorldBrush: (index: number) => number;
   deleteWorldBrush: (index: number) => void;
+  /** World-patch selection (parallel to selectedWorld; patches are surfaces). */
+  selectedPatches: number[];
+  toggleWorldPatch: (index: number, additive: boolean) => void;
+  deleteWorldPatch: (index: number) => void;
   /** D2 waypoint graph ops (MapDoc-native; journaled like every doc edit). */
   addWaypoint: (pos: [number, number, number]) => string | null;
   moveWaypoint: (id: string, pos: [number, number, number]) => void;
@@ -565,11 +577,11 @@ export const useProject = create<ProjectState>((set) => ({
   paintTexture: null,
   pendingFacePick: null,
   selectedId: null,
-  setSelected: (selectedId) => set({ selectedId, selectedIds: selectedId ? [selectedId] : [], selectedWorld: [] }),
+  setSelected: (selectedId) => set({ selectedId, selectedIds: selectedId ? [selectedId] : [], selectedWorld: [], selectedPatches: [] }),
   selectedIds: [] as string[],
   toggleSelected: (id, additive) =>
     set((st) => {
-      if (!additive) return { selectedId: id, selectedIds: [id], selectedWorld: [], selectedWaypoints: [] };
+      if (!additive) return { selectedId: id, selectedIds: [id], selectedWorld: [], selectedPatches: [], selectedWaypoints: [] };
       const has = st.selectedIds.includes(id);
       const next = has ? st.selectedIds.filter((x) => x !== id) : [...st.selectedIds, id];
       return { selectedIds: next, selectedId: next.length ? next[next.length - 1] : null };
@@ -579,12 +591,12 @@ export const useProject = create<ProjectState>((set) => ({
       const next = [...new Set(ids)];
       return { selectedIds: next, selectedId: next.length ? next[next.length - 1] : null };
     }),
-  clearSelection: () => set({ selectedId: null, selectedIds: [], selectedWorld: [], selectedWaypoints: [] }),
+  clearSelection: () => set({ selectedId: null, selectedIds: [], selectedWorld: [], selectedPatches: [], selectedWaypoints: [] }),
   selectedWaypoints: [] as string[],
   toggleWaypoint: (id, additive) =>
     set((st) => {
       if (!additive) {
-        return { selectedWaypoints: [id], selectedId: null, selectedIds: [], selectedWorld: [] };
+        return { selectedWaypoints: [id], selectedId: null, selectedIds: [], selectedWorld: [], selectedPatches: [] };
       }
       const has = st.selectedWaypoints.includes(id);
       return { selectedWaypoints: has ? st.selectedWaypoints.filter((x) => x !== id) : [...st.selectedWaypoints, id] };
@@ -592,12 +604,13 @@ export const useProject = create<ProjectState>((set) => ({
   moveSelected: (delta) => {
     markMovedOnce();
     set((st) => {
-      if (!st.selectedIds.length && !st.selectedWorld.length) return st;
+      if (!st.selectedIds.length && !st.selectedWorld.length && !st.selectedPatches.length) return st;
       return {
         mapDoc: {
           ...st.mapDoc,
           entities: moveEntities(st.mapDoc.entities, st.selectedIds, delta),
-          worldBrushes: st.mapDoc.worldBrushes.map((b, i) => st.selectedWorld.includes(i) ? translateBrush(b, delta) : b)
+          worldBrushes: st.mapDoc.worldBrushes.map((b, i) => st.selectedWorld.includes(i) ? translateBrush(b, delta) : b),
+          worldPatches: (st.mapDoc.worldPatches ?? []).map((p, i) => st.selectedPatches.includes(i) ? translatePatch(p, delta) : p)
         }
       };
     });
@@ -668,9 +681,10 @@ export const useProject = create<ProjectState>((set) => ({
     });
   },
   selectedWorld: [] as number[],
+  selectedPatches: [] as number[],
   toggleWorldBrush: (index, additive) =>
     set((st) => {
-      if (!additive) return { selectedWorld: [index], selectedId: null, selectedIds: [], selectedWaypoints: [] };
+      if (!additive) return { selectedWorld: [index], selectedPatches: [], selectedId: null, selectedIds: [], selectedWaypoints: [] };
       const has = st.selectedWorld.includes(index);
       return { selectedWorld: has ? st.selectedWorld.filter((x) => x !== index) : [...st.selectedWorld, index] };
     }),
@@ -702,6 +716,17 @@ export const useProject = create<ProjectState>((set) => ({
       brushSrc: st.brushSrc.filter((_, i) => i !== index),
       selectedWorld: st.selectedWorld.filter((x) => x !== index).map((x) => x > index ? x - 1 : x)
     })),
+  toggleWorldPatch: (index, additive) =>
+    set((st) => {
+      if (!additive) return { selectedPatches: [index], selectedId: null, selectedIds: [], selectedWorld: [], selectedWaypoints: [] };
+      const has = st.selectedPatches.includes(index);
+      return { selectedPatches: has ? st.selectedPatches.filter((x) => x !== index) : [...st.selectedPatches, index] };
+    }),
+  deleteWorldPatch: (index) =>
+    set((st) => ({
+      mapDoc: { ...st.mapDoc, worldPatches: (st.mapDoc.worldPatches ?? []).filter((_, i) => i !== index) },
+      selectedPatches: st.selectedPatches.filter((x) => x !== index).map((x) => x > index ? x - 1 : x)
+    })),
   // D2 waypoint graph (all journaled via mapDoc; selection is view-only).
   addWaypoint: (pos) => {
     let id: string | null = null;
@@ -715,6 +740,7 @@ export const useProject = create<ProjectState>((set) => ({
         selectedId: null,
         selectedIds: [],
         selectedWorld: [],
+        selectedPatches: [],
       };
     });
     return id;
@@ -859,7 +885,7 @@ export const useProject = create<ProjectState>((set) => ({
     const g = st.groups.find((x) => x.id === id);
     if (!g) return;
     const live = g.memberIds.filter((m) => st.mapDoc.entities.some((e) => e.id === m));
-    set({ selectedIds: live, selectedId: live.length ? live[live.length - 1] : null, selectedWorld: [] });
+    set({ selectedIds: live, selectedId: live.length ? live[live.length - 1] : null, selectedWorld: [], selectedPatches: [] });
   },
   updateEntityField: (id, key, value) =>
     withHistoryLabel("edit-field", () => set((st) => ({
@@ -1070,10 +1096,13 @@ export const useProject = create<ProjectState>((set) => ({
       id: `sv_${Date.now().toString(36)}`, classname: e.classname,
       origin: [0, 0, 0] as [number, number, number], fields: { ...e.fields },
       ...(e.brushes ? { brushes: e.brushes.map(cloneBrush) } : {}),
+      ...(e.patches ? { patches: e.patches.map(clonePatch) } : {}),
     })) : st.mapDoc.entities.filter((e) => st.selectedIds.includes(e.id));
     const world = ghost ? ghost.worldBrushes.map(cloneBrush)
       : st.selectedWorld.map((i) => st.mapDoc.worldBrushes[i]).filter(Boolean).map(cloneBrush);
-    if (!entities.length && !world.length) {
+    const worldPatches = ghost ? (ghost.worldPatches ?? []).map(clonePatch)
+      : st.selectedPatches.map((i) => (st.mapDoc.worldPatches ?? [])[i]).filter(Boolean).map(clonePatch);
+    if (!entities.length && !world.length && !worldPatches.length) {
       set({ toast: { id: Date.now(), text: "Nothing to save — select entities/brushes or pick up a copy first" } });
       return null;
     }
@@ -1083,7 +1112,7 @@ export const useProject = create<ProjectState>((set) => ({
     }
     const src = ghost ? [...ghost.src]
       : st.selectedWorld.map((i) => st.brushSrc[i] ?? null);
-    const frag = captureStampFragment(entities, world, src);
+    const frag = captureStampFragment(entities, world, src, worldPatches);
     if (!frag) {
       set({ toast: { id: Date.now(), text: "Nothing to save — selection has no geometry" } });
       return null;
@@ -1097,8 +1126,10 @@ export const useProject = create<ProjectState>((set) => ({
         classname: e.classname, fields: { ...e.fields },
         ...(e.origin ? { origin: [...e.origin] as [number, number, number] } : {}),
         ...(e.brushes ? { brushes: e.brushes.map(cloneBrush) } : {}),
+        ...(e.patches ? { patches: e.patches.map(clonePatch) } : {}),
       })),
       worldBrushes: frag.worldBrushes.map(cloneBrush),
+      worldPatches: (frag.worldPatches ?? []).map(clonePatch),
       src: [...frag.src],
     };
     set((s) => ({
@@ -1128,8 +1159,10 @@ export const useProject = create<ProjectState>((set) => ({
         classname: e.classname, fields: { ...e.fields },
         ...(e.origin ? { origin: [...e.origin] as GizmoV3 } : {}),
         ...(e.brushes ? { brushes: e.brushes.map(cloneBrush) } : {}),
+        ...(e.patches ? { patches: e.patches.map(clonePatch) } : {}),
       })),
       worldBrushes: def.worldBrushes.map(cloneBrush),
+      worldPatches: (def.worldPatches ?? []).map(clonePatch),
       src: [...def.src],
     }, st.mapDoc.entities, origin, yaw);
     if (!res.ok) {
@@ -1137,17 +1170,20 @@ export const useProject = create<ProjectState>((set) => ({
       return false;
     }
     const base = st.mapDoc.worldBrushes.length;
+    const patchBase = (st.mapDoc.worldPatches ?? []).length;
     set((s) => ({
       mapDoc: {
         ...s.mapDoc,
         entities: [...s.mapDoc.entities, ...res.placement.entities],
-        worldBrushes: [...s.mapDoc.worldBrushes, ...res.placement.worldBrushes]
+        worldBrushes: [...s.mapDoc.worldBrushes, ...res.placement.worldBrushes],
+        worldPatches: [...(s.mapDoc.worldPatches ?? []), ...res.placement.worldPatches]
       },
       brushTint: [...s.brushTint, ...res.placement.worldBrushes.map(() => null)],
       brushSrc: [...s.brushSrc, ...res.placement.src],
       selectedId: res.placement.entities.length ? res.placement.entities[res.placement.entities.length - 1].id : null,
       selectedIds: res.placement.entities.map((e) => e.id),
-      selectedWorld: res.placement.worldBrushes.map((_, k) => base + k)
+      selectedWorld: res.placement.worldBrushes.map((_, k) => base + k),
+      selectedPatches: res.placement.worldPatches.map((_, k) => patchBase + k)
     }));
     return true;
   },
@@ -1466,6 +1502,8 @@ export const useProject = create<ProjectState>((set) => ({
         waypoints: normalizeWaypoints((p.mapDoc as { waypoints?: unknown }).waypoints),
         // Old saves predate bookmarks too: same treatment.
         cameraBookmarks: normalizeBookmarks((p.mapDoc as { cameraBookmarks?: unknown }).cameraBookmarks),
+        // Old saves predate patches (missing → empty; shape otherwise trusted).
+        worldPatches: Array.isArray(p.mapDoc.worldPatches) ? p.mapDoc.worldPatches : [],
       },
       siege: p.siege,
       teamConfigs: p.teamConfigs,
@@ -1513,6 +1551,7 @@ export const useProject = create<ProjectState>((set) => ({
       selectedId: null,
       selectedIds: [],
       selectedWorld: [],
+      selectedPatches: [],
       placeArmed: null,
       copyGhost: null,
       paintTexture: null,
@@ -1768,7 +1807,8 @@ export const useProject = create<ProjectState>((set) => ({
     const st = useProject.getState();
     const entities = st.mapDoc.entities.filter((e) => st.selectedIds.includes(e.id));
     const world = st.selectedWorld.map((i) => st.mapDoc.worldBrushes[i]).filter(Boolean);
-    if (!entities.length && !world.length) return false;
+    const worldPatchesSel = st.selectedPatches.map((i) => (st.mapDoc.worldPatches ?? [])[i]).filter(Boolean);
+    if (!entities.length && !world.length && !worldPatchesSel.length) return false;
     // Anchor = center of the union bbox (entity anchors + brush boxes).
     let min: GizmoV3 | null = null;
     let max: GizmoV3 | null = null;
@@ -1781,6 +1821,7 @@ export const useProject = create<ProjectState>((set) => ({
     };
     for (const e of entities) { const a = entityAnchor(e); if (a) eat(a); }
     for (const b of world) { const bb = brushBBox(b); if (bb) { eat(bb.min); eat(bb.max); } }
+    for (const p of worldPatchesSel) { const bb = patchBBox(p); eat(bb.min); eat(bb.max); }
     if (!min || !max) return false;
     const anchor: GizmoV3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
     const size: GizmoV3 = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
@@ -1789,9 +1830,11 @@ export const useProject = create<ProjectState>((set) => ({
         entities: entities.map((e) => ({
           classname: e.classname,
           fields: { ...e.fields },
-          brushes: e.brushes?.map(cloneBrush)
+          brushes: e.brushes?.map(cloneBrush),
+          patches: e.patches?.map(clonePatch)
         })),
         worldBrushes: world.map(cloneBrush),
+        worldPatches: worldPatchesSel.map(clonePatch),
         src: st.selectedWorld.map((i) => st.brushSrc[i] ?? null),
         anchor,
         size
@@ -1810,19 +1853,22 @@ export const useProject = create<ProjectState>((set) => ({
       if (!quiet) set({ toast: { id: Date.now(), text: "Blocked: overlaps existing geometry — tick Allow overlaps to place it" } });
       return false;
     }
-    const { entities: newEntities, worldBrushes: newBrushes, src: newSrc } = res.placement;
+    const { entities: newEntities, worldBrushes: newBrushes, worldPatches: newPatches, src: newSrc } = res.placement;
     const base = st.mapDoc.worldBrushes.length;
+    const patchBase = (st.mapDoc.worldPatches ?? []).length;
     set((s) => ({
       mapDoc: {
         ...s.mapDoc,
         entities: [...s.mapDoc.entities, ...newEntities],
-        worldBrushes: [...s.mapDoc.worldBrushes, ...newBrushes]
+        worldBrushes: [...s.mapDoc.worldBrushes, ...newBrushes],
+        worldPatches: [...(s.mapDoc.worldPatches ?? []), ...newPatches]
       },
       brushTint: [...s.brushTint, ...newBrushes.map(() => null)],
       brushSrc: [...s.brushSrc, ...newSrc],
       selectedId: newEntities.length ? newEntities[newEntities.length - 1].id : null,
       selectedIds: newEntities.map((e) => e.id),
-      selectedWorld: newBrushes.map((_, k) => base + k)
+      selectedWorld: newBrushes.map((_, k) => base + k),
+      selectedPatches: newPatches.map((_, k) => patchBase + k)
     }));
     return true;
   },
@@ -2017,7 +2063,8 @@ export const useProject = create<ProjectState>((set) => ({
         },
         selectedId: id,
         selectedIds: [id],
-        selectedWorld: []
+        selectedWorld: [],
+        selectedPatches: []
       };
     }));
     return pieces.length;
@@ -2126,7 +2173,7 @@ export const useProject = create<ProjectState>((set) => ({
       presets: entry.snapshot.presets, generatedSkies: entry.snapshot.generatedSkies, groups: entry.snapshot.groups,
       modelPack: entry.snapshot.modelPack ?? {}, audioPack: entry.snapshot.audioPack ?? {}, stamps: entry.snapshot.stamps ?? {},
       brushTint: entry.snapshot.brushTint, brushSrc: entry.snapshot.brushSrc,
-      selectedId: null, selectedIds: [], selectedWorld: [],
+      selectedId: null, selectedIds: [], selectedWorld: [], selectedPatches: [],
       undoDepth: past.length, redoDepth: future.length
     });
     historyApplying = false;
@@ -2143,7 +2190,7 @@ export const useProject = create<ProjectState>((set) => ({
       presets: entry.snapshot.presets, generatedSkies: entry.snapshot.generatedSkies, groups: entry.snapshot.groups,
       modelPack: entry.snapshot.modelPack ?? {}, audioPack: entry.snapshot.audioPack ?? {}, stamps: entry.snapshot.stamps ?? {},
       brushTint: entry.snapshot.brushTint, brushSrc: entry.snapshot.brushSrc,
-      selectedId: null, selectedIds: [], selectedWorld: [],
+      selectedId: null, selectedIds: [], selectedWorld: [], selectedPatches: [],
       undoDepth: past.length, redoDepth: future.length
     });
     historyApplying = false;

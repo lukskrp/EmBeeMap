@@ -8,6 +8,7 @@ import { assetIndex, normalizeModelKey, normalizeTexKey } from "./assetIndex";
 import { isIceTexture } from "./ice";
 import { resolveAudioKey } from "./audio";
 import { brushesOverlap, findCoplanarPairs } from "./overlap";
+import { patchDegeneracy } from "./patch";
 import { skyShaderName } from "../types/sky";
 import type { GeneratedSky } from "../types/sky";
 import { isKnownSky } from "./sky";
@@ -152,6 +153,11 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
     };
     addFaces(doc.worldBrushes.map((b) => ({ planes: b.planes })));
     for (const e of doc.entities) addFaces(e.brushes);
+    const addPatches = (list: { shader: string }[] | undefined) => {
+      for (const p of list ?? []) faceTextures.set(p.shader, (faceTextures.get(p.shader) ?? 0) + 1);
+    };
+    addPatches(doc.worldPatches);
+    for (const e of doc.entities) addPatches(e.patches);
     for (const [tex, n] of faceTextures) {
       const k = normalizeTexKey(tex);
       // Ice is editor-generated (pixels + slick shader ride the pack), so it
@@ -289,6 +295,20 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
       if (n) parts.push(`${r} ${n}`);
     }
     issues.push({ code: "W110", severity: "warn", message: `UV restoration at import kept convert values on ${failed} visible face${failed === 1 ? "" : "s"}${parts.length ? ` (${parts.join(", ")})` : ""} — their texture scale/offset may be off. Scan the owning assets and re-import the .bsp, or accept and ignore.` });
+  }
+  // W111 degenerate patches: q3map2 drops them at compile (zero-area /
+  // collinear / sub-2 grids). Parse keeps them verbatim; this is the live
+  // audit. Patch-vs-brush interpenetration (W109) deliberately excludes
+  // patches — surface-vs-volume needs tessellated tests (post-MVP).
+  {
+    const checkPatch = (label: string, list: import("../types/entities").Patch[] | undefined) => {
+      (list ?? []).forEach((p, i) => {
+        const d = patchDegeneracy(p);
+        if (d) issues.push({ code: "W111", severity: "warn", message: `${label} patch #${i} (${p.shader} ${p.width}x${p.height}): degenerate — ${d}; q3map2 will drop it at compile.` });
+      });
+    };
+    checkPatch("World", doc.worldPatches);
+    for (const e of doc.entities) checkPatch(`${e.classname} ${e.id}`, e.patches);
   }
   issues.push(...validateWaypoints(doc));
   return issues;

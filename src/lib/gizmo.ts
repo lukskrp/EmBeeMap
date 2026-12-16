@@ -2,6 +2,7 @@
 // The viewport maps pointer drags to a delta; the store commits via moveSelected().
 // Everything here is headless-testable — see __tests__/gizmo.test.ts.
 import type { Brush, EntityInstance } from "../types/entities";
+import { patchCentroid, translatePatch } from "./patch";
 
 export type V3 = [number, number, number];
 
@@ -300,6 +301,7 @@ export function brushCentroid(brush: Brush): V3 | null {
 export function entityAnchor(e: EntityInstance): V3 | null {
   if (e.origin) return [...e.origin] as V3;
   if (e.brushes?.length) return brushCentroid(e.brushes[0]);
+  if (e.patches?.length) return patchCentroid(e.patches[0]!);
   const f = e.fields["origin"];
   if (typeof f === "string") {
     const p = f.trim().split(/\s+/).map(Number);
@@ -348,6 +350,9 @@ export function moveEntities(entities: EntityInstance[], ids: string[], delta: V
     }
     if (e.brushes?.length) {
       next.brushes = e.brushes.map((b) => translateBrush(b, delta));
+    }
+    if (e.patches?.length) {
+      next.patches = e.patches.map((p) => translatePatch(p, delta));
     }
     return next;
   });

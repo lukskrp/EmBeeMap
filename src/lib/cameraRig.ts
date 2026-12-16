@@ -18,7 +18,7 @@ export const RTS_POLAR = 0.96;
 export const RTS_MAX_POLAR = 1.35;
 
 /** Frame the whole map: bbox over brush corners + entity origins. */
-export function computeFit(mapDoc: { worldBrushes: Brush[]; entities: { origin?: V3; brushes?: Brush[] }[] }): Fit {
+export function computeFit(mapDoc: { worldBrushes: Brush[]; worldPatches?: { verts: { xyz: V3 }[] }[]; entities: { origin?: V3; brushes?: Brush[]; patches?: { verts: { xyz: V3 }[] }[] }[] }): Fit {
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   const eat = (p: V3) => {
@@ -26,9 +26,11 @@ export function computeFit(mapDoc: { worldBrushes: Brush[]; entities: { origin?:
     maxX = Math.max(maxX, p[0]); maxY = Math.max(maxY, p[1]); maxZ = Math.max(maxZ, p[2]);
   };
   for (const b of mapDoc.worldBrushes) for (const p of b.planes) { eat(p.p1); eat(p.p2); eat(p.p3); }
+  for (const p of mapDoc.worldPatches ?? []) for (const v of p.verts) eat(v.xyz);
   for (const e of mapDoc.entities) {
     if (e.origin) eat(e.origin);
     for (const b of e.brushes ?? []) for (const p of b.planes) { eat(p.p1); eat(p.p2); eat(p.p3); }
+    for (const p of e.patches ?? []) for (const v of p.verts) eat(v.xyz);
   }
   if (!isFinite(minX)) return { center: [0, 0, 60], dist: 1200, span: [512, 512, 256] };
   const center: V3 = [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2];

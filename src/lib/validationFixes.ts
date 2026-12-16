@@ -90,12 +90,14 @@ export function applyValidationFix(
           ...b,
           planes: b.planes.map((p) => (p.texture === from ? { ...p, texture: repoint(p.texture) } : p)),
         })),
+        worldPatches: (snap.mapDoc.worldPatches ?? []).map((p) => (p.shader === from ? { ...p, shader: repoint(p.shader) } : p)),
         entities: snap.mapDoc.entities.map((e) => ({
           ...e,
           brushes: e.brushes?.map((b) => ({
             ...b,
             planes: b.planes.map((p) => (p.texture === from ? { ...p, texture: repoint(p.texture) } : p)),
           })),
+          patches: e.patches?.map((p) => (p.shader === from ? { ...p, shader: repoint(p.shader) } : p)),
         })),
       };
       if (n === 0) return err(`no faces left with "${from}" — already fixed`);

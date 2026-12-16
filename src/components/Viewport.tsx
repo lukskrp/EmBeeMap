@@ -10,8 +10,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
-import type { Brush, EntityInstance } from "../types/entities";
-import { useProject, type BrushRef } from "../store";
+import type { Brush, EntityInstance, Patch } from "../types/entities";
+import { useProject, type BrushRef, type PatchRef } from "../store";
 import { entityColor, getEntityDef } from "../lib/registry";
 import { layerOf } from "../lib/layers";
 import { createBoxBrush, facePolygon, findFacePlane, orientedPlanes } from "../lib/paint";
@@ -27,6 +27,8 @@ import { planTerraformStroke, terraformEmptyReason, topCenter, TERRAFORM_DEFAULT
 import { disposeObject } from "../lib/dispose";
 import { LruCache } from "../lib/lru";
 import { brushBBox, brushCentroid, entityAnchor, lockedResizeTotals, snapValue, unionBBox, type V3 as GizmoV3 } from "../lib/gizmo";
+import { tessellatePatch } from "../lib/patchMesh";
+import { patchCentroid } from "../lib/patch";
 import { isNpcClassname } from "../lib/palette";
 import { brickDef, brickIdFromRef, buildBrickBrushes, describeBrush, isBrickRef } from "../lib/bricks";
 import { brushContactBox, dockToFace, dominantAxis, snapShift, unionContact, type ContactBox } from "../lib/contact";
@@ -226,6 +228,9 @@ interface HlRec {
   npcId: string | null;
   /** World brushes pass their edge color source; entity brushes keep black wires. */
   edged: boolean;
+  /** Patches only: selection identity + control overlay group. */
+  patchRef?: PatchRef | null;
+  ctrl?: THREE.Object3D | null;
 }
 
 /** Right-click context menu (mouse-first discovery). Built at open time from the hit. */
@@ -493,6 +498,10 @@ export default function Viewport() {
   const selectedWorldKey = [...selectedWorld].sort((a, b) => a - b).join(",");
   const selectedWorldRef = useRef<number[]>([]);
   selectedWorldRef.current = [...selectedWorld];
+  const selectedPatches = useProject((s) => s.selectedPatches);
+  const selectedPatchesKey = [...selectedPatches].sort((a, b) => a - b).join(",");
+  const selectedPatchesRef = useRef<number[]>([]);
+  selectedPatchesRef.current = [...selectedPatches];
   // Editor-only view tint (parallel to worldBrushes; null = default green).
   const brushTint = useProject((s) => s.brushTint);
   const brushTintKey = brushTint.map((t) => t ?? "").join("|");
@@ -704,6 +713,56 @@ export default function Viewport() {
       hl.push({ fill: mesh, wire: wireMesh, brushRef: opts.brushRef ?? null, entityId: opts.entityId ?? null, npcId: null, edged: opts.edge !== undefined });
     };
 
+    // Patches: tessellated preview mesh (double-sided; in-game density is
+    // the shader's q3map_tessSize — preview caveat) + control overlay shown
+    // on selection (always for degenerate grids with no mesh).
+    const addPatch = (patch: Patch, opts: { selected: boolean; patchRef?: PatchRef; entityId?: string; tint: number }) => {
+      const tess = tessellatePatch(patch);
+      const ctrl = new THREE.Group();
+      const lp: number[] = [];
+      const pp: number[] = [];
+      const at = (r: number, c: number) => patch.verts[r * patch.height + c]!.xyz;
+      for (let r = 0; r < patch.width; r++) {
+        for (let c = 0; c + 1 < patch.height; c++) lp.push(...at(r, c), ...at(r, c + 1));
+      }
+      for (let c = 0; c < patch.height; c++) {
+        for (let r = 0; r + 1 < patch.width; r++) lp.push(...at(r, c), ...at(r + 1, c));
+      }
+      for (const v of patch.verts) pp.push(...v.xyz);
+      const lineGeo = new THREE.BufferGeometry();
+      lineGeo.setAttribute("position", new THREE.Float32BufferAttribute(lp, 3));
+      ctrl.add(new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({ color: 0x111827 })));
+      const ptGeo = new THREE.BufferGeometry();
+      ptGeo.setAttribute("position", new THREE.Float32BufferAttribute(pp, 3));
+      ctrl.add(new THREE.Points(ptGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 5, sizeAttenuation: false })));
+      ctrl.visible = opts.selected || !tess;
+      ctrl.userData.always = !tess;
+      group.add(ctrl);
+
+      let fill: THREE.Mesh;
+      if (tess) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.Float32BufferAttribute(tess.positions, 3));
+        geo.setAttribute("uv", new THREE.Float32BufferAttribute(tess.uvs, 2));
+        geo.setIndex(new THREE.BufferAttribute(tess.indices, 1));
+        geo.computeVertexNormals();
+        fill = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: opts.selected ? SELECTION_BLUE : opts.tint, side: THREE.DoubleSide }));
+        if (opts.patchRef) {
+          fill.userData.patchRef = opts.patchRef;
+          if (opts.entityId) fill.userData.entityId = opts.entityId;
+          pickables.push(fill);
+        }
+        if (showTextures && !sketch) {
+          fill.userData.texKey = patch.shader;
+          textured.push(fill);
+        }
+        group.add(fill);
+      } else {
+        fill = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ color: opts.tint, side: THREE.DoubleSide }));
+      }
+      hl.push({ fill, wire: null, brushRef: null, entityId: opts.entityId ?? null, npcId: null, edged: false, patchRef: opts.patchRef ?? null, ctrl });
+    };
+
     const tintOf = (i: number): number =>
       worldBaseColor({
         showTextures,
@@ -730,6 +789,11 @@ export default function Viewport() {
         brushRef: locked ? undefined : { kind: "world", index: i },
         edge: selectedWorldRef.current.includes(i) ? SELECTION_BLUE : edgeOf(i)
       }));
+      (mapDoc.worldPatches ?? []).forEach((p, i) => addPatch(p, {
+        selected: selectedPatchesRef.current.includes(i),
+        patchRef: locked ? undefined : { kind: "worldPatch", index: i },
+        tint: 0x8f8574,
+      }));
     }
     npcMeshes.current.clear();
     for (const e of mapDoc.entities) {
@@ -739,6 +803,15 @@ export default function Viewport() {
       const def = getEntityDef(e.classname);
       const [r, g, bl] = entityColor(e.classname, e.fields["side"]);
       const color = new THREE.Color(r, g, bl).getHex();
+      if (e.patches?.length) {
+        const selE = selectedSetRef.current.has(e.id);
+        e.patches.forEach((p, pi) => addPatch(p, {
+          selected: selE,
+          patchRef: locked ? undefined : { kind: "entityPatch", index: pi, entityId: e.id },
+          entityId: locked ? undefined : e.id,
+          tint: color,
+        }));
+      }
       if (e.brushes?.length) {
         const isTrig = e.brushes.some((x) => x.planes.some((p) => p.texture === "system/trigger"));
         const isGlass = e.classname === "func_glass" || e.brushes.some((x) => x.planes.some((p) => isGlassTexture(p.texture)));
@@ -748,7 +821,7 @@ export default function Viewport() {
           brushRef: locked ? undefined : { kind: "entity", index: bi, entityId: e.id },
           entityId: locked ? undefined : e.id
         }));
-      } else if (e.origin) {
+      } else if (e.origin && !e.patches?.length) {
         const modelKey = typeof e.fields["model"] === "string" ? e.fields["model"].trim() : "";
         const modelGeo = modelKey ? peekModelGeometry(modelKey) : undefined;
         const modelView = modelKey && !modelGeo ? peekModelView(modelKey) : undefined;
@@ -1811,7 +1884,9 @@ export default function Viewport() {
           return;
         }
       }
-      if (id) useProject.getState().toggleSelected(id, additive);
+      const patchRef = hit.object.userData.patchRef as PatchRef | undefined;
+      if (patchRef?.kind === "worldPatch") useProject.getState().toggleWorldPatch(patchRef.index, additive);
+      else if (id) useProject.getState().toggleSelected(id, additive);
       else if (brushRef?.kind === "world") useProject.getState().toggleWorldBrush(brushRef.index, additive);
       else if (!additive) useProject.getState().clearSelection();
     };
@@ -2124,6 +2199,10 @@ export default function Viewport() {
       const c = b ? brushCentroid(b) : null;
       if (c) anchorPts.push(c);
     }
+    for (const pi of selectedPatchesRef.current) {
+      const pp = (mapDoc.worldPatches ?? [])[pi];
+      if (pp) anchorPts.push(patchCentroid(pp));
+    }
     const anchor = toolRef.current === "move" && anchorPts.length > 0 && (!playingRef.current || pausedRef.current)
       ? [anchorPts.reduce((s, p) => s + p[0], 0) / anchorPts.length, anchorPts.reduce((s, p) => s + p[1], 0) / anchorPts.length, anchorPts.reduce((s, p) => s + p[2], 0) / anchorPts.length] as V3
       : null;
@@ -2368,6 +2447,7 @@ export default function Viewport() {
   useEffect(() => {
     const st = useProject.getState();
     const selW = new Set(st.selectedWorld);
+    const selP = new Set(st.selectedPatches);
     const selE = new Set(st.selectedIds);
     const tINT = st.tintInTextured;
     const sketchOn = st.sketch;
@@ -2384,6 +2464,13 @@ export default function Viewport() {
     };
     for (const r of hlRef.current) {
       const fm = r.fill.material as THREE.MeshLambertMaterial;
+      if (r.patchRef) {
+        const selected = r.patchRef.kind === "worldPatch" ? selP.has(r.patchRef.index) : r.entityId != null && selE.has(r.entityId);
+        const tint = r.patchRef.kind === "worldPatch" ? 0x8f8574 : r.entityId != null ? tintForEntity(r.entityId) : 0xffffff;
+        fm.color.setHex(selected ? SELECTION_BLUE : tint);
+        if (r.ctrl) r.ctrl.visible = selected || r.ctrl.userData.always === true;
+        continue;
+      }
       if (r.npcId) {
         fm.emissive.setHex(selE.has(r.npcId) ? 0x1e40af : 0x000000);
         continue;
@@ -2403,7 +2490,7 @@ export default function Viewport() {
             : r.edged && showTextures ? edge : 0x000000);
       }
     }
-  }, [selectedIdsKey, selectedWorldKey, brushTintKey, showTextures, tintInTextured, sketch]);
+  }, [selectedIdsKey, selectedWorldKey, selectedPatchesKey, brushTintKey, showTextures, tintInTextured, sketch]);
 
   // B3 active-room outline: bbox rectangle at floor+2, no scene rebuild —
   // this effect alone adds/removes one LineSegments on room pick.
@@ -2840,7 +2927,7 @@ export default function Viewport() {
       cornerMeshes.current.clear();
       faceMeshes.current.clear();
     };
-  }, [selectedIds, selectedWorldKey, mapDoc, tool, playing, paused, cornerDrag, faceDrag]);
+  }, [selectedIds, selectedWorldKey, selectedPatchesKey, mapDoc, tool, playing, paused, cornerDrag, faceDrag]);
 
   // Toolbox placement ghost: marker box + name tag at the drop point while armed.
   // Rebuilt on mapDoc too — the main scene effect discards the scene on doc change.

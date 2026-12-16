@@ -92,6 +92,7 @@ export default function Inspector() {
   const pendingFacePick = useProject((s) => s.pendingFacePick);
   const deleteEntity = useProject((s) => s.deleteEntity);
   const selectedWorld = useProject((s) => s.selectedWorld);
+  const selectedPatches = useProject((s) => s.selectedPatches);
   const toggleWorldBrush = useProject((s) => s.toggleWorldBrush);
   const duplicateWorldBrush = useProject((s) => s.duplicateWorldBrush);
   const deleteWorldBrush = useProject((s) => s.deleteWorldBrush);
@@ -267,6 +268,9 @@ export default function Inspector() {
         {selectedWorld.length > 0 && (
           <div style={{ fontSize: 12, color: "#9aa" }}>{selectedWorld.length} world brush{selectedWorld.length === 1 ? "" : "es"} also selected — moves together via the gizmo.</div>
         )}
+        {selectedPatches.length > 0 && (
+          <div style={{ fontSize: 12, color: "#9aa" }}>{selectedPatches.length} world patch{selectedPatches.length === 1 ? "" : "es"} also selected — moves together via the gizmo. Preview tessellation is approximate; in-game density comes from the shader.</div>
+        )}
         <div style={{ maxHeight: 220, overflowY: "auto", margin: "6px 0" }}>
           {live.map((e) => (
             <div key={e.id} style={{ display: "flex", gap: 4, alignItems: "center", marginBottom: 2 }}>
@@ -340,6 +344,9 @@ export default function Inspector() {
       <div style={{ fontSize: 12, color: "#9aa" }}>Tip: switch to the Move tool (V) and drag the gizmo — no typing needed.</div>
       {selectedWorld.length > 0 && (
         <div style={{ fontSize: 12, color: "#9aa" }}>{selectedWorld.length} world brush{selectedWorld.length === 1 ? "" : "es"} also selected — moves together via the gizmo.</div>
+      )}
+      {selectedPatches.length > 0 && (
+        <div style={{ fontSize: 12, color: "#9aa" }}>{selectedPatches.length} world patch{selectedPatches.length === 1 ? "" : "es"} also selected — moves together via the gizmo. Preview tessellation is approximate; in-game density comes from the shader.</div>
       )}
       <label>origin (x y z)
         <DebouncedInput

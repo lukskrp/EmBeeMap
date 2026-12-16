@@ -80,6 +80,7 @@ export interface EntityInstance {
   origin?: [number, number, number];
   fields: Record<string, string>; // includes target/targetname/side/objective/usetime/...
   brushes?: Brush[]; // set for brush entities (trigger_once, func_*)
+  patches?: Patch[]; // set for patch-owning entities (patch-only func_static etc.)
 }
 
 export interface BrushPlane {
@@ -101,10 +102,30 @@ export interface Brush {
   planes: BrushPlane[];
 }
 
+/** One patchDef2 control vertex: world xyz + texture uv (file order x y z s t). */
+export interface PatchVert { xyz: [number, number, number]; uv: [number, number] }
+
+/**
+ * One patchDef2 surface. `verts` is flat row-major in FILE order:
+ * verts[r * height + c], r ∈ [0,width) (outer rows), c ∈ [0,height).
+ * Do NOT transpose to conventional rows=height. No tessSize field:
+ * header fields 3–5 are discarded by q3map2 (convert always emits 0 0 0);
+ * real density is the shader directive q3map_tessSize (out of scope).
+ */
+export interface Patch {
+  width: number;
+  height: number;
+  shader: string;
+  verts: PatchVert[];
+}
+
 export interface MapDoc {
   mapName: string;
   worldspawn: Record<string, string>;
   worldBrushes: Brush[];
+  /** Worldspawn patchDef2 surfaces (parallel to worldBrushes; patches are
+   * surfaces, not solids — never enter brush/solid code paths). */
+  worldPatches?: Patch[];
   entities: EntityInstance[];
   /** D2 bot-route graph (.wnt-native). Empty until the mapper drops nodes. */
   waypoints: WaypointGraph;

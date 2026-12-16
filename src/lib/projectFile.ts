@@ -1,7 +1,7 @@
 // EmBeeMap project file (.embeemap.json): the whole editable project in one JSON doc.
 // Exports (.map/.siege/.pk3) are DERIVED artifacts; this file is the source of truth.
 // See specs/workflow-spec.md.
-import type { MapDoc, Brush } from "../types/entities";
+import type { MapDoc, Brush, Patch } from "../types/entities";
 import type { SiegeDef } from "../types/siege";
 import type { TeamConfig } from "../types/teamconfig";
 import type { IcarusScript } from "../types/icarus";
@@ -30,8 +30,9 @@ export interface StampDef {
   note?: string;
   anchor: [number, number, number];
   size: [number, number, number];
-  entities: { classname: string; fields: Record<string, string>; origin?: [number, number, number]; brushes?: Brush[] }[];
+  entities: { classname: string; fields: Record<string, string>; origin?: [number, number, number]; brushes?: Brush[]; patches?: Patch[] }[];
   worldBrushes: Brush[];
+  worldPatches?: Patch[];
   src: ({ brick: string | null; yaw: number } | null)[];
 }
 

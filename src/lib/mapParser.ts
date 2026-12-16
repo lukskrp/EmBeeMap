@@ -1,7 +1,9 @@
-// EmBeeMap .map subset parser — implements specs/map-parser-spec.md (v1: brushes only, no patches).
+// EmBeeMap .map parser — implements specs/map-parser-spec.md (v1 brushes;
+// patchDef2 surfaces preserved since Track P — terrain still skipped).
 // Pure TS, no deps. Tokenizer preserves raw kv strings for lossless round-trip.
 
-import type { Brush, BrushPlane, EntityInstance, MapDoc } from "../types/entities";
+import type { Brush, BrushPlane, EntityInstance, MapDoc, Patch } from "../types/entities";
+import { patchDegeneracy } from "./patch";
 
 let idCounter = 0;
 const newId = () => `e${Date.now().toString(36)}_${(idCounter++).toString(36)}`;
@@ -42,10 +44,11 @@ function parseVec3(s: string, line: number): [number, number, number] {
   return [p[0], p[1], p[2]];
 }
 
-const fmtNum = (n: number): string => {
+const fmtNum = (n: number, decimals = 3): string => {
   if (!Number.isFinite(n)) return "0";
-  const r = Math.round(n * 1000) / 1000;
-  return String(r);
+  const f = 10 ** decimals;
+  const r = Math.round(n * f) / f;
+  return String(r === 0 ? 0 : r);
 };
 
 export interface ParseWarnings { code: string; message: string; line?: number }
@@ -57,13 +60,69 @@ export function parseMap(text: string, mapName: string): { doc: MapDoc; warnings
   const peek = () => tokens[pos];
   const next = () => tokens[pos++];
 
-  const entities: { fields: Record<string, string>; brushes: Brush[]; line: number }[] = [];
+  const entities: { fields: Record<string, string>; brushes: Brush[]; patches: Patch[]; line: number }[] = [];
+
+  // patchDef2 block parser (consumes the inner block; the outer block's
+  // closing brace is handled by the brush-block loop in the caller).
+  // Header fields 3-5 are parsed and discarded (convert always emits
+  // 0 0 0 — tessSize is a shader directive, never a patch-header value).
+  const parsePatch = (patchTok: Token): Patch => {
+    const err = (what: string, tok?: Token): Error =>
+      new Error(`E105 malformed patchDef2: ${what} at line ${tok?.line ?? patchTok.line}`);
+    const expectBrace = (v: string, what: string): Token => {
+      const t = next();
+      if (!t || t.type !== "brace" || t.value !== v) throw err(`expected ${what}`, t);
+      return t;
+    };
+    const expectParen = (v: string, what: string): Token => {
+      const t = next();
+      if (!t || t.type !== "paren" || t.value !== v) throw err(`expected ${what}`, t);
+      return t;
+    };
+    const num = (what: string): number => {
+      const t = next();
+      if (!t || (t.type !== "bare" && t.type !== "string")) throw err(`expected ${what}`, t);
+      const v = Number(t.value);
+      if (!Number.isFinite(v)) throw err(`non-numeric ${what} "${t.value}"`, t);
+      return v;
+    };
+    expectBrace("{", "patch opening '{'");
+    const sh = next();
+    if (!sh || (sh.type !== "bare" && sh.type !== "string")) throw err("expected shader token", sh);
+    expectParen("(", "header '('");
+    const head: number[] = [];
+    for (let i = 0; i < 5; i++) head.push(num("header value"));
+    expectParen(")", "header ')'");
+    const w = head[0]!, h = head[1]!;
+    if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 128 || h > 128 || w * h > 16384) {
+      throw err(`bad grid size ${w}x${h}`);
+    }
+    expectParen("(", "grid '('");
+    const verts: Patch["verts"] = [];
+    for (let r = 0; r < w; r++) {
+      expectParen("(", "grid row '('");
+      for (let c = 0; c < h; c++) {
+        expectParen("(", "control vert '('");
+        const xyz: [number, number, number] = [num("x"), num("y"), num("z")];
+        const uv: [number, number] = [num("s"), num("t")];
+        expectParen(")", "control vert ')'");
+        verts.push({ xyz, uv });
+      }
+      expectParen(")", "grid row ')'");
+    }
+    expectParen(")", "grid ')'");
+    // Optional epair tail (brush-primitives format) — tolerated, dropped.
+    if (peek()?.type === "string" && tokens[pos + 1]?.type === "string") { next(); next(); }
+    expectBrace("}", "patch closing '}'");
+    return { width: w, height: h, shader: sh.value, verts };
+  };
 
   while (pos < tokens.length) {
     const t = next();
     if (t.type !== "brace" || t.value !== "{") throw new Error(`E101 expected '{' at line ${t.line}`);
     const fields: Record<string, string> = {};
     const brushes: Brush[] = [];
+    const patches: Patch[] = [];
     const entityLine = t.line;
     for (;;) {
       const h = peek();
@@ -73,11 +132,13 @@ export function parseMap(text: string, mapName: string): { doc: MapDoc; warnings
         // brush block
         next(); // consume {
         const planes: BrushPlane[] = [];
+        const patchesBeforeBlock = patches.length;
         for (;;) {
           const b = peek();
           if (!b) throw new Error("E101 unbalanced braces inside brush");
           if (b.type === "brace" && b.value === "}") { next(); break; }
           if (b.type === "paren" && b.value === "(") {
+            if (patches.length > patchesBeforeBlock) throw new Error(`E105 patchDef2 mixed into brush block at line ${b.line}`);
             const nums: number[] = [];
             for (let k = 0; k < 3; k++) {
               const o = next();
@@ -121,7 +182,16 @@ export function parseMap(text: string, mapName: string): { doc: MapDoc; warnings
               xScale: rest[3] ?? 1, yScale: rest[4] ?? 1,
               contents: extra[0], surfaceFlags: extra[1], value: extra[2]
             });
-          } else if (b.type === "bare" && (b.value === "patchDef2" || b.value === "terrain")) {
+          } else if (b.type === "bare" && (b.value === "patchDef2" || b.value === "terrain" || b.value === "terrainDef")) {
+            if (b.value === "patchDef2") {
+              if (planes.length > 0) throw new Error(`E105 patchDef2 mixed into brush block at line ${b.line}`);
+              next(); // consume patchDef2
+              const patch = parsePatch(b);
+              patches.push(patch);
+              const degen = patchDegeneracy(patch);
+              if (degen) warnings.push({ code: "W111", message: `Degenerate patchDef2 (${degen}) at line ${b.line} — q3map2 will drop it at compile`, line: b.line });
+              continue;
+            }
             warnings.push({ code: "W105", message: `Skipped unsupported ${b.value} block (v2 feature)`, line: b.line });
             // Skip the balanced patch block (the brush '{' was already consumed; patch '{' comes next).
             let depth = 0;
@@ -138,7 +208,7 @@ export function parseMap(text: string, mapName: string): { doc: MapDoc; warnings
             throw new Error(`E104 unexpected token "${b.value}" in brush at line ${b.line}`);
           }
         }
-        if (planes.length === 0) continue; // patch-only brush: dropped (W105 already recorded)
+        if (planes.length === 0) continue; // empty or patch-only block (patches already recorded)
         if (planes.length < 3) throw new Error(`E104 brush with <3 planes at line ${entityLine}`);
         brushes.push({ planes });
         continue;
@@ -154,7 +224,7 @@ export function parseMap(text: string, mapName: string): { doc: MapDoc; warnings
       }
       throw new Error(`E101 unexpected token "${h.value}" at line ${h.line}`);
     }
-    entities.push({ fields, brushes, line: entityLine });
+    entities.push({ fields, brushes, patches, line: entityLine });
   }
 
   if (entities.length === 0) throw new Error("E103 empty map: no entities");
@@ -165,6 +235,7 @@ export function parseMap(text: string, mapName: string): { doc: MapDoc; warnings
     mapName,
     worldspawn: { ...world.fields },
     worldBrushes: world.brushes,
+    worldPatches: world.patches,
     waypoints: { nodes: [] },
     cameraBookmarks: [],
     entities: rest.map((e) => {
@@ -174,6 +245,7 @@ export function parseMap(text: string, mapName: string): { doc: MapDoc; warnings
         try { inst.origin = parseVec3(e.fields["origin"], e.line); } catch { /* keep raw, validator flags */ }
       }
       if (e.brushes.length) inst.brushes = e.brushes;
+      if (e.patches.length) inst.patches = e.patches;
       return inst;
     })
   };
@@ -183,6 +255,17 @@ export function parseMap(text: string, mapName: string): { doc: MapDoc; warnings
 export function serializeMap(doc: MapDoc): string {
   const out: string[] = [];
   const kv = (k: string, v: string) => `  "${k}" "${v}"`;
+  const fmtPatch = (p: Patch): string[] => {
+    const lines = ["  {", "    patchDef2", "    {", `      ${p.shader}`, `      ( ${p.width} ${p.height} 0 0 0 )`, "      ("];
+    for (let r = 0; r < p.width; r++) {
+      const row = p.verts.slice(r * p.height, (r + 1) * p.height)
+        .map((v) => `( ${fmtNum(v.xyz[0], 6)} ${fmtNum(v.xyz[1], 6)} ${fmtNum(v.xyz[2], 6)} ${fmtNum(v.uv[0], 6)} ${fmtNum(v.uv[1], 6)} )`)
+        .join(" ");
+      lines.push(`        ( ${row} )`);
+    }
+    lines.push("      )", "    }", "  }");
+    return lines;
+  };
   // worldspawn
   out.push("{");
   const wKeys = Object.keys(doc.worldspawn).sort((a, b) =>
@@ -198,6 +281,7 @@ export function serializeMap(doc: MapDoc): string {
     }
     out.push("  }");
   }
+  for (const p of doc.worldPatches ?? []) out.push(...fmtPatch(p));
   out.push("}");
   for (const e of doc.entities) {
     out.push("{");
@@ -212,6 +296,7 @@ export function serializeMap(doc: MapDoc): string {
       }
       out.push("  }");
     }
+    for (const p of e.patches ?? []) out.push(...fmtPatch(p));
     out.push("}");
   }
   return out.join("\n") + "\n";
@@ -228,8 +313,13 @@ export function serializeMap(doc: MapDoc): string {
  * keep the standard prefixed form — only the staged compile copy is adapted.
  */
 export function serializeMapForCompiler(doc: MapDoc): string {
-  return serializeMap(doc).replace(
-    /^(\s*\(.+\)\s+\(.+\)\s+\(.+\)\s+)[Tt][Ee][Xx][Tt][Uu][Rr][Ee][Ss]\//gm,
-    "$1"
-  );
+  return serializeMap(doc)
+    .replace(
+      /^(\s*\(.+\)\s+\(.+\)\s+\(.+\)\s+)[Tt][Ee][Xx][Tt][Uu][Rr][Ee][Ss]\//gm,
+      "$1"
+    )
+    // Patch shader lines (bare token at line start) need the same strip:
+    // ParsePatch unconditionally prepends textures/. Line-anchored, so kv
+    // lines (quote first) and brush lines (paren first) cannot match.
+    .replace(/^(\s*)[Tt][Ee][Xx][Tt][Uu][Rr][Ee][Ss]\//gm, "$1");
 }
