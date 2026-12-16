@@ -34,6 +34,7 @@ import checklistIcon from "./assets/categories/checklist.png";
 import { validateProject } from "./lib/validation";
 import { saveProject, compileCurrentMap, convertBsp } from "./lib/tauriActions";
 import { parseMap, serializeMapForCompiler } from "./lib/mapParser";
+import { canonicalizeImportedDoc } from "./lib/mapCanonical";
 import { BSP_IMPORT_EVENT } from "./lib/bsp";
 import { brushBBox, entityAnchor } from "./lib/gizmo";
 import { buildCordonDoc } from "./lib/cordon";
@@ -327,6 +328,11 @@ export default function App() {
       const stem = (f as string).split(/[\\/]/).pop()!.replace(/\.bsp$/i, "");
       const name = (stem.replace(/[^A-Za-z0-9_-]/g, "") || "mymap").slice(0, 48);
       const { doc, warnings } = parseMap(text, name);
+      // Canonical import order: convert emits lump order (arbitrary);
+      // sorting here gives every import of the same .bsp the same doc
+      // order. Pure reorder + volatile-key strip — no numbers rewritten,
+      // no tokens touched (see lib/mapCanonical.ts).
+      const canonNotes = canonicalizeImportedDoc(doc);
       const siege0 = createEmptySiege(name, "Team1", "Team2");
       const t1 = siege0.blocks[siege0.teams.team1].UseTeam, t2 = siege0.blocks[siege0.teams.team2].UseTeam;
       loadProject({
@@ -342,7 +348,7 @@ export default function App() {
       });
       useProject.getState().setTool("select");
       setTab("place");
-      setStatus(`imported ${doc.worldBrushes.length} brushes, ${doc.entities.length} entities from ${stem}.bsp (decompiled — check validation)${warnings.length ? ` · ${warnings.length} parse notes` : ""}`);
+      setStatus(`imported ${doc.worldBrushes.length} brushes, ${doc.entities.length} entities from ${stem}.bsp (decompiled — check validation)${warnings.length ? ` · ${warnings.length} parse notes` : ""}${canonNotes.length ? ` · normalized: ${canonNotes.join("; ")}` : ""}`);
     } catch (e) { setStatus(`import failed: ${String(e)}`); }
   };
 
