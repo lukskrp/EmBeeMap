@@ -13,8 +13,9 @@ const TEST_ENTITIES = '{\n"classname" "worldspawn"\n}\n{\n"classname" "info_play
 function buildBsp(opts: {
   ident?: string; version?: number;
   entities?: string; shaders?: string[];
-  verts?: number[][]; indexes?: number[];
-  faces?: Array<{ type: number; firstVert: number; numVerts: number; firstIndex: number; numIndexes: number }>;
+  verts?: number[][]; sts?: number[][]; normals?: number[][];
+  indexes?: number[];
+  faces?: Array<{ type: number; firstVert: number; numVerts: number; firstIndex: number; numIndexes: number; shaderIdx?: number; patchWidth?: number; patchHeight?: number }>;
   corruptLump?: number;
 }): { bytes: Uint8Array; vertBase: number } {
   const enc = new TextEncoder();
@@ -29,6 +30,8 @@ function buildBsp(opts: {
   const vBytes = new Uint8Array(verts.length * 80);
   const vDv = new DataView(vBytes.buffer);
   verts.forEach((p, i) => { vDv.setFloat32(i * 80, p[0]!, true); vDv.setFloat32(i * 80 + 4, p[1]!, true); vDv.setFloat32(i * 80 + 8, p[2]!, true); });
+  (opts.sts ?? []).forEach((st, i) => { vDv.setFloat32(i * 80 + 12, st[0]!, true); vDv.setFloat32(i * 80 + 16, st[1]!, true); });
+  (opts.normals ?? []).forEach((n, i) => { vDv.setFloat32(i * 80 + 52, n[0]!, true); vDv.setFloat32(i * 80 + 56, n[1]!, true); vDv.setFloat32(i * 80 + 60, n[2]!, true); });
   const indexes = opts.indexes ?? [0, 1, 2, 0, 2, 3];
   const iBytes = new Uint8Array(indexes.length * 4);
   const iDv = new DataView(iBytes.buffer);
@@ -37,11 +40,14 @@ function buildBsp(opts: {
   const sBytes = new Uint8Array(faces.length * 148);
   const sDv = new DataView(sBytes.buffer);
   faces.forEach((f, i) => {
+    sDv.setInt32(i * 148, f.shaderIdx ?? 0, true);
     sDv.setInt32(i * 148 + 8, f.type, true);
     sDv.setInt32(i * 148 + 12, f.firstVert, true);
     sDv.setInt32(i * 148 + 16, f.numVerts, true);
     sDv.setInt32(i * 148 + 20, f.firstIndex, true);
     sDv.setInt32(i * 148 + 24, f.numIndexes, true);
+    sDv.setInt32(i * 148 + 140, f.patchWidth ?? 0, true);
+    sDv.setInt32(i * 148 + 144, f.patchHeight ?? 0, true);
   });
   // lump order: ENTITIES, SHADERS, PLANES, NODES, LEAFS, LEAFSURF, LEAFBRUSH,
   // MODELS, BRUSHES, BRUSHSIDES, DRAWVERTS, DRAWINDEXES, FOGS, SURFACES,
@@ -116,6 +122,63 @@ describe("bsp parse", () => {
     const built = buildBsp({});
     new DataView(built.bytes.buffer).setUint32(built.vertBase, 0x7fc00000, true);
     expect(parseBsp(built.bytes)).toMatchObject({ ok: false });
+  });
+
+  it("extracts surface UV windows only when requested (additive, default off)", () => {
+    const built = buildBsp({
+      sts: [[0, 0], [2, 0], [2, 2], [0, 2]],
+      normals: [[0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 1]],
+      faces: [{ type: 1, firstVert: 0, numVerts: 4, firstIndex: 0, numIndexes: 6, shaderIdx: 1 }],
+    });
+    const off = parseBsp(built.bytes);
+    expect(off.ok).toBe(true);
+    if (!off.ok) return;
+    expect(off.surfaces).toEqual([]);
+    const on = parseBsp(built.bytes, { includeSurfaces: true });
+    expect(on.ok).toBe(true);
+    if (!on.ok) return;
+    expect(on.surfaces).toHaveLength(1);
+    const s = on.surfaces[0]!;
+    expect(s.shaderIdx).toBe(1);
+    expect(s.shaderName).toBe("noshader");
+    expect(s.type).toBe(1);
+    expect([...s.sts]).toEqual([0, 0, 2, 0, 2, 2, 0, 2]);
+    expect(s.meanNormal).toEqual([0, 0, 1]);
+    // Mesh/census unchanged by the opt-in.
+    expect(on.mesh.positions).toEqual(off.mesh.positions);
+    expect(on.census).toEqual(off.census);
+  });
+
+  it("extracts patch control windows without triangulating them", () => {
+    const built = buildBsp({
+      verts: [[0, 0, 0], [32, 0, 16], [64, 0, 0], [0, 32, 16], [32, 32, 32], [64, 32, 16]],
+      sts: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [0.5, 0.5], [1, 0.5]],
+      faces: [
+        { type: 2, firstVert: 0, numVerts: 6, firstIndex: 0, numIndexes: 0, shaderIdx: 0, patchWidth: 3, patchHeight: 2 },
+      ],
+      indexes: [],
+    });
+    const r = parseBsp(built.bytes, { includeSurfaces: true });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.census.facesByType).toEqual({ 2: 1 });
+    expect(r.census.skippedFaces).toBe(1);
+    expect(r.surfaces).toHaveLength(1);
+    expect(r.surfaces[0]).toMatchObject({ type: 2, patchWidth: 3, patchHeight: 2, numVerts: 6 });
+    expect(r.surfaces[0]!.positions).toHaveLength(18);
+  });
+
+  it("tolerates OOB shaderIdx and bad STs when surfaces requested", () => {
+    const built = buildBsp({
+      faces: [{ type: 1, firstVert: 0, numVerts: 4, firstIndex: 0, numIndexes: 6, shaderIdx: 99 }],
+    });
+    // Poison one ST with NaN: parse must still succeed (record omitted).
+    new DataView(built.bytes.buffer).setUint32(built.vertBase + 12, 0x7fc00000, true);
+    const r = parseBsp(built.bytes, { includeSurfaces: true });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.surfaces).toEqual([]);
+    expect(r.census.shaderNames).toEqual(["textures/x/a", "noshader"]);
   });
 });
 

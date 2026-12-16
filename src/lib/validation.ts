@@ -278,6 +278,18 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
       }
     }
   }
+  // W110 UV restoration kept convert values (import provenance, verbatim
+  // counts — fires once, aggregated; no fix: re-import after scanning
+  // assets is the remedy).
+  if (doc.uvRestore && doc.uvRestore.failed > 0) {
+    const { failed, reasons } = doc.uvRestore;
+    const parts: string[] = [];
+    for (const r of ["UNKNOWN_TEXSIZE", "RESIDUAL", "BAD_TEXDEF"] as const) {
+      const n = reasons[r];
+      if (n) parts.push(`${r} ${n}`);
+    }
+    issues.push({ code: "W110", severity: "warn", message: `UV restoration at import kept convert values on ${failed} visible face${failed === 1 ? "" : "s"}${parts.length ? ` (${parts.join(", ")})` : ""} — their texture scale/offset may be off. Scan the owning assets and re-import the .bsp, or accept and ignore.` });
+  }
   issues.push(...validateWaypoints(doc));
   return issues;
 }

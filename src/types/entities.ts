@@ -112,6 +112,22 @@ export interface MapDoc {
    * exported to the .map (no engine representation), but travels in the
    * project file so sketch + playtest reuse the same framing. */
   cameraBookmarks?: CameraBookmark[];
+  /** Import-time UV restoration provenance (Track U2): counts of faces
+   * restored from convert's baked-ST rescaling vs kept+flagged. Editor
+   * metadata only (like cameraBookmarks): never exported, but persists
+   * in the project file so validation W110 can report it. Absent on
+   * maps never imported from a .bsp. */
+  uvRestore?: UvRestoreProvenance;
+}
+
+/** Why a visible face kept its convert texdef at import. */
+export type UvFailReason = "UNKNOWN_TEXSIZE" | "RESIDUAL" | "BAD_TEXDEF";
+
+/** Aggregate outcome of one import's UV restoration pass. */
+export interface UvRestoreProvenance {
+  restored: number;
+  failed: number;
+  reasons: Partial<Record<UvFailReason, number>>;
 }
 
 /** C2 named camera view: orbit position + orbit target, both world V3. */

@@ -56,8 +56,33 @@ export interface BspMesh {
   triangles: number;
 }
 
+/**
+ * One surface's vert window with baked albedo STs (Track U2 import UV
+ * restoration). Positions/STs are in WINDOW order (not index-expanded).
+ * `meanNormal` is the normalized mean of the window vert normals, or
+ * null when degenerate — enough for the restorer's axis selection.
+ */
+export interface BspSurfaceUv {
+  index: number;
+  /** Raw int32 shader index @+0 (may be out of bounds — never fails parse). */
+  shaderIdx: number;
+  /** shaderNames[shaderIdx], or "" when out of bounds. */
+  shaderName: string;
+  type: number;
+  firstVert: number;
+  numVerts: number;
+  firstIndex: number;
+  numIndexes: number;
+  /** Raw @+140/+144 (meaningful only for type 2 patch surfaces). */
+  patchWidth: number;
+  patchHeight: number;
+  positions: Float32Array;
+  sts: Float32Array;
+  meanNormal: [number, number, number] | null;
+}
+
 export type BspParseResult =
-  | { ok: true; census: BspCensus; mesh: BspMesh; entityText: string }
+  | { ok: true; census: BspCensus; mesh: BspMesh; entityText: string; surfaces: BspSurfaceUv[] }
   | { ok: false; error: BspError };
 
 const fail = (code: BspErrorCode, message: string): BspParseResult => ({ ok: false, error: { code, message } });
@@ -74,8 +99,12 @@ function ascii(bytes: Uint8Array, start: number, len: number): string {
 /**
  * Parse an RBSP v1 file into a census + renderable triangle soup.
  * Never throws: every malformed input becomes a coded error.
+ * `opts.includeSurfaces` (default false) additionally extracts per-surface
+ * vert windows with baked STs for import UV restoration — opt-in so the
+ * viewport/ghost consumers pay no allocation. Failure semantics are
+ * identical either way (see extraction notes inline).
  */
-export function parseBsp(data: Uint8Array): BspParseResult {
+export function parseBsp(data: Uint8Array, opts?: { includeSurfaces?: boolean }): BspParseResult {
   if (data.length < 8 + BSP_HEADER_LUMPS * 8) {
     return fail("TRUNCATED", `file is ${data.length} bytes, shorter than the 152-byte header`);
   }
@@ -162,11 +191,64 @@ export function parseBsp(data: Uint8Array): BspParseResult {
     }
     return true;
   };
+  const includeSurfaces = opts?.includeSurfaces === true;
+  const surfaces: BspSurfaceUv[] = [];
+  // Additive extraction for import UV restoration (opts.includeSurfaces).
+  // Never fails the parse: invalid windows / non-finite STs simply omit
+  // the record (indexed types already failed above on bad xyz/windows;
+  // ST-only damage must not newly fail parses that succeed today).
+  const extractSurface = (s: number): BspSurfaceUv | null => {
+    const o = s * BSP_SURFACE_SIZE;
+    const shaderIdx = sDv.getInt32(o, true);
+    const type = sDv.getInt32(o + 8, true);
+    const firstVert = sDv.getInt32(o + 12, true);
+    const numVerts = sDv.getInt32(o + 16, true);
+    const firstIndex = sDv.getInt32(o + 20, true);
+    const numIndexes = sDv.getInt32(o + 24, true);
+    if (firstVert < 0 || numVerts < 0 || firstVert + numVerts > nVert) return null;
+    if (firstIndex < 0 || numIndexes < 0 || firstIndex + numIndexes > nIndex) return null;
+    const positions = new Float32Array(numVerts * 3);
+    const sts = new Float32Array(numVerts * 2);
+    let nx = 0, ny = 0, nz = 0, badNormal = false;
+    for (let k = 0; k < numVerts; k++) {
+      const vo = (firstVert + k) * BSP_DRAWVERT_SIZE;
+      const x = vDv.getFloat32(vo, true), y = vDv.getFloat32(vo + 4, true), z = vDv.getFloat32(vo + 8, true);
+      const s0 = vDv.getFloat32(vo + 12, true), s1 = vDv.getFloat32(vo + 16, true);
+      if (![x, y, z, s0, s1].every(Number.isFinite)) return null;
+      positions[k * 3] = x; positions[k * 3 + 1] = y; positions[k * 3 + 2] = z;
+      sts[k * 2] = s0; sts[k * 2 + 1] = s1;
+      const nnx = vDv.getFloat32(vo + 52, true), nny = vDv.getFloat32(vo + 56, true), nnz = vDv.getFloat32(vo + 60, true);
+      if (Number.isFinite(nnx) && Number.isFinite(nny) && Number.isFinite(nnz)) { nx += nnx; ny += nny; nz += nnz; }
+      else badNormal = true;
+    }
+    let meanNormal: [number, number, number] | null = null;
+    if (!badNormal) {
+      const len2 = nx * nx + ny * ny + nz * nz;
+      if (Number.isFinite(len2) && len2 >= 1e-18) {
+        const len = Math.sqrt(len2);
+        meanNormal = [nx / len, ny / len, nz / len];
+      }
+    }
+    return {
+      index: s, shaderIdx,
+      shaderName: shaderIdx >= 0 && shaderIdx < shaderNames.length ? shaderNames[shaderIdx]! : "",
+      type, firstVert, numVerts, firstIndex, numIndexes,
+      patchWidth: sDv.getInt32(o + 140, true), patchHeight: sDv.getInt32(o + 144, true),
+      positions, sts, meanNormal,
+    };
+  };
   for (let s = 0; s < nSurf; s++) {
     const o = s * BSP_SURFACE_SIZE;
     const type = sDv.getInt32(o + 8, true);
     facesByType[type] = (facesByType[type] ?? 0) + 1;
-    if (!INDEXED_SURFACE_TYPES.has(type)) { skippedFaces++; continue; }
+    if (!INDEXED_SURFACE_TYPES.has(type)) {
+      skippedFaces++;
+      if (includeSurfaces) {
+        const rec = extractSurface(s);
+        if (rec) surfaces.push(rec);
+      }
+      continue;
+    }
     const firstVert = sDv.getInt32(o + 12, true);
     const numVerts = sDv.getInt32(o + 16, true);
     const firstIndex = sDv.getInt32(o + 20, true);
@@ -183,6 +265,10 @@ export function parseBsp(data: Uint8Array): BspParseResult {
         if (!pushVert(vi)) return fail("BAD_LUMP", `surface ${s} has a non-finite vertex`);
       }
     }
+    if (includeSurfaces) {
+      const rec = extractSurface(s);
+      if (rec) surfaces.push(rec);
+    }
   }
   return {
     ok: true,
@@ -198,5 +284,6 @@ export function parseBsp(data: Uint8Array): BspParseResult {
     },
     mesh: { positions: new Float32Array(tris), triangles: tris.length / 9 },
     entityText,
+    surfaces,
   };
 }

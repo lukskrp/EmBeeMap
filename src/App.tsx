@@ -35,12 +35,13 @@ import { validateProject } from "./lib/validation";
 import { saveProject, compileCurrentMap, convertBsp } from "./lib/tauriActions";
 import { parseMap, serializeMapForCompiler } from "./lib/mapParser";
 import { canonicalizeImportedDoc } from "./lib/mapCanonical";
-import { BSP_IMPORT_EVENT } from "./lib/bsp";
+import { BSP_IMPORT_EVENT, parseBsp } from "./lib/bsp";
+import { restoreImportedUvs } from "./lib/uvRestore";
 import { brushBBox, entityAnchor } from "./lib/gizmo";
 import { buildCordonDoc } from "./lib/cordon";
 import { serializeProject, parseProjectFile } from "./lib/projectFile";
 import { readAutosave, writeAutosaveText } from "./lib/autosave";
-import { isTauri, scanTauriAssetDir } from "./lib/assets";
+import { isTauri, resolveTextureSize, scanTauriAssetDir } from "./lib/assets";
 import { listProjectFiles } from "./lib/projects";
 import { brickRef } from "./lib/bricks";
 import Toast from "./components/Toast";
@@ -317,7 +318,7 @@ export default function App() {
     try {
       const dir = useProject.getState().projectDir;
       const { open } = await import("@tauri-apps/plugin-dialog");
-      const { readTextFile } = await import("@tauri-apps/plugin-fs");
+      const { readFile, readTextFile } = await import("@tauri-apps/plugin-fs");
       const f = await open({ filters: [{ name: "Compiled map", extensions: ["bsp"] }], defaultPath: dir, title: "Pick a .bsp to decompile + open" });
       if (!f || Array.isArray(f)) return;
       setDrawerTab("console");
@@ -328,6 +329,21 @@ export default function App() {
       const stem = (f as string).split(/[\\/]/).pop()!.replace(/\.bsp$/i, "");
       const name = (stem.replace(/[^A-Za-z0-9_-]/g, "") || "mymap").slice(0, 48);
       const { doc, warnings } = parseMap(text, name);
+      // UV restoration first (values), then canonical order: invert
+      // convert's IMG/64 rescaling against the BSP's baked STs, verified
+      // by forward re-bake. Wrapped so it can never block an import —
+      // any failure keeps convert values (lib/uvRestore.ts).
+      let uvNotes: string[] = [];
+      try {
+        const parsed = parseBsp(await readFile(f as string), { includeSurfaces: true });
+        if (parsed.ok && parsed.surfaces.length) {
+          const sizeCache = new Map<string, { w: number; h: number } | null>();
+          const r = await restoreImportedUvs(doc, parsed.surfaces, (k) => resolveTextureSize(k, sizeCache));
+          uvNotes = r.notes;
+        } else if (!parsed.ok) {
+          uvNotes = [`UV restore skipped (${parsed.error.code})`];
+        }
+      } catch (e) { uvNotes = [`UV restore skipped (${String(e)})`]; }
       // Canonical import order: convert emits lump order (arbitrary);
       // sorting here gives every import of the same .bsp the same doc
       // order. Pure reorder + volatile-key strip — no numbers rewritten,
@@ -348,7 +364,7 @@ export default function App() {
       });
       useProject.getState().setTool("select");
       setTab("place");
-      setStatus(`imported ${doc.worldBrushes.length} brushes, ${doc.entities.length} entities from ${stem}.bsp (decompiled — check validation)${warnings.length ? ` · ${warnings.length} parse notes` : ""}${canonNotes.length ? ` · normalized: ${canonNotes.join("; ")}` : ""}`);
+      setStatus(`imported ${doc.worldBrushes.length} brushes, ${doc.entities.length} entities from ${stem}.bsp (decompiled — check validation)${warnings.length ? ` · ${warnings.length} parse notes` : ""}${canonNotes.length ? ` · normalized: ${canonNotes.join("; ")}` : ""}${uvNotes.length ? ` · UV: ${uvNotes.join("; ")}` : ""}`);
     } catch (e) { setStatus(`import failed: ${String(e)}`); }
   };
 

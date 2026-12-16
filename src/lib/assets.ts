@@ -9,6 +9,7 @@
 // picker, previewed via blob URLs, packed on demand like models.
 
 import { extractZipEntry, listZipCentralDirectory, type ZipEntry } from "./zipList";
+import { sniffImageSize, type ImageSize } from "./imageSize";
 import { decodedToDataUrl, decodeTga } from "./tga";
 import { parseShaderFile, type ShaderDef } from "./shader";
 import { LruCache } from "./lru";
@@ -336,7 +337,7 @@ export async function scanTauriAssetDir(dir: string): Promise<string> {
   return `${res.pk3s.length} pk3s, ${tex} textures, ${sh} shaders, ${mod} models, ${aud} audio from ${dir}`;
 }
 
-async function readAssetBytes(ref: AssetEntryRef): Promise<Uint8Array> {
+export async function readAssetBytes(ref: AssetEntryRef): Promise<Uint8Array> {
   if (ref.rootId === BUILTIN_ROOT) {
     const url = BUILTIN_FILES[ref.path.toLowerCase()];
     if (!url) throw new Error(`builtin asset unknown: ${ref.path}`);
@@ -634,6 +635,45 @@ export async function getThumbnailUrl(key: string): Promise<string | null> {
 
 export function findTextureRefs(key: string): AssetEntryRef[] {
   return assetIndex.textures[normalizeTexKey(key)] ?? [];
+}
+
+/**
+ * True pixel size for a shader/texture key, for import UV restoration
+ * (convert assumes 64px; the inversion needs the real IMG). Header-sniff
+ * only (imageSize.ts). Precedence: generated ice (always 128²) → shader
+ * first-stage map → shader editorImage → direct texture file. Within a
+ * source all refs must agree on one size, else the result is null
+ * (ambiguous — never guess; the restorer keeps convert values + flags).
+ * `cache` is caller-owned (per import), keyed by canonical prefix-less
+ * lowercase shader key; null results are cached too.
+ */
+export async function resolveTextureSize(key: string, cache: Map<string, ImageSize | null>): Promise<ImageSize | null> {
+  const canon = normalizeTexKey(key).replace(/^textures\//, "");
+  if (cache.has(canon)) return cache.get(canon)!;
+  const done = (v: ImageSize | null): ImageSize | null => { cache.set(canon, v); return v; };
+  if (canon === "embeemap/ice") return done({ w: 128, h: 128 });
+  const candidates: string[] = [];
+  const shader = assetIndex.shaders[`textures/${canon}`] ?? assetIndex.shaders[canon];
+  if (shader) {
+    const stageMap = shader.stages?.[0]?.map;
+    if (stageMap) candidates.push(stageMap);
+    if (shader.editorImage) candidates.push(shader.editorImage);
+  }
+  candidates.push(canon, `textures/${canon}`);
+  for (const cand of candidates) {
+    const refs = findTextureRefs(cand);
+    if (!refs.length) continue;
+    const sizes = new Map<string, ImageSize>();
+    for (const ref of refs) {
+      try {
+        const sz = sniffImageSize(await readAssetBytes(ref));
+        if (sz) sizes.set(`${sz.w}x${sz.h}`, sz);
+      } catch { /* unreadable ref: try the next */ }
+    }
+    if (sizes.size === 1) return done([...sizes.values()][0]!);
+    if (sizes.size > 1) return done(null);
+  }
+  return done(null);
 }
 
 export function findModelRefs(key: string): AssetEntryRef[] {
