@@ -30,6 +30,14 @@ describe("q3map2Log", () => {
     expect(entries.filter((e) => /%/.test(e.message))).toHaveLength(0);
   });
 
+  it("flags lab-observed leak lines as errors", () => {
+    // W2 Appendix N: the exact lines a leaked BSP stage emits (the second
+    // one names the leaking brush; both must surface as LEAK errors).
+    const entries = parseQ3Map2Log("******* leaked *******\nEntity 1, Brush 0: Entity leaked\n");
+    expect(entries.filter((e) => e.code === "LEAK")).toHaveLength(2);
+    for (const e of entries) expect(e.severity).toBe("error");
+  });
+
   it("resolves entity numbers (worldspawn=0) and nearest origins", () => {
     const doc = buildSampleMap("samplemap");
     const first = findEntityForEntry(doc, { id: 0, severity: "error", stage: "bsp", code: "ERROR", message: "x", entityNum: 1, line: 1, raw: "x" });
