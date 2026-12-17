@@ -9,6 +9,7 @@ import { isIceTexture } from "./ice";
 import { resolveAudioKey } from "./audio";
 import { brushesOverlap, findCoplanarPairs } from "./overlap";
 import { patchDegeneracy } from "./patch";
+import { findPatchBrushPenetrations } from "./patchBrush";
 import { skyShaderName } from "../types/sky";
 import type { GeneratedSky } from "../types/sky";
 import { isKnownSky } from "./sky";
@@ -298,8 +299,8 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
   }
   // W111 degenerate patches: q3map2 drops them at compile (zero-area /
   // collinear / sub-2 grids). Parse keeps them verbatim; this is the live
-  // audit. Patch-vs-brush interpenetration (W109) deliberately excludes
-  // patches — surface-vs-volume needs tessellated tests (post-MVP).
+  // audit. Patch-vs-brush interpenetration is covered separately by W112
+  // below (tessellated surface-vs-volume test); W109 stays brush-vs-brush.
   {
     const checkPatch = (label: string, list: import("../types/entities").Patch[] | undefined) => {
       (list ?? []).forEach((p, i) => {
@@ -309,6 +310,23 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
     };
     checkPatch("World", doc.worldPatches);
     for (const e of doc.entities) checkPatch(`${e.classname} ${e.id}`, e.patches);
+  }
+  // W112 patch-vs-brush penetration: a patch surface buried inside a solid
+  // brush beyond the 2u contact tolerance (one warn per patch/brush pair;
+  // depth may be saturated — capped by the brush thickness when the surface
+  // passes right through). Like W109, the compiler does not split
+  // intersecting geometry, so the buried part is clipped at the hull and the
+  // remainder shows missing surface / sorting artifacts in-game. Scope
+  // (all brushes/patches, trigger + same-entity exclusion) lives in
+  // patchBrush; flush seals at exactly the face stay quiet.
+  for (const hit of findPatchBrushPenetrations(doc)) {
+    const depthText = hit.saturated
+      ? `at least ${Math.round(hit.depth)}u (capped by brush thickness)`
+      : `by up to ${Math.round(hit.depth)}u`;
+    issues.push({
+      code: "W112", severity: "warn",
+      message: `${hit.patch.label} patch #${hit.patch.index} (${hit.patch.patch.shader} ${hit.patch.patch.width}x${hit.patch.patch.height}) penetrates ${hit.brush.label} brush #${hit.brush.index} ${depthText} near [${hit.at.map((n) => Math.round(n)).join(", ")}] — the compiler does not split intersecting geometry; the buried surface stays hidden/clipped at the hull, so expect missing surface and sorting/z-fighting artifacts in-game. Pull the patch edge flush, or move or separate one.`,
+    });
   }
   issues.push(...validateWaypoints(doc));
   return issues;

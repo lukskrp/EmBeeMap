@@ -11,6 +11,16 @@ export interface Tessellation {
   indices: Uint32Array;
 }
 
+/**
+ * Optional tessellation density. `subdivision` = subdivisions per Bezier
+ * 3x3 cell (Bezier path) or per control cell (Catmull-Rom path). Absent /
+ * invalid (<= 0, NaN, non-finite) = the historical default density, so
+ * existing callers are byte-identical. Still clamped by TRI_CAP.
+ */
+export interface TessellationOptions {
+  subdivision?: number;
+}
+
 const TRI_CAP = 16384;
 
 function bern3(t: number): [number, number, number] {
@@ -32,7 +42,9 @@ function crWeights(s: number, n: number): { idx: number[]; w: number[] } {
   return { idx, w };
 }
 
-export function tessellatePatch(p: Patch): Tessellation | null {
+export function tessellatePatch(p: Patch, opts?: TessellationOptions): Tessellation | null {
+  const sub = opts?.subdivision;
+  const hasSub = typeof sub === "number" && Number.isFinite(sub) && sub > 0;
   const { width: w, height: h, verts } = p;
   if (w < 2 || h < 2 || verts.length !== w * h) return null;
   const at = (r: number, c: number) => verts[r * h + c]!;
@@ -71,12 +83,15 @@ export function tessellatePatch(p: Patch): Tessellation | null {
 
   if (bezier) {
     const cells = ((w - 1) / 2) * ((h - 1) / 2);
-    bezierS = Math.max(1, Math.min(8, Math.floor(Math.sqrt(TRI_CAP / (2 * Math.max(1, cells))))));
+    const capS = Math.max(1, Math.min(8, Math.floor(Math.sqrt(TRI_CAP / (2 * Math.max(1, cells))))));
+    // max(1, …) guards fractional 0<sub<1, whose floor would be 0.
+    bezierS = hasSub ? Math.max(1, Math.min(Math.floor(sub!), capS)) : capS;
     nu = ((w - 1) / 2) * bezierS + 1;
     nv = ((h - 1) / 2) * bezierS + 1;
   } else {
-    nu = (w - 1) * 4 + 1;
-    nv = (h - 1) * 4 + 1;
+    const div = hasSub ? Math.max(1, Math.floor(sub!)) : 4;
+    nu = (w - 1) * div + 1;
+    nv = (h - 1) * div + 1;
     // Tri cap on the fallback lattice too (degenerate huge grids).
     while (2 * (nu - 1) * (nv - 1) > TRI_CAP && nu > 2 && nv > 2) { nu = Math.ceil(nu / 2); nv = Math.ceil(nv / 2); }
   }
