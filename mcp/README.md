@@ -19,7 +19,7 @@ node mcp/build.mjs   # emits mcp/dist/cli.js (single self-contained file)
 ```sh
 node mcp/dist/cli.js [--json] <command> [options]
 
-generate-map [--layout file.json] [--preset ID] [--name NAME] [--seed N] [--size small|medium|large] [--floors N] [--rooms N] [--routes N] [--crates none|low|medium|high] [--barrels none|low|medium|high] [--verify-compile] [--q3map2 PATH] [--verify-workdir DIR] (--out FILE | --stdout | --dry-run)
+generate-map [--layout file.json] [--preset ID] [--name NAME] [--seed N] [--size small|medium|large] [--floors N] [--rooms N] [--routes N] [--crates none|low|medium|high] [--barrels none|low|medium|high] [--detail-level decorated|blockout|standard|ornate] [--corridor-profile auto|rectangular|chamfered|vaulted|reinforced|industrial|arched] [--corridor-width auto|narrow|medium|wide] [--pillars auto|none|single|paired] [--ceiling-ribs auto|none|low|medium|high] [--utility-detail auto|none|low|medium|high] [--lighting-style auto|neutral|industrial|emergency|ceremonial] [--verify-compile] [--q3map2 PATH] [--verify-workdir DIR] (--out FILE | --stdout | --dry-run)
 architecture-place --project F --part JSON (--out F | --in-place | --stdout)
 layout-scan --project F
 validate --project map.embeemap.json            # validator report, exit 1 on errors
@@ -221,8 +221,16 @@ needs Node. `--dry-run` returns counts, graph and diagnostics without writing.
 layout. Change the seed to redistribute bays and cargo. CLI flags override
 JSON keys; MCP `generate_map` takes the whole JSON object as `layout`.
 
+Version 2 is the default and reserves width-aware corridors; an explicit
+`version: 1` reproduces the legacy geometry byte-for-byte and rejects
+`detailing`. Narrow/medium/wide guarantee 128/224/384 clear units: 32/48/56
+per side are reserved for later structural detail, so `decorated` is the
+default even with cargo off. `--dry-run` reports `data.reservations` with
+each run's planned width, shell and exclusions.
+
 | Layout field | Accepted values |
 |---|---|
+| `version` | `1` (legacy) or `2` (default) |
 | `name`, `size`, `seed` | Map stem, small/medium/large, unsigned 32-bit integer |
 | `floors`, `layout.mainRoutes`, `layout.alternativeRoutes` | 1–3 decks, 1–4 total lanes including alternatives |
 | `layout.rooms` | Three rooms per deck plus up to two extra bays per route per deck |
@@ -232,6 +240,9 @@ JSON keys; MCP `generate_map` takes the whole JSON object as `layout`.
 | `gameplay.elevators`, `waterReservoirs`, `lethalShafts` | Each 0–2. Each platform links two decks; leave a way between every pair. |
 | `dressing.crates`, `dressing.barrels` | `none` (default), `low`, `medium`, `high`; reserved wall slots, clear lanes |
 | `dressing.preferCorridors`, `preserveTraversal` | Default true. False for the former moves cargo into side galleries. Traversal is mandatory. |
+| `detailing.level` | `decorated` (default), `blockout`, `standard`, `ornate` |
+| `detailing.corridorWidth`, `corridorProfile` | `auto` or a width/profile from `--corridor-width`/`--corridor-profile`; `auto` follows the area role and preset |
+| `detailing.pillars`, `ceilingRibs`, `utilityDetail`, `lightingStyle` | `auto` or an explicit value from the matching flag |
 
 ### Place individual parts
 
@@ -249,6 +260,11 @@ for doors, which take `mode` instead. Doors span Y and accept `wait` and
 `shaft` uses its **top** as anchor and adds sides, a cap and a lethal field;
 `death` is just the field. `water` adds a swim volume. Individual placement
 is additive: first cut any needed openings and reserve mover space.
+
+Phase 2 resolves detailing options and shapes corridor shells; profiles,
+supports, ribs, utilities and lighting styles are reported as planned space
+until the later geometry phases build them. `layout-scan` additionally checks
+the stored straight-wing section widths over their full span.
 
 `layout-scan` checks the saved design paths with a 32×32×64 player volume,
 16-unit step and 8-unit sampling, plus spawn support, hazards and wiring.

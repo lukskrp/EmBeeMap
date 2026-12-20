@@ -185,3 +185,35 @@ Changing lighting, cargo or trim must not reroll topology or wiring.
    Inspect seams, sightlines, lighting and silhouettes. Run the baseline
    gates below alongside the normal release checks. Require separate native
    MBII testing for movement, swimming, lifts, doors, hazards and balance.
+
+### Phase 2 delivery boundary
+
+Version 2 and unversioned generation resolve the seven controls above.
+Emit width-aware structural walls, flare bays, necks, reserved cargo and
+water exits now. Return `data.reservations` in dry runs and writes, with
+`stage: "planning"`, `runs` and `exclusions`. Each run identifies its
+role, resolved options, clear strip, shell, local intervals and independent
+feature seeds. Profile, support, utility and lighting choices describe
+planned space, not finished visual geometry until phases 3–4. Show this
+distinction in human output and help. Explicit v1 has no reservation pass.
+
+Measure local distances from hub to spawn. Keep route centres stable across
+detail/prop choices using the maximum supported bay envelope. Plan protected
+regions around movable, vertical and objective gameplay features before
+allocating stations. Keep reserved cargo bays even without cargo so changing
+density cannot reroll structure. Reject contradictory blockout overrides;
+other explicit feature values take priority over detail-level defaults.
+
+V2 wing pitch is 544u: maximum 384u strip plus two 72u cargo reserves
+and a 16u divider. Use a minimum 16u outside divider too. The graph stores
+hub-relative section limits for `layout-scan` after edits. Phase 2 checks
+continuous projected box spans on straight wings and the existing sampled
+player volume through the rest of the graph; non-box edits use conservative
+bounds. Replace the projection for curved sections before Phase 3 emission.
+Do not treat spatial diagnostics as proof of engine movement.
+
+Compiler probe on the v2 reactor: setting the MAP detail bit `0x08000000`
+on the 60 non-sealing cargo brushes and 36 spawn trim brushes retained
+579 compiled brushes and 1,887 faces, solid trim/cargo contents `0x8001`,
+and reduced VIS clusters 978 → 744. Apply only to those two v2 categories.
+No shell, structural partition or gameplay volume relies on the detail flag.

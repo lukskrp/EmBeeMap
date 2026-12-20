@@ -54,6 +54,7 @@ import { buildAssetIndex } from "./ops/uv-resolver";
 import { playtestCopyOp, playtestScoreOp } from "./ops/playtest";
 import { serializeProject } from "../../src/lib/projectFile";
 import { presetNames } from "./ops/layout-options";
+import { DETAIL_CHOICES } from "./ops/detail-options";
 import { ARCHITECTURE_KINDS } from "./ops/architecture";
 
 export interface ToolDef {
@@ -85,10 +86,10 @@ const WRITE = {
 export const TOOLS: ToolDef[] = [
   {
     name: "generate_map",
-    description: "Generate an enclosed project from a deterministic v1 layout. Specify out or dryRun: true. Optional compile verification must pass before writing.",
+    description: "Generate an enclosed project from a deterministic layout. Version 2 (default) builds width-aware shells and reports reservations. Profiles, pillars, ribs, utilities and lighting styles are planned only. Legacy version 1 rejects detailing. Specify out or dryRun: true. Optional compile verification must pass before writing.",
     inputSchema: { type: "object", additionalProperties: false, properties: {
-      layout: section({
-        version: { const: 1 }, name: s("map stem, 1..48 letters, digits, underscores or hyphens"),
+      layout: { ...section({
+        version: { type: "integer", enum: [1, 2], default: 2 }, name: s("map stem, 1..48 letters, digits, underscores or hyphens"),
         preset: { type: "string", enum: presetNames }, size: { type: "string", enum: ["small", "medium", "large"] },
         seed: count(0, 0xffffffff), floors: count(1, 3),
         layout: section({ rooms: { type: "integer", description: "3 per deck plus up to two bays per route per deck" },
@@ -99,7 +100,9 @@ export const TOOLS: ToolDef[] = [
           elevators: count(0, 2), waterReservoirs: count(0, 2), lethalShafts: count(0, 2) }),
         dressing: section({ crates: density, barrels: density, preferCorridors: b("place along corridor walls"),
           preserveTraversal: { const: true } }),
-      }),
+        detailing: section(Object.fromEntries(Object.entries(DETAIL_CHOICES).map(([key, choices]) =>
+          [key, { type: "string", enum: choices, default: choices[0] }]))),
+      }), not: { required: ["version", "detailing"], properties: { version: { const: 1 } } } },
       out: WRITE.out, dryRun: b("report without writing a project"),
       verifyCompile: b("verify with the locked three-stage compiler"),
       q3map2: s("compiler path for verifyCompile"), verifyWorkdir: s("working directory for verifyCompile"),

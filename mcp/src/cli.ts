@@ -51,6 +51,7 @@ import { playtestCopyOp, playtestScoreOp } from "./ops/playtest";
 import { parseRecipe, runRecipeSteps, RecipeStepError, type RecipeStepResult } from "./ops/recipe";
 import { architecturePlaceOp, generateMapOp, layoutScanOp } from "./ops/generation";
 import { presetNames } from "./ops/layout-options";
+import { DETAIL_CHOICES } from "./ops/detail-options";
 import { ARCHITECTURE_PARAMS } from "./ops/architecture";
 import { stampPlaceOp, mirrorBrushesOp } from "./ops/stamp";
 import { snapshotSaveOp, snapshotListOp, snapshotRestoreOp, snapshotDeleteOp } from "./ops/snapshots";
@@ -121,7 +122,20 @@ function usageError(message: string): never {
   throw new CodedError("USAGE", message);
 }
 
-const generateUsage = "generate-map [--layout file.json] [--preset ID] [--name NAME] [--seed N] [--size small|medium|large] [--floors N] [--rooms N] [--routes N] [--crates none|low|medium|high] [--barrels none|low|medium|high] [--verify-compile] [--q3map2 PATH] [--verify-workdir DIR] (--out FILE | --stdout | --dry-run)";
+const detailFlags = {
+  "detail-level": "level",
+  "corridor-profile": "corridorProfile",
+  "corridor-width": "corridorWidth",
+  pillars: "pillars",
+  "ceiling-ribs": "ceilingRibs",
+  "utility-detail": "utilityDetail",
+  "lighting-style": "lightingStyle",
+} as const satisfies Record<string, keyof typeof DETAIL_CHOICES>;
+const detailUsage = Object.entries(detailFlags).map(([flag, key]) => `  [--${flag} ${DETAIL_CHOICES[key].join("|")}]`).join("\n");
+const planningNote = "Corridor width shapes the shell. The report shows planned space for profiles, pillars, ribs, utilities and lighting styles. These visual details are not built yet.";
+const generateUsage = `generate-map [--layout file.json] [--preset ID] [--name NAME] [--seed N] [--size small|medium|large] [--floors N] [--rooms N] [--routes N] [--crates none|low|medium|high] [--barrels none|low|medium|high]
+${detailUsage}
+  [--verify-compile] [--q3map2 PATH] [--verify-workdir DIR] (--out FILE | --stdout | --dry-run)`;
 const HELP: Record<string, string> = {
   "": `embee — headless CLI for EmBeeMap projects
 usage: embee [--json] <command> [options]
@@ -199,7 +213,12 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   inspect: "usage: embee [--json] inspect --project <file.embeemap.json>",
   "generate-map": `usage: embee [--json] ${generateUsage}
 Presets: ${presetNames.join(", ")}.
-CLI options override the v1 layout file. --routes sets layout.mainRoutes. Compiler options require --verify-compile.
+Layout version 2 is the default. Version 1 preserves legacy geometry and rejects detailing.
+CLI options override individual layout fields, including detailing. --routes sets layout.mainRoutes.
+Detail flags list the default first. Blockout requires a plain shell and neutral lighting.
+${planningNote}
+Auto width resolves per run; narrow, medium and wide reserve 128u, 224u and 384u clear respectively.
+Compiler options require --verify-compile.
 Example: embee generate-map --layout mcp/examples/imperial-reactor.json --dry-run --json`,
   "architecture-place": `usage: embee [--json] architecture-place --project <file> --part <inline JSON object> (--out F | --in-place | --stdout)
 Example part: '{"kind":"stairs","at":[1024,0,0],"steps":8}'
@@ -456,12 +475,18 @@ function generationLayout(opts: Record<string, unknown>): Record<string, unknown
     const section = asRecord(config[group]) ?? usageError(`${group} must be an object`);
     section[key === "routes" ? "mainRoutes" : key] = group === "layout" ? parseNumber(raw, `--${key}`) : raw;
   }
+  for (const [flag, key] of Object.entries(detailFlags)) {
+    if (opts[flag] === undefined) continue;
+    if (config.detailing === undefined) config.detailing = {};
+    const detailing = asRecord(config.detailing) ?? usageError("detailing must be an object");
+    detailing[key] = opts[flag];
+  }
   return config;
 }
 
 function generationCommand(cmd: string, opts: Record<string, unknown>): Envelope<Record<string, unknown>> {
   const allowed = cmd === "generate-map"
-    ? ["layout", "preset", "name", "seed", "size", "floors", "rooms", "routes", "crates", "barrels", "verify-compile", "q3map2", "verify-workdir", "out", "stdout", "dry-run"]
+    ? ["layout", "preset", "name", "seed", "size", "floors", "rooms", "routes", "crates", "barrels", ...Object.keys(detailFlags), "verify-compile", "q3map2", "verify-workdir", "out", "stdout", "dry-run"]
     : cmd === "architecture-place" ? ["project", "part", "out", "in-place", "stdout"] : ["project"];
   checkOpts(opts, cmd, allowed);
   for (const [key, value] of Object.entries(opts)) {
@@ -517,7 +542,7 @@ export function suggestCommand(cmd: string, candidates: string[]): string | null
 /** Shell completion scripts generated from the live command list. */
 export function completionScript(shell: string, commands: string[]): string {
   const list = commands.filter((c) => c && c !== "help").sort();
-  const flags = "--project --out --in-place --stdout --dry-run --format --sel --region --at --limit --help --json --bsp --map --assets --pk3 --q3map2 --verify-compile --verify-workdir --source-bsp --source-map --layout --preset --name --seed --size --floors --rooms --routes --crates --barrels --part";
+  const flags = "--project --out --in-place --stdout --dry-run --format --sel --region --at --limit --help --json --bsp --map --assets --pk3 --q3map2 --verify-compile --verify-workdir --source-bsp --source-map --layout --preset --name --seed --size --floors --rooms --routes --crates --barrels --part --" + Object.keys(detailFlags).join(" --");
   if (shell === "bash") {
     return `# embee bash completion: source this file or drop it in /etc/bash_completion.d/\n_embee() {\n  local cur cmds="${list.join(" ")}"\n  COMPREPLY=()\n  cur="\${COMP_WORDS[COMP_CWORD]}"\n  if [ "$COMP_CWORD" -eq 1 ]; then\n    COMPREPLY=( $(compgen -W "$cmds" -- "$cur") )\n  else\n    COMPREPLY=( $(compgen -W "${flags}" -- "$cur") )\n  fi\n  return 0\n}\ncomplete -F _embee embee\n`;
   }
@@ -1043,6 +1068,14 @@ async function main(): Promise<number> {
           if (d.path) console.log(`wrote ${d.path}`);
           const counts = asRecord(d.counts);
           if (counts) console.log(Object.entries(counts).map(([k, v]) => `${k}=${noteText(v)}`).join("  "));
+          const reservations = asRecord(d.reservations);
+          if (reservations && Array.isArray(reservations.runs)) {
+            console.log(`Reservations (${reservations.stage}): ${reservations.runs.length} runs, ${Array.isArray(reservations.exclusions) ? reservations.exclusions.length : 0} exclusions.`);
+            console.log(planningNote);
+            for (const { id, role, detail, clearWidth, shellWidth } of reservations.runs) {
+              console.log(`  ${id} (${role}): ${detail.corridorWidth}, clear ${clearWidth}u, shell ${shellWidth}u; ${detail.level}, ${detail.corridorProfile}, pillars=${detail.pillars}, ribs=${detail.ceilingRibs}, utilities=${detail.utilityDetail}, lighting=${detail.lightingStyle}`);
+            }
+          }
           const diagnostics = asRecord(d.diagnostics) ?? (cmd === "layout-scan" ? d : null);
           if (diagnostics) {
             const { mode, spawns, movers, hazards, routesChecked, routesClear } = diagnostics;

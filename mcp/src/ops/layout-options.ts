@@ -1,4 +1,5 @@
 import { CodedError } from "../envelope";
+import { BLOCKOUT, DETAIL_CHOICES, type DetailOptions } from "./detail-options";
 
 // Each profile supplies defaults, never constraints on explicit overrides.
 const profiles = {
@@ -13,7 +14,8 @@ const profiles = {
   "hangar-complex":        { floors: 1, routes: 4, color: "light", doors: "automatic-double", size: "large" },
   "vertical-stronghold":   { floors: 3, routes: 2, color: "green", doors: "button", elevators: 2, pit: 1 },
 };
-export const presetNames = Object.keys(profiles);
+export type Preset = keyof typeof profiles;
+export const presetNames = Object.keys(profiles) as Preset[];
 type Profile = { floors: number; routes: number; color: string; doors: string;
   water?: number; pit?: number; elevators?: number; curves?: boolean; size?: string };
 
@@ -24,10 +26,26 @@ function options(value: unknown, group: string, keys: string): Record<string, un
   for (const k of Object.keys(value)) if (!keys.split(" ").includes(k)) usage(`unknown ${group} option: ${k}`);
   return value as Record<string, unknown>;
 }
-function choice(v: unknown, fallback: string, keys: string[], label: string) {
+function choice<T extends string>(v: unknown, fallback: T, keys: readonly T[], label: string): T {
   if (v === undefined) return fallback;
-  if (typeof v !== "string" || !keys.includes(v)) usage(`${label} must be one of ${keys.join(", ")}`);
-  return v;
+  if (typeof v !== "string" || !(keys as readonly string[]).includes(v)) usage(`${label} must be one of ${keys.join(", ")}`);
+  return v as T;
+}
+function detailOptions(value: unknown): DetailOptions {
+  const keys = Object.keys(DETAIL_CHOICES) as (keyof DetailOptions)[];
+  const raw = options(value, "detailing", keys.join(" "));
+  const detail = Object.fromEntries(keys.map(key => {
+    const choices = DETAIL_CHOICES[key];
+    return [key, choice(raw[key], choices[0], choices, `detailing.${key}`)];
+  })) as DetailOptions;
+  if (detail.level === "blockout") {
+    for (const key of Object.keys(BLOCKOUT) as (keyof typeof BLOCKOUT)[]) {
+      if (detail[key] !== "auto" && detail[key] !== BLOCKOUT[key]) {
+        usage(`detailing.${key} must be auto or ${BLOCKOUT[key]} for blockout`);
+      }
+    }
+  }
+  return detail;
 }
 function integer(v: unknown, fallback: number, min: number, max: number, label: string) {
   if (v === undefined) return fallback;
@@ -40,10 +58,12 @@ function flag(v: unknown, fallback: boolean, label: string) {
   return v;
 }
 export function layoutOptions(input: unknown) {
-  const o = options(input, "layout file", "version name preset seed size floors layout architecture gameplay dressing");
-  integer(o.version, 1, 1, 1, "version");
+  const o = options(input, "layout file", "version name preset seed size floors layout architecture gameplay dressing detailing");
+  const version = integer(o.version, 2, 1, 2, "version");
+  if (version === 1 && Object.hasOwn(o, "detailing")) usage("detailing requires layout version 2");
+  const detailing = detailOptions(o.detailing);
   const preset = choice(o.preset, "imperial-facility", presetNames, "preset");
-  const p: Profile = profiles[preset as keyof typeof profiles];
+  const p: Profile = profiles[preset];
   const name = o.name === undefined ? preset.replaceAll("-", "_") : o.name;
   if (typeof name !== "string" || !/^[a-zA-Z0-9_-]{1,48}$/.test(name)) usage("invalid map name (1..48 letters, digits, _ or -)");
   const floors = integer(o.floors, p.floors, 1, 3, "floors");
@@ -65,7 +85,7 @@ export function layoutOptions(input: unknown) {
   const pits = integer(g.lethalShafts, p.pit ?? 0, 0, 2, "lethalShafts");
   const catwalks = flag(a.catwalks, pits > 0, "catwalks");
   return {
-    name, preset, floors, main, routes, stairs, ramps, lifts, pits, catwalks, color: p.color,
+    version, detailing, name, preset, floors, main, routes, stairs, ramps, lifts, pits, catwalks, color: p.color,
     seed: integer(o.seed, 1, 0, 0xffffffff, "seed"),
     size: choice(o.size, p.size ?? "medium", ["small", "medium", "large"], "size"),
     rooms: integer(l.rooms, 3 * floors + routes, 3 * floors, (3 + routes * 2) * floors, "rooms"),

@@ -84,11 +84,12 @@ export function generateMapOp(a: GenerateArgs): Result {
   if (!a.verifyCompile && (a.q3map2 !== undefined || a.verifyWorkdir !== undefined))
     usage("compiler options require --verify-compile");
   const options = layoutOptions(a.layout);
-  const { doc, counts, graph } = facility(options);
+  const { doc, counts, graph, reservations } = facility(options);
   const file = project(doc);
   const validation = validateNow(file);
   const scan = scanLayout(doc, graph);
-  const data = { kind: "generate-map", mapName: doc.mapName, options, graph, diagnostics: scan,
+  if (reservations) scan.errors.push(...reservations.errors);
+  const data = { kind: "generate-map", mapName: doc.mapName, options, graph, reservations, diagnostics: scan,
     counts: { ...counts, brushes: doc.worldBrushes.length, entities: doc.entities.length } };
   if (scan.errors.length || validation.errors.length)
     return { ok: false, code: "VALIDATION", error: [...scan.errors, ...validation.errors.map(e => e.message)].join("; "), data, validation };

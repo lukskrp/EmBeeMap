@@ -6,12 +6,12 @@ import { architecture } from "./architecture";
 import { gameplay } from "./gameplay";
 import type { LayoutOptions } from "./layout-options";
 import type { LayoutGraph } from "./layout-scan";
+import { type cargoPlan, lanePitch, planWings, portalWidth as portal } from "./corridor-plan";
 
 type Point = [number, number, number];
 type Rect = [number, number, number, number];
 const deck = 256, slab = 16, hall = 768;
 const signs = [-1, 1];
-const portal = 160;
 
 /** Split a horizontal slab around an opening. No overlapping sealing box
  * behind doors, stairheads, lift platforms or the reactor pit. */
@@ -25,8 +25,9 @@ function subtract([x, y, X, Y]: Rect, [a, b, A, B]: Rect): Rect[] {
 function plan(o: LayoutOptions) {
   const run = o.size === "small" ? 768 : o.size === "large" ? 1280 : 1024;
   const end = hall + run, X = end + 768, landing = end + 128;
-  const lanes = [416, -416, 928, -928].slice(0, o.routes);
-  const rim = Math.max(...lanes.map(Math.abs)) + 256, Y = rim + 256;
+  const pitch = o.version === 1 ? 512 : lanePitch;
+  const lanes = [416, -416, 416 + pitch, -416 - pitch].slice(0, o.routes);
+  const rim = Math.max(...lanes.map(Math.abs)) + (o.version === 1 ? 256 : pitch / 2 + 8), Y = rim + 256;
   const graph: LayoutGraph = { nodes: [], edges: [] };
   const holes: Rect[][] = Array.from({ length: o.floors }, () => []);
   const flights: { at: Point; kind: string }[] = [];
@@ -92,11 +93,28 @@ function plan(o: LayoutOptions) {
     link(base(start, s), node(`spawn_${s < 0 ? 1 : 2}_${i}`, at));
     return { s, at };
   }));
-  return { graph, holes, flights, lifts, pits, spawns, run, end, X, lanes, rim, Y };
+  const wings = planWings(o, lanes, hall, run, rim, deck);
+  const reservations = o.version === 1 ? null : {
+    stage: "planning",
+    exclusions: [
+      ...flights.map(({ kind, at }) => ({ kind, at, size: [run, 192, deck + 160] })),
+      ...lifts.map(({ at }) => ({ kind: "lift-and-controls", at, size: [240, 240, deck + 160] })),
+      ...pits.map(({ x, y, r }) => ({ kind: "shaft-rim", at: [x, y, 0], size: [2 * r + 64, 2 * r + 64, o.floors * deck] })),
+      ...spawns.map(({ at }) => ({ kind: "spawn", at, size: [64, 64, 128] })),
+      { kind: "objective-use", at: [640, -176, last * deck], size: [128, 128, 160] },
+    ],
+    runs: wings.flat().flatMap(w => w.corridors.map(c => ({ ...c.section!, cargo: c.cargo }))),
+    galleryCargo: wings.flat().flatMap(w => w.galleryCargo),
+    errors: wings.flat().flatMap(w => w.partition!.errors),
+  };
+  if (reservations) graph.corridors = reservations.runs.map(({ id, origin, sign, sections }) => ({
+    id, origin, sign, sections: sections.map(({ kind, start, end, requiredWidth }) => ({ kind, start, end, requiredWidth })),
+  }));
+  return { graph, holes, flights, lifts, pits, spawns, run, end, X, lanes, rim, Y, wings, reservations };
 }
 
 export function facility(o: LayoutOptions) {
-  const { graph, holes, flights, lifts, pits, spawns, run, end, X, lanes, rim, Y } = plan(o);
+  const { graph, holes, flights, lifts, pits, spawns, run, end, X, lanes, rim, Y, wings, reservations } = plan(o);
   const top = deck * o.floors - slab;
   const doc: MapDoc = {
     mapName: o.name, worldspawn: { classname: "worldspawn", message: o.name, sky: "skies/yavin", ambient: "18" },
@@ -108,6 +126,11 @@ export function facility(o: LayoutOptions) {
   const counts: Record<string, number> = { rooms: 3 * o.floors, crates: 0, barrels: 0 };
   const count = (k: string) => { counts[k] = (counts[k] ?? 0) + 1; };
   const box = (a: Point, b: Point, texture = wall) => { doc.worldBrushes.push(boxBrush(a, b, texture)); };
+  function detail(brush: MapDoc["worldBrushes"][number]) {
+    // MAP compile hint only. These brushes do not seal or partition the map.
+    if (o.version === 2) for (const plane of brush.planes) plane.contents = (plane.contents ?? 0) | 0x08000000;
+    doc.worldBrushes.push(brush);
+  }
   function solid(kind: string, at: Point, params: Record<string, unknown>) {
     doc.worldBrushes.push(...architecture({ kind, at, texture: wall, ...params }));
     count(kind);
@@ -134,38 +157,17 @@ export function facility(o: LayoutOptions) {
   for (const [i, { x, y, r }] of pits.entries()) {
     kit("shaft", `pit${i}`, [x, y, -slab], { length: 2 * r, width: 2 * r, height: 768 });
   }
-  let state = o.seed;
-  function random() {
-    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
-    return state / 4294967296;
-  }
-  // Shuffle bay locations once, independently of dressing. Changing cargo
-  // density must never rearrange structural partitions.
-  const slots = Array.from({ length: 2 * o.routes * o.floors }, (_, i) => i);
-  for (let i = slots.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [slots[i], slots[j]] = [slots[j], slots[i]];
-  }
-  const bays = new Set(slots.slice(0, o.rooms - counts.rooms));
-  // Reserve the entire centre strip and both door approaches. Only select
-  // distinct slots along the walls; never retry random occupied positions.
-  function dress(x: number, y: number, z: number) {
-    const slots: Point[] = [];
-    for (const s of signs) for (const dx of [-144, -48, 48, 144]) slots.push([x + dx, y + s * 192, z]);
-    for (const k of ["crates", "barrels"] as const) {
-      const n = ["none", "low", "medium", "high"].indexOf(o[k]);
-      for (let i = 0; i < n; i++) {
-        const at = slots.splice(Math.floor(random() * slots.length), 1)[0];
-        doc.worldBrushes.push(...buildBrickBrushes(at, brickDef(k === "crates" ? "crate" : "barrel"), accent));
-        count(k);
-      }
+  function dress(cargo: ReturnType<typeof cargoPlan>) {
+    for (const { kind, at } of cargo) {
+      buildBrickBrushes(at, brickDef(kind === "crates" ? "crate" : "barrel"), accent).forEach(detail);
+      count(kind);
     }
   }
   // A bulkhead is three solids with an actual opening, never a wall hidden
   // behind a mover. All dimensions below are clear interior dimensions.
-  function bulkhead(x: number, y: number, z: number, width: number, pockets = false) {
+  function bulkhead(x: number, y: number, z: number, width: number, pockets = false, inside = 496) {
     for (const s of signs) {
-      const a = y + s * width / 2, b = y + s * 248;
+      const a = y + s * width / 2, b = y + s * inside / 2;
       for (const [lo, hi] of pockets ? [[-16, -8], [8, 16]] : [[-8, 8]]) {
         box([x + lo, Math.min(a, b), z], [x + hi, Math.max(a, b), z + 240]);
       }
@@ -182,13 +184,21 @@ export function facility(o: LayoutOptions) {
       light(s * (end + 320), 0, z);
       light(s * 496, 0, z);
       // Fill the spine between independent routes; retain clear end galleries.
-      const sorted = [...lanes].sort((a, b) => a - b);
-      let prev = -rim;
-      const divider = (a: number, b: number) => {
-        if (b > a) box([x - run / 2 - 8, a, z], [x + run / 2 + 8, b, z + 240]);
-      };
-      for (const y of sorted) { divider(prev, y - 248); prev = y + 248; }
-      divider(prev, rim);
+      const wing = wings[f][s < 0 ? 0 : 1];
+      if (wing.partition) {
+        for (const w of wing.partition.walls) {
+          const a = s * (hall + w.start), b = s * (hall + w.end);
+          box([Math.min(a, b), w.low, z], [Math.max(a, b), w.high, z + 240]);
+        }
+      } else {
+        const sorted = [...lanes].sort((a, b) => a - b);
+        let prev = -rim;
+        const divider = (a: number, b: number) => {
+          if (b > a) box([x - run / 2 - 8, a, z], [x + run / 2 + 8, b, z + 240]);
+        };
+        for (const y of sorted) { divider(prev, y - 248); prev = y + 248; }
+        divider(prev, rim);
+      }
       for (const side of signs) {
         const y = side * (rim + 128);
         const flight = flights.find(t => t.at[0] === x && t.at[1] === y && (t.at[2] === z || t.at[2] + deck === z));
@@ -203,30 +213,30 @@ export function facility(o: LayoutOptions) {
         const frame = s * (end + 16);
         for (const d of signs) {
           const jamb = y + d * (o.spawnOpening / 2 + 8);
-          box([frame - 8, jamb - 8, z], [frame + 8, jamb + 8, z + 160], trim);
+          detail(boxBrush([frame - 8, jamb - 8, z], [frame + 8, jamb + 8, z + 160], trim));
         }
-        box([frame - 8, y - o.spawnOpening / 2 - 16, z + 160],
-          [frame + 8, y + o.spawnOpening / 2 + 16, z + 176], trim);
+        detail(boxBrush([frame - 8, y - o.spawnOpening / 2 - 16, z + 160],
+          [frame + 8, y + o.spawnOpening / 2 + 16, z + 176], trim));
         light(s * (end + 80), y, z, s < 0 ? "0.35 0.9 0.7" : "1 0.42 0.32");
-        if (o.preset === "temple-interior") {
+        if (o.version === 1 && o.preset === "temple-interior") {
           solid("arch", [s * (hall + 112), y, z], { length: 48, width: 336, height: 224,
             thickness: 32, segments: 12, texture: "textures/kenney/light_wall" });
         }
         if (o.doors !== "none") kit("door", `gate_${f}_${s < 0 ? "w" : "e"}_${i}`,
           [s * hall, y, z], { width: portal, height: 160, mode: o.doors });
-        const chamber = bays.has((2 * f + (s > 0 ? 1 : 0)) * o.routes + i);
+        const { chamber, section, cargo } = wing.corridors[i];
         if (chamber) {
           // A wider central bay between narrower necks.
-          for (const d of signs) bulkhead(x + d * 240, y, z, 256);
+          for (const d of signs) bulkhead(x + d * 240, y, z, 256, false, section?.bayWidth);
           count("rooms");
         }
         light(x, y, z);
-        if (o.preferCorridors) dress(x, y, z);
+        dress(cargo);
         if (f === 0 && i === 0 && (s < 0 ? o.water >= 1 : o.water >= 2)) {
           kit("water", `pool_${s < 0 ? "w" : "e"}`, [x, y, z], { length: 464, width: 304, height: 112 });
         }
       }
-      if (!o.preferCorridors) dress(s * (end + 368), rim - 128, z);
+      dress(wing.galleryCargo);
     }
     for (const s of signs) {
       light(0, s * 400, z, f === 0 ? "0.3 0.7 1" : "1 0.55 0.3");
@@ -274,5 +284,5 @@ export function facility(o: LayoutOptions) {
     }
     doc.entities.push(ent);
   }
-  return { doc, counts, graph };
+  return { doc, counts, graph, reservations };
 }

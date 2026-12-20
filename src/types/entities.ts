@@ -125,6 +125,11 @@ export interface MapDoc {
   layoutGraph?: {
     nodes: { id: string; at: [number, number, number] }[];
     edges: { from: string; to: string; via?: [number, number, number][]; kind?: string }[];
+    /** Straight wing design widths retained for checking later edits. */
+    corridors?: {
+      id: string; origin: [number, number, number]; sign: number;
+      sections: { kind: string; start: number; end: number; requiredWidth: number }[];
+    }[];
   };
   worldspawn: Record<string, string>;
   worldBrushes: Brush[];

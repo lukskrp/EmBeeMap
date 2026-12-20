@@ -1,6 +1,7 @@
 import { facePolygon, orientedPlanes, type V3 } from "../../../src/lib/paint";
 import { unionBBox } from "../../../src/lib/gizmo";
 import type { Brush, EntityInstance, MapDoc } from "../../../src/types/entities";
+import { checkSections } from "./section-check";
 
 export type LayoutGraph = NonNullable<MapDoc["layoutGraph"]>;
 
@@ -270,8 +271,12 @@ export function scanLayout(doc: MapDoc, graph: LayoutGraph | undefined = doc.lay
       if (issue) warnings.push(`straight lane ${spawns[0].id} -> ${s.id}: ${issue}`);
     }
   }
+  const corridors = graph?.corridors;
+  const clearance = corridors ? checkSections(doc, corridors) : null;
+  if (clearance) errors.push(...clearance.errors);
   return {
     errors, warnings, mode: graph ? "static-graph" : "static-spawn-lanes",
+    ...(clearance ? { sections: clearance.measurements } : {}),
     spawns: spawns.length, movers: movers.length, hazards: volumes.filter(v => v.kind === "hazard").length,
     links: links.length, routesChecked: checked, routesClear: clear, travelOverlaps,
     reachableNodes: graph ? reached.size : null, sampleSpacing: 8,

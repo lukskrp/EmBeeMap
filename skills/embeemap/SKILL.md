@@ -308,7 +308,9 @@ overlaps · `F` face snap · `X` Build/Cut · `T` In/Out · `R`+wheel rotate 30�
 ## Enclosed map generation
 
 Start from `mcp/examples/imperial-reactor.json` or a preset (`generate-map
---help`). Translate intent into the v1 layout fields in `mcp/README.md`.
+--help`). Translate intent into the v2 layout fields in `mcp/README.md`.
+Use `detailing` (or the matching flags) for corridor width, profile, pillars,
+ribs, utilities and lighting; `version: 1` only reproduces legacy maps.
 Use `generate_map` with `layout` and `dryRun: true`, inspect `data.graph`,
 `counts` and `diagnostics`, then request `out` and `verifyCompile: true`.
 Use the same seed for revisions. Keep starting exits broad and cargo off
