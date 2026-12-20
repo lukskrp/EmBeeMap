@@ -42,6 +42,7 @@ import {
   validateNow,
 } from "./ops/common";
 import { parseRecipe, runRecipeSteps, RecipeStepError } from "./ops/recipe";
+import { architecturePlaceOp, generateMapOp, layoutScanOp } from "./ops/generation";
 import { selectionSaveOp, selectionListOp, selectionDeleteOp, selectionSaveArgs } from "./ops/selections";
 import { snapshotSaveOp, snapshotListOp, snapshotRestoreOp, snapshotDeleteOp } from "./ops/snapshots";
 import { waypointAddOp, waypointDeleteOp, waypointLinkOp, waypointListOp, waypointValidateOp } from "./ops/waypoints";
@@ -52,6 +53,8 @@ import { verifyCompile } from "./ops/compile-verify";
 import { buildAssetIndex } from "./ops/uv-resolver";
 import { playtestCopyOp, playtestScoreOp } from "./ops/playtest";
 import { serializeProject } from "../../src/lib/projectFile";
+import { presetNames } from "./ops/layout-options";
+import { ARCHITECTURE_KINDS } from "./ops/architecture";
 
 export interface ToolDef {
   name: string;
@@ -60,6 +63,7 @@ export interface ToolDef {
     type: "object";
     properties: Record<string, unknown>;
     required?: string[];
+    additionalProperties?: boolean;
   };
 }
 
@@ -69,12 +73,58 @@ const vec = (description: string) => ({ type: "array", items: { type: "number" }
 const rectSchema = { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4, description: "u0,v0,u1,v1 in world units (snapped to 8)" };
 
 const PROJECT = s("absolute or relative path to a .embeemap.json project (source of truth)");
+const density = { type: "string", enum: ["none", "low", "medium", "high"] };
+const doorModes = ["automatic-double", "automatic", "button"];
+const count = (minimum: number, maximum: number) => ({ type: "integer", minimum, maximum });
+const section = (properties: Record<string, unknown>) => ({ type: "object", additionalProperties: false, properties });
 const WRITE = {
   out: s("write to a NEW file at this path (copies-first)"),
   inPlace: b("explicitly overwrite the input project; mutually exclusive with out"),
 };
 
 export const TOOLS: ToolDef[] = [
+  {
+    name: "generate_map",
+    description: "Generate an enclosed project from a deterministic v1 layout. Specify out or dryRun: true. Optional compile verification must pass before writing.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {
+      layout: section({
+        version: { const: 1 }, name: s("map stem, 1..48 letters, digits, underscores or hyphens"),
+        preset: { type: "string", enum: presetNames }, size: { type: "string", enum: ["small", "medium", "large"] },
+        seed: count(0, 0xffffffff), floors: count(1, 3),
+        layout: section({ rooms: { type: "integer", description: "3 per deck plus up to two bays per route per deck" },
+          mainRoutes: count(1, 4), alternativeRoutes: count(0, 3), spawnOpeningScale: { type: "number", minimum: 1, maximum: 2.5 } }),
+        architecture: section({ stairs: b("stepped access"), ramps: b("sloped access"), curvedCorridors: b("hub arcs"),
+          circularChambers: b("central rings and columns"), catwalks: b("middle deck crossing") }),
+        gameplay: section({ doors: { type: "string", enum: [...doorModes, "none"] },
+          elevators: count(0, 2), waterReservoirs: count(0, 2), lethalShafts: count(0, 2) }),
+        dressing: section({ crates: density, barrels: density, preferCorridors: b("place along corridor walls"),
+          preserveTraversal: { const: true } }),
+      }),
+      out: WRITE.out, dryRun: b("report without writing a project"),
+      verifyCompile: b("verify with the locked three-stage compiler"),
+      q3map2: s("compiler path for verifyCompile"), verifyWorkdir: s("working directory for verifyCompile"),
+    } },
+  },
+  {
+    name: "architecture_place",
+    description: "Add one parametric architecture kit at a world anchor. Specify out or inPlace: true.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {
+      project: PROJECT, ...WRITE, part: {
+        type: "object", required: ["kind", "at"],
+        description: "Kit with world anchor, optional yaw and texture, plus kind-specific dimensions. Example: {kind:'stairs', at:[1024,0,0], steps:8}.",
+        properties: { kind: { type: "string", enum: [...ARCHITECTURE_KINDS, "door", "elevator", "water", "death", "shaft"] },
+          at: vec("bottom center [x,y,z]; shaft uses top"), id: s("required unique gameplay kit stem"),
+          mode: { type: "string", enum: doorModes }, texture: s("geometry material"),
+          ...Object.fromEntries(["yaw", "length", "width", "height", "radius", "segments", "steps", "angle", "start",
+            "thickness", "openingWidth", "openingHeight", "speed", "wait"].map(k => [k, { type: "number" }])) },
+      },
+    }, required: ["project", "part"] },
+  },
+  {
+    name: "layout_scan",
+    description: "Read-only static layout diagnostics for clearance, traversal, hazards and entity wiring.",
+    inputSchema: { type: "object", additionalProperties: false, properties: { project: PROJECT }, required: ["project"] },
+  },
   {
     name: "project_pack",
     description: "Build a GameData-ready .pk3 from the project (siege + arena + both teamconfigs + bundled CC0 textures + generated skies + botroutes/<map>.wnt when waypoints exist). Pass the compiled BSP path to include maps/<name>.bsp. Refuses on validation errors.",
@@ -779,7 +829,35 @@ function writeOp(
 
 /** Dispatch one tool call. Always returns the shared envelope. */
 export function callTool(name: string, args: Record<string, unknown>): Envelope<unknown> {
+  // The stdio server dispatches directly, without a JSON Schema validator.
+  const schema = TOOLS.find((tool) => tool.name === name)?.inputSchema;
+  if (schema?.additionalProperties === false) {
+    for (const [key, value] of Object.entries(args)) {
+      if (!Object.hasOwn(schema.properties, key)) throw new CodedError("USAGE", `${name}: unknown option ${key}`);
+      const { type } = schema.properties[key] as { type: string };
+      if (typeof value !== type || value === null || Array.isArray(value) || (typeof value === "string" && !value.trim())) {
+        throw new CodedError("USAGE", `${name}: ${key} must be ${type === "string" ? "a non-empty string" : `of type ${type}`}`);
+      }
+    }
+    for (const key of schema.required ?? []) {
+      if (!Object.hasOwn(args, key)) throw new CodedError("USAGE", `${name}: ${key} is required`);
+    }
+  }
   switch (name) {
+    case "generate_map": {
+      if (args.dryRun && args.verifyCompile) throw new CodedError("USAGE", "verifyCompile cannot be combined with dryRun");
+      if (!args.verifyCompile && (args.q3map2 || args.verifyWorkdir)) throw new CodedError("USAGE", "q3map2 and verifyWorkdir require verifyCompile");
+      if (!!args.out === !!args.dryRun) throw new CodedError("USAGE", "generate_map requires exactly one of out or dryRun: true");
+      return generateMapOp({
+        layout: args.layout, out: str(args.out), dryRun: args.dryRun === true,
+        verifyCompile: args.verifyCompile === true, q3map2: str(args.q3map2), verifyWorkdir: str(args.verifyWorkdir),
+      });
+    }
+    case "architecture_place": {
+      const target = writeTarget(args, name);
+      return architecturePlaceOp(load(args), args.part, target);
+    }
+    case "layout_scan": return layoutScanOp(load(args));
     case "project_pack": {
       const out = str(args["out"]);
       if (!out) throw new CodedError("USAGE", "out is required");
@@ -864,16 +942,16 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       if (args["dryRun"] === true && (args["out"] !== undefined || args["inPlace"] === true)) {
         throw new CodedError("USAGE", "mirror_brushes: dryRun takes no write target (drop out/inPlace)");
       }
-      const buildArgs = (proj: ReturnType<typeof load>) => ({
+      const buildArgs = () => ({
         region: args["region"],
         sel: str(args["sel"]),
         axis: args["axis"],
       });
       if (args["dryRun"] === true) {
         const proj = load(args);
-        return previewOp(proj, (p) => mirrorBrushesOp(p, buildArgs(p)));
+        return previewOp(proj, (p) => mirrorBrushesOp(p, buildArgs()));
       }
-      return writeOp(args, name, (proj) => mirrorBrushesOp(proj, buildArgs(proj)));
+      return writeOp(args, name, (proj) => mirrorBrushesOp(proj, buildArgs()));
     }
     case "paint_faces": {
       const to = str(args["to"]);
@@ -1632,7 +1710,7 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       const proj = load(args);
       try {
         const summary = snapshotRestoreOp(proj, target, snapName);
-        const dest = target.kind === "in-place" ? project : target.path;
+        const dest = target.kind === "file" ? target.path : project;
         return {
           ok: true, data: summary,
           error: null, code: null, validation: validateNow(loadProjectFile(dest).file),

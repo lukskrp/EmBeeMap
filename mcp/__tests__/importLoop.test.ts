@@ -822,7 +822,12 @@ describe.skipIf(!(process.env["EMBEE_VERIFY_COMPILE"] === "1" && binOk))(
         expect(Number((compare["patches"] as Rec)["compiledType2"])).toBeGreaterThanOrEqual(1);
         const bounds = compare["bounds"] as Rec;
         expect(bounds["withinTolerance"]).toBe(true);
-        expect(Number(bounds["maxDelta"])).toBeLessThanOrEqual(0.5);
+        // Raw plane points include the outside of the 16u shell. Compare
+        // drawvert bounds with the original BSP, not with those plane points.
+        expect(bounds).toMatchObject({ mode: "containment", tolerance: 0.5, maxDelta: 16 });
+        const original = run(["bsp-scan", "--bsp", copyBsp("mixed", dir), "--json"]);
+        expect(original.status).toBe(0);
+        expect(bounds["compiled"]).toEqual(envelopeOf(original).data!["bounds"]);
         expect(compare["doublePrefixShaders"]).toEqual([]);
         const staged = compile["staged"] as Rec;
         expect(Number(staged["shaders"])).toBeGreaterThanOrEqual(1);

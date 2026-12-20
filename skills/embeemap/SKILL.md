@@ -305,6 +305,20 @@ overlaps · `F` face snap · `X` Build/Cut · `T` In/Out · `R`+wheel rotate 30�
 - Never hand-edit `.map`/`.siege` text: change the project, re-export.
 - Never vendor base-JKA assets; CC0/generated or user-scanned only.
 
+## Enclosed map generation
+
+Start from `mcp/examples/imperial-reactor.json` or a preset (`generate-map
+--help`). Translate intent into the v1 layout fields in `mcp/README.md`.
+Use `generate_map` with `layout` and `dryRun: true`, inspect `data.graph`,
+`counts` and `diagnostics`, then request `out` and `verifyCompile: true`.
+Use the same seed for revisions. Keep starting exits broad and cargo off
+unless requested. Leave at least one vertical connector between each deck.
+`architecture_place` adds parametric geometry and wired kits; its recipe
+name is `architecture-place`. Reserve openings and travel before adding
+movers. Re-run `layout_scan` and `project_validate` after edits. Use the
+matching compiled BSP in `project_pack`; playtest movement and objectives
+in MBII. Static path checks assume functioning movers.
+
 ## Automation (CLI/MCP — Phase 1+, extends this doc)
 
 Planned machine surface, same rules as above: `validate`, `inspect`,
@@ -317,7 +331,7 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 `teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
 `pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query`, `entity-query`, `support-scan`, `enclosure-scan`, `light-scan`, `dressing-follow`, `align-brushes`, `distribute-brushes`, `array-place`, `pack-readiness`, `project-diff`, `capture-zone` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
 `teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`, `dressing_follow`, `align_brushes`, `distribute_brushes`, `array_place`, `pack_readiness`, `project_diff`, `capture_zone`, `bsp_import`, `bsp_scan`).
-64 tools total. Headless import + agent loop: `bsp_scan` (census) →
+67 tools total. Headless import + agent loop: `bsp_scan` (census) →
 `bsp_import` / `run --source-bsp` (hash-verified convert, UV/origin/canonical
 stages, validation in the envelope) → `project_validate` → edit tools →
 `map_export` / `siege_export` → `--verify-compile` → `project_pack`.

@@ -69,8 +69,12 @@ strengthened (superset only), never weakened.
   pre-check. Artifacts live in an ephemeral scratch dir (or
   `--verify-workdir`); no BSP bytes/hashes in goldens (ctime/lightmap
   nondeterminism). Census compare only: patch face-type 2 survived, bounds
-  within 0.5u, no `textures/textures/…` shaders (prefix-strip proof via
+  within 0.5u of the source BSP when supplied, no `textures/textures/…` shaders (prefix-strip proof via
   `bsp-scan`).
+  For `.map` input the document's plane points include hidden exterior faces:
+  check containment with 0.5u tolerance, reporting raw `maxDelta` separately.
+  The mixed regression checks the 16u shell and exact drawvert bounds against
+  its original BSP snapshot.
 
 ## 4. Pure UV resolver (`--assets` / `--pk3`)
 

@@ -24,7 +24,7 @@ export function snapshotDirOf(projectPath: string): string {
 
 export function snapshotSaveOp(projectPath: string, name: string): Record<string, unknown> {
   const clean = checkName(name);
-  const proj = loadProjectFile(projectPath); // validates the source project
+  loadProjectFile(projectPath); // validates the source project
   const dir = snapshotDirOf(projectPath);
   mkdirSync(dir, { recursive: true });
   const path = join(dir, `${clean}.embeemap.json`);

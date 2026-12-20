@@ -45,10 +45,13 @@ import { waypointAddOp, waypointDeleteOp, waypointLinkOp, waypointListOp, waypoi
 import { overlayScoreOp } from "./ops/overlay";
 import { bspScanOp } from "./ops/bsp";
 import { bspImportOp, buildImportedProject, type ImportedProject } from "./ops/bsp-import";
-import { verifyCompile, type CompileVerifyResult } from "./ops/compile-verify";
+import { verifyCompile as runCompileVerification, type CompileVerifyResult } from "./ops/compile-verify";
 import { buildAssetIndex } from "./ops/uv-resolver";
 import { playtestCopyOp, playtestScoreOp } from "./ops/playtest";
 import { parseRecipe, runRecipeSteps, RecipeStepError, type RecipeStepResult } from "./ops/recipe";
+import { architecturePlaceOp, generateMapOp, layoutScanOp } from "./ops/generation";
+import { presetNames } from "./ops/layout-options";
+import { ARCHITECTURE_PARAMS } from "./ops/architecture";
 import { stampPlaceOp, mirrorBrushesOp } from "./ops/stamp";
 import { snapshotSaveOp, snapshotListOp, snapshotRestoreOp, snapshotDeleteOp } from "./ops/snapshots";
 import { CodedError, type Envelope } from "./envelope";
@@ -63,7 +66,7 @@ type GlobalFlags = { json: boolean; help: boolean };
 
 function parseArgs(argv: string[]): { cmd: string; rest: string[]; flags: GlobalFlags; opts: Record<string, string | true | string[]> } {
   const rest: string[] = [];
-  const opts: Record<string, string | true | string[]> = {};
+  const opts: Record<string, string | true | string[]> = Object.create(null);
   let json = false;
   let help = false;
   const setOpt = (key: string, value: string | true) => {
@@ -118,11 +121,15 @@ function usageError(message: string): never {
   throw new CodedError("USAGE", message);
 }
 
+const generateUsage = "generate-map [--layout file.json] [--preset ID] [--name NAME] [--seed N] [--size small|medium|large] [--floors N] [--rooms N] [--routes N] [--crates none|low|medium|high] [--barrels none|low|medium|high] [--verify-compile] [--q3map2 PATH] [--verify-workdir DIR] (--out FILE | --stdout | --dry-run)";
 const HELP: Record<string, string> = {
   "": `embee — headless CLI for EmBeeMap projects
 usage: embee [--json] <command> [options]
   validate --project F              run the app validator
   inspect --project F               counts, bbox, spawns, objectives
+  ${generateUsage}
+  architecture-place --project F --part JSON (--out F | --in-place | --stdout)
+  layout-scan --project F           static layout and wiring diagnostics
   export-map --project F (--out F | --stdout)
   export-siege --project F (--out F | --stdout)
   palette [--search q]              droppable entities + NPCs
@@ -190,6 +197,17 @@ usage: embee [--json] <command> [options]
 exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/IO errors`,
   validate: "usage: embee [--json] validate --project <file.embeemap.json>",
   inspect: "usage: embee [--json] inspect --project <file.embeemap.json>",
+  "generate-map": `usage: embee [--json] ${generateUsage}
+Presets: ${presetNames.join(", ")}.
+CLI options override the v1 layout file. --routes sets layout.mainRoutes. Compiler options require --verify-compile.
+Example: embee generate-map --layout mcp/examples/imperial-reactor.json --dry-run --json`,
+  "architecture-place": `usage: embee [--json] architecture-place --project <file> --part <inline JSON object> (--out F | --in-place | --stdout)
+Example part: '{"kind":"stairs","at":[1024,0,0],"steps":8}'
+Geometry (at = bottom center, optional yaw and texture):
+${Object.entries(ARCHITECTURE_PARAMS).map(([k, p]) => `  ${k}: ${p.join(", ")}`).join("\n")}
+Gameplay requires id, at, width, height; door needs mode (automatic-double, automatic, button).
+Elevator, shaft, water and death also require length. Shaft anchor is the top.`,
+  "layout-scan": "usage: embee [--json] layout-scan --project <file>",
   "export-map": "usage: embee export-map --project <file> (--out <file.map> | --stdout)",
   "export-siege": "usage: embee export-siege --project <file> (--out <file.siege> | --stdout)",
   palette: "usage: embee [--json] palette [--search <query>]",
@@ -408,6 +426,68 @@ function checkOpts(opts: Record<string, unknown>, cmd: string, allowed: string[]
   }
 }
 
+function jsonObject(text: string, label: string): Record<string, unknown> {
+  let value: unknown;
+  try { value = JSON.parse(text); }
+  catch { return usageError(`${label} is not valid JSON`); }
+  return asRecord(value) ?? usageError(`${label} must be a JSON object`);
+}
+
+function generationLayout(opts: Record<string, unknown>): Record<string, unknown> {
+  const path = optString(opts, "layout");
+  let config: Record<string, unknown> = {};
+  if (path) {
+    let text: string;
+    try { text = readFileSync(path, "utf8"); }
+    catch { throw new CodedError("IO", `cannot read layout: ${path}`); }
+    config = jsonObject(text, `layout ${path}`);
+  }
+  for (const key of ["name", "preset", "size"]) {
+    if (opts[key] !== undefined) config[key] = opts[key];
+  }
+  for (const key of ["seed", "floors"]) {
+    if (opts[key] !== undefined) config[key] = parseNumber(optString(opts, key), `--${key}`);
+  }
+  for (const key of ["rooms", "routes", "crates", "barrels"]) {
+    const raw = optString(opts, key);
+    if (raw === undefined) continue;
+    const group = key === "rooms" || key === "routes" ? "layout" : "dressing";
+    if (config[group] === undefined) config[group] = {};
+    const section = asRecord(config[group]) ?? usageError(`${group} must be an object`);
+    section[key === "routes" ? "mainRoutes" : key] = group === "layout" ? parseNumber(raw, `--${key}`) : raw;
+  }
+  return config;
+}
+
+function generationCommand(cmd: string, opts: Record<string, unknown>): Envelope<Record<string, unknown>> {
+  const allowed = cmd === "generate-map"
+    ? ["layout", "preset", "name", "seed", "size", "floors", "rooms", "routes", "crates", "barrels", "verify-compile", "q3map2", "verify-workdir", "out", "stdout", "dry-run"]
+    : cmd === "architecture-place" ? ["project", "part", "out", "in-place", "stdout"] : ["project"];
+  checkOpts(opts, cmd, allowed);
+  for (const [key, value] of Object.entries(opts)) {
+    if (["stdout", "dry-run", "in-place", "verify-compile"].includes(key)) {
+      if (value !== true && value !== "true") return usageError(`--${key} takes no value`);
+    } else if (typeof value !== "string" || !value.trim()) return usageError(`--${key} needs one value`);
+  }
+  const out = optString(opts, "out");
+  const stdout = optFlag(opts, "stdout");
+  if (cmd === "generate-map") {
+    const dryRun = optFlag(opts, "dry-run");
+    if ([out, stdout, dryRun].filter(Boolean).length !== 1) return usageError("generate-map requires exactly one of --out, --stdout or --dry-run");
+    const verifyCompile = optFlag(opts, "verify-compile");
+    if (dryRun && verifyCompile) return usageError("--verify-compile cannot be combined with --dry-run");
+    const q3map2 = optString(opts, "q3map2");
+    const verifyWorkdir = optString(opts, "verify-workdir");
+    if (!verifyCompile && (q3map2 || verifyWorkdir)) return usageError("--q3map2 and --verify-workdir require --verify-compile");
+    return generateMapOp({ layout: generationLayout(opts), out, stdout, dryRun, verifyCompile, q3map2, verifyWorkdir });
+  }
+  const project = optString(opts, "project") ?? usageError("missing --project <file>");
+  if (cmd === "layout-scan") return layoutScanOp(loadProjectFile(project));
+  const part = jsonObject(optString(opts, "part") ?? usageError("missing --part JSON"), "--part");
+  const target = resolveWriteTarget({ out, stdout, inPlace: optFlag(opts, "in-place") }, cmd);
+  return architecturePlaceOp(loadProjectFile(project), part, target);
+}
+
 /** Closest known command by edit distance (typo recovery for 44+ commands). */
 export function suggestCommand(cmd: string, candidates: string[]): string | null {
   const dist = (a: string, b: string): number => {
@@ -437,14 +517,15 @@ export function suggestCommand(cmd: string, candidates: string[]): string | null
 /** Shell completion scripts generated from the live command list. */
 export function completionScript(shell: string, commands: string[]): string {
   const list = commands.filter((c) => c && c !== "help").sort();
+  const flags = "--project --out --in-place --stdout --dry-run --format --sel --region --at --limit --help --json --bsp --map --assets --pk3 --q3map2 --verify-compile --verify-workdir --source-bsp --source-map --layout --preset --name --seed --size --floors --rooms --routes --crates --barrels --part";
   if (shell === "bash") {
-    return `# embee bash completion: source this file or drop it in /etc/bash_completion.d/\n_embee() {\n  local cur cmds="${list.join(" ")}"\n  COMPREPLY=()\n  cur="\${COMP_WORDS[COMP_CWORD]}"\n  if [ "$COMP_CWORD" -eq 1 ]; then\n    COMPREPLY=( $(compgen -W "$cmds" -- "$cur") )\n  else\n    COMPREPLY=( $(compgen -W "--project --out --in-place --stdout --dry-run --format --sel --region --at --limit --help --json --bsp --map --assets --pk3 --q3map2 --verify-compile --verify-workdir --source-bsp --source-map" -- "$cur") )\n  fi\n  return 0\n}\ncomplete -F _embee embee\n`;
+    return `# embee bash completion: source this file or drop it in /etc/bash_completion.d/\n_embee() {\n  local cur cmds="${list.join(" ")}"\n  COMPREPLY=()\n  cur="\${COMP_WORDS[COMP_CWORD]}"\n  if [ "$COMP_CWORD" -eq 1 ]; then\n    COMPREPLY=( $(compgen -W "$cmds" -- "$cur") )\n  else\n    COMPREPLY=( $(compgen -W "${flags}" -- "$cur") )\n  fi\n  return 0\n}\ncomplete -F _embee embee\n`;
   }
   if (shell === "powershell") {
-    return `# embee PowerShell completion: dot-source this file from $PROFILE\nRegister-ArgumentCompleter -Native -CommandName embee -ScriptBlock {\n  param($wordToComplete, $commandAst, $cursorPosition)\n  $commands = @(${list.map((c) => `'${c}'`).join(", ")})\n  $flags = @('--project','--out','--in-place','--stdout','--dry-run','--format','--sel','--region','--at','--limit','--help','--json','--bsp','--map','--assets','--pk3','--q3map2','--verify-compile','--verify-workdir','--source-bsp','--source-map')\n  $list = if ($commandAst.ToString() -match '^\\s*embee\\s+\\S+\\s') { $flags } else { $commands }\n  $list | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {\n    [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)\n  }\n}\n`;
+    return `# embee PowerShell completion: dot-source this file from $PROFILE\nRegister-ArgumentCompleter -Native -CommandName embee -ScriptBlock {\n  param($wordToComplete, $commandAst, $cursorPosition)\n  $commands = @(${list.map((c) => `'${c}'`).join(", ")})\n  $flags = @('${flags.split(" ").join("','")}')\n  $list = if ($commandAst.ToString() -match '^\\s*embee\\s+\\S+\\s') { $flags } else { $commands }\n  $list | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {\n    [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)\n  }\n}\n`;
   }
   if (shell === "zsh") {
-    return `#compdef embee\n# embee zsh completion: drop in a $fpath dir and run compinit\n_embee() {\n  local -a commands flags\n  commands=(${list.map((c) => `'${c}:embee command'`).join("\n  ")})\n  flags=(--project --out --in-place --stdout --dry-run --format --sel --region --at --limit --help --json --bsp --map --assets --pk3 --q3map2 --verify-compile --verify-workdir --source-bsp --source-map)\n  if (( CURRENT == 2 )); then\n    _describe 'command' commands\n  else\n    _values 'flags' $flags\n  fi\n}\n_embee\n`;
+    return `#compdef embee\n# embee zsh completion: drop in a $fpath dir and run compinit\n_embee() {\n  local -a commands flags\n  commands=(${list.map((c) => `'${c}:embee command'`).join("\n  ")})\n  flags=(${flags})\n  if (( CURRENT == 2 )); then\n    _describe 'command' commands\n  else\n    _values 'flags' $flags\n  fi\n}\n_embee\n`;
   }
   throw new CodedError("USAGE", `--shell must be bash, powershell, or zsh (got "${shell}")`);
 }
@@ -923,9 +1004,9 @@ function finishPreview(r: { code: number; envelope: Envelope<unknown> }, json: b
 
 async function main(): Promise<number> {
   const { cmd, rest, flags, opts } = parseArgs(process.argv.slice(2));
-  if (cmd === "" || flags.help) {
-    const topic = cmd === "" ? "" : cmd;
-    if (topic && !(topic in HELP)) {
+  if (cmd === "" || cmd === "help" || flags.help) {
+    const topic = cmd === "help" ? rest[0] ?? "" : cmd;
+    if (topic && !Object.hasOwn(HELP, topic)) {
       const sug = suggestCommand(topic, Object.keys(HELP).filter((k) => k));
       return usageError(`unknown command "${topic}".${sug ? ` did you mean "${sug}"?` : ""} ${HELP[""]}`);
     }
@@ -950,6 +1031,34 @@ async function main(): Promise<number> {
     }
     const out = opts["stdout"] !== undefined ? "-" : optString(opts, "out");
     switch (cmd) {
+      case "generate-map":
+      case "architecture-place":
+      case "layout-scan": {
+        const env = generationCommand(cmd, opts);
+        if (flags.json) console.log(JSON.stringify(env));
+        else if (opts.stdout && env.ok) printMutating(env, true);
+        else {
+          const d = env.data ?? {};
+          console.log(`${cmd}: ${env.ok ? "ok" : "refused"}${opts["dry-run"] ? " (dry run)" : ""}`);
+          if (d.path) console.log(`wrote ${d.path}`);
+          const counts = asRecord(d.counts);
+          if (counts) console.log(Object.entries(counts).map(([k, v]) => `${k}=${noteText(v)}`).join("  "));
+          const diagnostics = asRecord(d.diagnostics) ?? (cmd === "layout-scan" ? d : null);
+          if (diagnostics) {
+            const { mode, spawns, movers, hazards, routesChecked, routesClear } = diagnostics;
+            if (mode) console.log(`${mode}: ${spawns} spawns, ${movers} movers, ${hazards} hazards, ${routesClear}/${routesChecked} routes clear`);
+            for (const key of ["errors", "warnings"]) {
+              const items = diagnostics[key];
+              if (Array.isArray(items)) for (const item of items) console.log(`  ${key}: ${noteText(item)}`);
+            }
+          }
+          const status = compileStatus(d);
+          if (status) console.log(`verify-compile: ${status}`);
+          for (const issue of humanIssues(env)) console.log(issue);
+          if (env.error) console.error(env.error);
+        }
+        return env.ok ? 0 : env.code === "IO" || env.code === "USAGE" ? 2 : 1;
+      }
       case "validate":
       case "inspect":
       case "export-map":
@@ -1770,16 +1879,16 @@ async function main(): Promise<number> {
         checkOpts(opts, cmd, ["project", "region", "sel", "axis", "dry-run", "out", "stdout", "in-place"]);
         const axisS = optString(opts, "axis");
         if (axisS !== "x" && axisS !== "y") throw new CodedError("USAGE", "--axis must be x or y");
-        const buildArgs = (proj: LoadedProject) => ({
+        const buildArgs = () => ({
           region: optString(opts, "region"),
           sel: optString(opts, "sel"),
           axis: axisS,
         });
         if (optFlag(opts, "dry-run") === true) {
-          const { code, envelope } = runPreview(cmd, opts, (proj) => mirrorBrushesOp(proj, buildArgs(proj)));
+          const { code, envelope } = runPreview(cmd, opts, (proj) => mirrorBrushesOp(proj, buildArgs()));
           return finishPreview({ code, envelope }, flags.json, cmd);
         }
-        const { envelope } = runMutating(cmd, opts, (proj) => mirrorBrushesOp(proj, buildArgs(proj)));
+        const { envelope } = runMutating(cmd, opts, (proj) => mirrorBrushesOp(proj, buildArgs()));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;
       }
@@ -1899,7 +2008,7 @@ async function main(): Promise<number> {
           // IO throws out to the top-level exit-2 mapping.
           let compile: CompileVerifyResult | null = null;
           if (verifyCompile && imported) {
-            compile = verifyCompile({
+            compile = runCompileVerification({
               doc: proj.file.mapDoc,
               index: buildAssetIndex(assets, pk3),
               q3map2, verifyWorkdir,
@@ -2197,7 +2306,7 @@ async function main(): Promise<number> {
         const proj = loadProjectFile(project);
         let env: Envelope<unknown>;
         try {
-          env = { ok: true, data: snapshotRestoreOp(proj, target, name), error: null, code: null, validation: validateNow(loadProjectFile(target.kind === "in-place" ? project : target.path).file) };
+          env = { ok: true, data: snapshotRestoreOp(proj, target, name), error: null, code: null, validation: validateNow(loadProjectFile(target.kind === "file" ? target.path : project).file) };
         } catch (e) {
           if (e instanceof CodedError) {
             env = { ok: false, data: null, error: e.message, code: e.code, validation: { errors: [], warnings: [] } };
@@ -2251,11 +2360,11 @@ async function main(): Promise<number> {
     if (e instanceof CodedError) {
       if (flags.json) console.log(JSON.stringify({ ok: false, data: null, error: e.message, code: e.code, validation: { errors: [], warnings: [] } }));
       else console.error(`error: ${e.message}`);
-      return 2;
+      return e.code === "VALIDATION" ? 1 : 2;
     }
     throw e;
   }
 }
 
-const code = await main();
-process.exit(code);
+// Let large --stdout projects drain before exiting.
+process.exitCode = await main();

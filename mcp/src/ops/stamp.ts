@@ -79,7 +79,8 @@ export function mirrorBrushesOp(
   if (a.axis !== "x" && a.axis !== "y") throw new CodedError("USAGE", "--axis must be x or y");
   const region = resolveRegion({ region: a.region, sel: a.sel }, proj.file);
   if (!region) throw new CodedError("USAGE", "mirror-brushes needs --region or --sel");
-  const ai = a.axis === "x" ? 0 : 1;
+  const axis = a.axis;
+  const ai = axis === "x" ? 0 : 1;
   const plane = Math.round((region.min[ai] + region.max[ai]) / 2);
   const doc = proj.file.mapDoc;
   let brushes = 0;
@@ -87,7 +88,7 @@ export function mirrorBrushesOp(
     const bb = brushBBox(b);
     if (bb && bboxOverlapsRegion(bb, region.min, region.max)) {
       brushes++;
-      return mirrorBrush(b, a.axis, plane);
+      return mirrorBrush(b, axis, plane);
     }
     return b;
   });

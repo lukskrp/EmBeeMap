@@ -7,9 +7,10 @@
 // are rejected: write targets and dry-run live at the recipe level (`run`).
 import { CodedError } from "../envelope";
 import type { LoadedProject } from "../project";
-import { parseVec3, resolveRegion } from "./common";
+import { normalizeEditorArrays, parseVec3, resolveRegion } from "./common";
 import { validateOp } from "./validate";
 import { inspectOp } from "./inspect";
+import { placeArchitecture } from "./generation";
 import { placeBrickOp, placeGlassOp, placeKitOp, placeEntityOp } from "./place";
 import { cutBrushOp, setFieldOp, moveBrushOp, deleteBrushOp, deleteEntityOp } from "./modify";
 import { skyboxPlaceOp } from "./skybox";
@@ -57,7 +58,7 @@ export class RecipeStepError extends CodedError {
 }
 
 export const RECIPE_OPS = [
-  "place-brick", "place-glass", "place-kit", "place-entity",
+  "place-brick", "place-glass", "place-kit", "place-entity", "architecture-place",
   "brush-box", "skybox-place", "cut-brush", "set-field", "move-brush",
   "delete-brush", "delete-entity",
   "sky-set", "sky-generate", "siege-block-set", "siege-objective-add",
@@ -199,6 +200,13 @@ function sideOf(v: unknown, op: string, step: number): 1 | 2 {
 /** Run one step against the in-memory project. Throws CodedError on failure. */
 export function runRecipeStep(proj: LoadedProject, op: string, args: Record<string, unknown>, step: number): unknown {
   switch (op) {
+    case "architecture-place": {
+      if (Object.keys(args).some((key) => key !== "part")) throw usg(step, op, 'only "part" is supported');
+      if (!args.part || typeof args.part !== "object" || Array.isArray(args.part)) throw usg(step, op, '"part" must be an object');
+      const placed = placeArchitecture(proj.file.mapDoc, args.part);
+      normalizeEditorArrays(proj.file);
+      return placed;
+    }
     case "place-brick": return placeBrickOp(proj, {
       brick: reqStr(args, "brick", op, step),
       at: reqVec(args, "at", true, op, step),
@@ -467,7 +475,7 @@ export function runRecipeStep(proj: LoadedProject, op: string, args: Record<stri
     }
     case "inspect": {
       const env = inspectOp(proj);
-      return { kind: "inspect", ...(env.data as Record<string, unknown>) };
+      return { kind: "inspect", ...env.data };
     }
     default:
       throw new CodedError("USAGE", `step ${step}: unknown op "${op}"`);

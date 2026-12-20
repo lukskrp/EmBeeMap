@@ -121,6 +121,11 @@ export interface Patch {
 
 export interface MapDoc {
   mapName: string;
+  /** Editor-only design intent. Re-scan against current geometry after edits. */
+  layoutGraph?: {
+    nodes: { id: string; at: [number, number, number] }[];
+    edges: { from: string; to: string; via?: [number, number, number][]; kind?: string }[];
+  };
   worldspawn: Record<string, string>;
   worldBrushes: Brush[];
   /** Worldspawn patchDef2 surfaces (parallel to worldBrushes; patches are

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "imperial_reactor",
+  "preset": "reactor-complex",
+  "size": "medium",
+  "seed": 4821,
+  "floors": 3,
+  "layout": { "rooms": 14, "mainRoutes": 2, "alternativeRoutes": 0, "spawnOpeningScale": 1.75 },
+  "architecture": { "stairs": true, "ramps": true, "curvedCorridors": true, "circularChambers": true, "catwalks": true },
+  "gameplay": { "doors": "automatic-double", "elevators": 2, "waterReservoirs": 1, "lethalShafts": 1 },
+  "dressing": { "crates": "medium", "barrels": "low", "preferCorridors": true, "preserveTraversal": true }
+}

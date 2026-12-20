@@ -8,6 +8,7 @@ import { BUILTIN_PACK_TEXTURES } from "../../../src/lib/builtinTextures";
 import { validateProject } from "../../../src/lib/validation";
 import type { LoadedProject } from "../project";
 import { CodedError, fail, ok, type Envelope } from "../envelope";
+import { gameplayShaders } from "./gameplay";
 
 export interface PackProjectArgs {
   out: string;
@@ -66,7 +67,7 @@ export function packProjectOp(proj: LoadedProject, a: PackProjectArgs): Envelope
   const build = buildPack(f.mapDoc, f.siege, f.teamConfigs, {
     includeMapSource: a.includeMapSource === true,
     bsp,
-    extras: [],
+    extras: gameplayShaders(f.mapDoc),
     arenaLongName: a.longName || f.mapDoc.mapName,
     arenaType: a.arenaType || "MB",
     arenaFraglimit: a.fraglimit,

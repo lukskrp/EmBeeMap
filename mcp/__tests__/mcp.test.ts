@@ -97,7 +97,8 @@ describe("MCP stdio server", () => {
   it("tools/list exposes all read and write tools with JSON Schema", async () => {
     const r = await client.request("tools/list");
     const tools = r.result?.tools as Array<{ name: string; description: string; inputSchema: { type: string; properties: Record<string, unknown> } }>;
-    expect(tools.length).toBe(64);
+    expect(tools.length).toBe(67);
+    expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["generate_map", "architecture_place", "layout_scan"]));
     for (const t of tools) {
       expect(t.name).toBeTruthy();
       expect(t.description.length).toBeGreaterThan(10);
@@ -113,6 +114,13 @@ describe("MCP stdio server", () => {
     expect(tools.map((t) => t.name)).toContain("snapshot_save");
     expect(tools.map((t) => t.name)).toContain("bsp_scan");
     expect(tools.map((t) => t.name)).toContain("bsp_import");
+  });
+
+  it("generates a dry-run report over stdio and rejects CLI-only output", async () => {
+    const r = await client.call("generate_map", { layout: { version: 1, seed: 42 }, dryRun: true });
+    expect(r.envelope).toMatchObject({ ok: true, data: { graph: expect.anything(), counts: expect.anything() } });
+    const bad = await client.call("generate_map", { stdout: true });
+    expect(bad.envelope).toMatchObject({ ok: false, code: "USAGE" });
   });
 
   it("tools/call validate + inspect come back as envelopes", async () => {

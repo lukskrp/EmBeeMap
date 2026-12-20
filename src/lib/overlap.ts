@@ -1,8 +1,8 @@
 // Overlap tests for placement: two convex brush volumes intersect (not just touch).
 // Touching faces (stacked slabs) are fine; penetration is not. Trigger volumes
 // are ignored on both sides — trigger zones legitimately overlap solids.
-// Rotation is handled exactly: only yaw exists in the editor, so the test is a
-// 2D SAT check on the XY convex hulls plus a Z-interval check. All comparisons
+// Yawed solids use 2D SAT on XY hulls plus a Z-interval check. Arch segments
+// additionally need the shared inclined face test below. All comparisons
 // use OVERLAP_EPS so coplanar touching faces never count as overlap.
 import type { Brush, BrushPlane } from "../types/entities";
 
@@ -107,7 +107,27 @@ export function brushesOverlap(a: Brush, b: Brush): boolean {
     const [c0, c1, c2, c3] = bb(b);
     return intervalsOverlap(a0, a1, c0, c1) && intervalsOverlap(a2, a3, c2, c3);
   }
-  return hullsOverlap(ha, hb);
+  return hullsOverlap(ha, hb) && !inclinedSeam(a, b);
+}
+
+// Adjacent arch wedges overlap in XY and Z projection. Only dismiss a
+// contact when both solids have the same boundary plane facing opposite
+// ways, with all their defining points on opposite sides of it.
+function inclinedSeam(a: Brush, b: Brush): boolean {
+  for (const p of a.planes) {
+    const n = planeNormal(p);
+    if (Math.abs(n[2]) < 1e-10 || Math.hypot(n[0], n[1]) < 1e-10) continue;
+    const d = planeOffset(n, p.p1);
+    const distance = (v: V3) => planeOffset(n, v) - d;
+    for (const q of b.planes) {
+      if (Math.abs(distance(q.p1)) > OVERLAP_EPS || Math.abs(distance(q.p2)) > OVERLAP_EPS ||
+        Math.abs(distance(q.p3)) > OVERLAP_EPS || planeOffset(n, planeNormal(q)) > -1 + 1e-10) continue;
+      const onSide = (brush: Brush, sign: number) => brush.planes.every(f =>
+        [f.p1, f.p2, f.p3].every(v => sign * distance(v) >= -OVERLAP_EPS));
+      if ((onSide(a, 1) && onSide(b, -1)) || (onSide(a, -1) && onSide(b, 1))) return true;
+    }
+  }
+  return false;
 }
 
 /** True when the brush would interpenetrate anything in `others`. */

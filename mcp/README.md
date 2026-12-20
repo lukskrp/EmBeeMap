@@ -19,6 +19,9 @@ node mcp/build.mjs   # emits mcp/dist/cli.js (single self-contained file)
 ```sh
 node mcp/dist/cli.js [--json] <command> [options]
 
+generate-map [--layout file.json] [--preset ID] [--name NAME] [--seed N] [--size small|medium|large] [--floors N] [--rooms N] [--routes N] [--crates none|low|medium|high] [--barrels none|low|medium|high] [--verify-compile] [--q3map2 PATH] [--verify-workdir DIR] (--out FILE | --stdout | --dry-run)
+architecture-place --project F --part JSON (--out F | --in-place | --stdout)
+layout-scan --project F
 validate --project map.embeemap.json            # validator report, exit 1 on errors
 inspect --project map.embeemap.json             # counts, bbox, spawns, objectives
 export-map --project map.embeemap.json (--out out.map | --stdout)
@@ -188,6 +191,73 @@ intended agent loop is: scan a stock map to learn its shape, `playtest-copy`
 the project, walk it, `playtest-score` the screenshots. For the full
 agentic import loop (decompile → editable project) see below.
 
+## Generate an enclosed map
+
+Start with `mcp/examples/imperial-reactor.json`: three decks, opposing
+team starts on the middle deck, two attack lanes, a flooded maintenance
+bay, a central bridge over a lethal shaft, and a hack terminal upstairs.
+Run from the repository root in PowerShell, with a writable output directory:
+
+```powershell
+node mcp/build.mjs
+$layout = 'mcp/examples/imperial-reactor.json'
+node mcp/dist/cli.js generate-map --layout $layout --dry-run
+node mcp/dist/cli.js generate-map --layout $layout --verify-compile --verify-workdir "$env:TEMP\reactor-check" --out reactor.embeemap.json
+node mcp/dist/cli.js layout-scan --project reactor.embeemap.json --json
+node mcp/dist/cli.js pack-project --project reactor.embeemap.json --bsp "$env:TEMP\reactor-check\maps\imperial_reactor.bsp" --out imperial_reactor.pk3
+```
+
+`--verify-compile` runs the pinned BSP/VIS/LIGHT pipeline, rejects leaks,
+checks visibility and verifies non-solid water/trigger contents. Keep the
+workdir outside this repo. Generated water and trigger shaders are staged
+by the CLI and included by `pack-project`. Use the BSP for the current
+geometry; recompile after any edit. Without verification the generator only
+needs Node. `--dry-run` returns counts, graph and diagnostics without writing.
+
+**Presets:** `imperial-facility` (default), `underground-bunker`,
+`spaceship-interior`, `industrial-complex`, `reactor-complex`,
+`research-laboratory`, `temple-interior`, `sewer-network`, `hangar-complex`,
+`vertical-stronghold`. These vary a shared opposing-wings and central-hub
+layout. Change the seed to redistribute bays and cargo. CLI flags override
+JSON keys; MCP `generate_map` takes the whole JSON object as `layout`.
+
+| Layout field | Accepted values |
+|---|---|
+| `name`, `size`, `seed` | Map stem, small/medium/large, unsigned 32-bit integer |
+| `floors`, `layout.mainRoutes`, `layout.alternativeRoutes` | 1–3 decks, 1–4 total lanes including alternatives |
+| `layout.rooms` | Three rooms per deck plus up to two extra bays per route per deck |
+| `layout.spawnOpeningScale` | 1–2.5 × the 160-unit door width (default 1.75) |
+| `architecture` | Boolean `stairs`, `ramps`, `curvedCorridors`, `circularChambers`, `catwalks` |
+| `gameplay.doors` | `automatic-double`, `automatic`, `button` (USE), `none` |
+| `gameplay.elevators`, `waterReservoirs`, `lethalShafts` | Each 0–2. Each platform links two decks; leave a way between every pair. |
+| `dressing.crates`, `dressing.barrels` | `none` (default), `low`, `medium`, `high`; reserved wall slots, clear lanes |
+| `dressing.preferCorridors`, `preserveTraversal` | Default true. False for the former moves cargo into side galleries. Traversal is mandatory. |
+
+### Place individual parts
+
+Run `help architecture-place` for parameter names. Use inline JSON or a
+recipe step like `{"op":"architecture-place","args":{"part":{"kind":"stairs","at":[0,0,0],"height":128,"steps":8,"length":384,"width":192}}}`.
+The same `part` goes to `architecture_place`. Anchors are bottom centre;
+length along X, width along Y, Z up. Geometry accepts `yaw` in degrees
+and `texture`. Circles use outer radii and convex segments, with `start`
+and `angle` in degrees counterclockwise from +X. `room` and `corridor`
+use outer dimensions. `stairs` and `ramp` rise towards local +X.
+
+Gameplay parts require `id`, `at`, `width`, `height`, and `length` except
+for doors, which take `mode` instead. Doors span Y and accept `wait` and
+`speed`; `elevator` accepts `speed` and uses the lower stop as anchor.
+`shaft` uses its **top** as anchor and adds sides, a cap and a lethal field;
+`death` is just the field. `water` adds a swim volume. Individual placement
+is additive: first cut any needed openings and reserve mover space.
+
+`layout-scan` checks the saved design paths with a 32×32×64 player volume,
+16-unit step and 8-unit sampling, plus spawn support, hazards and wiring.
+Without a graph it reports straight spawn lanes only. Rerun after edits:
+graph coordinates represent the original plan. This assumes doors open and
+lifts run, ignores patch collision, and cannot measure balance. In MBII
+check both teams, ride each lift from both stops, retrigger doors, swim and
+exit, fall through the shaft, and complete the terminal objective.
+
 ## Agentic import loop (headless)
 
 ```sh
@@ -300,13 +370,13 @@ node mcp/dist/cli.js place-brick --project mymap.embeemap.json --brick floor --a
 node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --plane xy --rect 576,576,768,768 --mode out --out draft.embeemap.json
 ```
 
-## MCP tools (64)
+## MCP tools (67)
 
 Read: `project_validate`, `project_inspect`, `project_read`, `map_export`,
 `siege_export`, `palette_list`, `registry_list`, `sky_list`, `faces_query`,
 `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`,
 `pack_readiness`, `project_diff`, `capture_zone`, `selection_list`, `snapshot_list`,
-`bsp_scan`.
+`bsp_scan`, `layout_scan`.
 Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `kit_place`, `entity_place`, `brush_cut`, `field_set`, `brush_move`,
 `brush_delete`, `entity_delete`, `siege_objective_add`, `sky_set`,
@@ -315,7 +385,8 @@ Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `dressing_follow`,
 `align_brushes`, `distribute_brushes`, `array_place`, `run_recipe`,
 `selection_save`, `selection_delete`, `stamp_place`, `mirror_brushes`,
-`snapshot_save`, `snapshot_restore`, `snapshot_delete`, `bsp_import`
+`snapshot_save`, `snapshot_restore`, `snapshot_delete`, `bsp_import`,
+`generate_map`, `architecture_place`
 (`run_recipe` also accepts `sourceBsp`/`sourceMap` seed args).
 
 Every tool result is `{ content: [{ type: "text", text: "<envelope JSON>" }], isError }`

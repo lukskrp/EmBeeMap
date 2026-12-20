@@ -62,7 +62,10 @@ export const MUSIC_NEXT_EVENT = "embeemap:music-next";
 export const AUDIO_CLAIM_EVENT = "embeemap:audio-claim";
 export function claimAudioPlayback(owner: string): void {
   try {
-    window.dispatchEvent(new CustomEvent(AUDIO_CLAIM_EVENT, { detail: { owner } }));
+    const host: unknown = globalThis;
+    if (host instanceof EventTarget) {
+      host.dispatchEvent(new CustomEvent(AUDIO_CLAIM_EVENT, { detail: { owner } }));
+    }
   } catch { /* headless/test — no listeners to notify */ }
 }
 

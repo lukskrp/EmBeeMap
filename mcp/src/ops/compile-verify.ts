@@ -12,10 +12,11 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { parseBsp, type BspCensus } from "../../../src/lib/bsp";
+import { BSP_SHADER_SIZE, LUMP_SHADERS, parseBsp, type BspCensus } from "../../../src/lib/bsp";
 import { serializeMapForCompiler } from "../../../src/lib/mapParser";
 import type { MapDoc } from "../../../src/types/entities";
 import { CodedError } from "../envelope";
+import { gameplayMaterials, gameplayShaders } from "./gameplay";
 import { resolveQ3Map2, runStage, verifyQ3Map2Hash, warnLines } from "./q3map2";
 import {
   referencedTextures,
@@ -60,6 +61,7 @@ export interface CompileCompare {
   };
   /** Compiled shader names carrying the textures/textures/ double prefix. */
   doublePrefixShaders: string[];
+  brushContents: { shader: string; expected: number; compiled: number; flags: number[] }[];
   census: BspCensus | null;
   triangles: number | null;
 }
@@ -120,6 +122,36 @@ function countDocPatches(doc: MapDoc): number {
   let n = (doc.worldPatches ?? []).length;
   for (const e of doc.entities) n += (e.patches ?? []).length;
   return n;
+}
+
+// RBSP dbrush_t is three int32s; its shader (not a draw surface's shader)
+// controls volume collision. parseBsp already bounds-checks the lump directory.
+function checkContents(doc: MapDoc, bytes: Uint8Array, census: BspCensus, errors: string[]): CompileCompare["brushContents"] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const int = (offset: number) => view.getInt32(offset, true);
+  const shaders = int(8 + LUMP_SHADERS * 8);
+  const LUMP_BRUSHES = 8;
+  const start = int(8 + LUMP_BRUSHES * 8), length = int(12 + LUMP_BRUSHES * 8);
+  const brushes = [...doc.worldBrushes, ...doc.entities.flatMap(e => e.brushes ?? [])];
+  const report: CompileCompare["brushContents"] = [];
+  for (const { name, contents } of gameplayMaterials) {
+    const expected = brushes.filter(b => b.planes.length && b.planes.every(p =>
+      p.texture.toLowerCase().replace(/^textures\//, "") === name.slice("textures/".length))).length;
+    if (!expected) continue;
+    const flags = new Set<number>();
+    let compiled = 0;
+    for (let i = start; i + 12 <= start + length; i += 12) {
+      const idx = int(i + 8);
+      if (census.shaderNames[idx]?.toLowerCase() !== name) continue;
+      const mask = view.getUint32(shaders + idx * BSP_SHADER_SIZE + 68, true);
+      flags.add(mask);
+      if ((mask & contents) && !(mask & 0x8001)) compiled++; // neither OPAQUE nor SOLID
+      else errors.push(`${name} brush has invalid JA contents 0x${mask.toString(16)}`);
+    }
+    if (compiled < expected) errors.push(`${name}: expected ${expected} non-solid volume brushes, compiled ${compiled}`);
+    report.push({ shader: name, expected, compiled, flags: [...flags] });
+  }
+  return report;
 }
 
 /** Expected bounds from doc geometry points (brush plane points + patch verts). */
@@ -226,6 +258,12 @@ export function verifyCompile(a: VerifyCompileArgs): CompileVerifyResult {
     writeStaged(dest, file.bytes, "shader file");
     shaderFilesStaged.push(dest);
   }
+  for (const file of gameplayShaders(a.doc, a.index.shaders)) {
+    const dest = join(work, "EmBeeMap", file.path);
+    if (seenShaderDest.has(basename(dest).toLowerCase())) throw ioError(`shader staging conflict: ${dest}`);
+    writeStaged(dest, file.data, "gameplay shader");
+    shaderFilesStaged.push(dest);
+  }
 
   const textureFilesStaged: string[] = [];
   for (const f of stagedTextureFiles(a.index, referencedTextures(a.doc))) {
@@ -265,6 +303,11 @@ export function verifyCompile(a: VerifyCompileArgs): CompileVerifyResult {
       errors.push(`stage ${def.name} exited ${r.exitCode ?? r.signal ?? "unknown"}`);
       break;
     }
+    if (def.name === "bsp" && (/^\s*\**\s*LEAKED\s*\**\s*$/im.test(`${r.stdout}\n${r.stderr}`) ||
+      existsSync(join(work, "maps", `${name}.lin`)))) {
+      errors.push("BSP stage reported a map leak");
+      break;
+    }
   }
   const lastTail = stages.length ? stages[stages.length - 1].logTail : "";
 
@@ -294,6 +337,7 @@ export function verifyCompile(a: VerifyCompileArgs): CompileVerifyResult {
       patchSurvived: countDocPatches(a.doc) === 0,
       bounds: { mode: a.expectedBounds ?? a.expectedCensus?.bounds ? "census" : "containment", expected: a.expectedBounds ?? a.expectedCensus?.bounds ?? docBounds(a.doc), compiled: null, maxDelta: null, withinTolerance: false, tolerance: BOUNDS_TOLERANCE },
       doublePrefixShaders: [],
+      brushContents: [],
       census: null,
       triangles: null,
     };
@@ -301,6 +345,7 @@ export function verifyCompile(a: VerifyCompileArgs): CompileVerifyResult {
   }
 
   const census = parsed.census;
+  const brushContents = checkContents(a.doc, bytes, census, errors);
   const expectedPatches = countDocPatches(a.doc);
   const compiledType2 = census.facesByType[2] ?? 0;
   const patchSurvived = expectedPatches === 0 ? true : compiledType2 >= expectedPatches;
@@ -346,6 +391,7 @@ export function verifyCompile(a: VerifyCompileArgs): CompileVerifyResult {
     patchSurvived,
     bounds: { mode: boundsMode, expected: expectedBounds, compiled: census.bounds, maxDelta, withinTolerance, tolerance: BOUNDS_TOLERANCE },
     doublePrefixShaders,
+    brushContents,
     census,
     triangles: parsed.mesh.triangles,
   };
