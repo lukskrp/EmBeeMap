@@ -1,17 +1,24 @@
-// Validation W112: patch surface penetrating a solid brush (warn, no fix).
+// Validation W112: interior patch surface penetrating a solid brush (warn, no fix).
 //
 // Geometry convention (arch()-style, cf. patchMesh.test.ts): patches are flat
 // grids in the X-Z plane at constant Y (rows r -> Z, cols c -> X, verts
-// row-major verts[r * height + c]). A box "crossing" box starts at x=32 while
-// the patch tip is at x=64, so the patch protrudes 32u into it with samples
-// well clear of every other face. Flush/threshold cases move the box entry
-// face to the tip (0u) or 1.5/2/3u before it, so tip-edge samples sit exactly
-// that deep past the entry face. Boxes are 64x64x64 unless noted. The
-// threshold cases instead use a dense patch (0.5u lattice spacing): patchBrush
-// has a segment fallback that fires when >1u of a tessellation edge lies
-// inside the margin-shrunk brush, which on a coarse lattice would mask the
-// sample-depth threshold — with 0.5u edges no portion can exceed 1u, so only
-// the deepest-sample depth (strictly >2u) decides there.
+// row-major verts[r * height + c]). Since R2, W112 is an INTERIOR test:
+// samples within 1 tessellation step of the patch border (ring <= 1) are
+// exempt (guard: only when the S=2 lattice is at least 5x5), as are segment-
+// fallback hits whose clipped-interval midpoint is ring <= 1 — intentional
+// edge embeds/seals live in that outer ring. A positive "interior crossing"
+// box therefore starts at x=-16 while the patch tip is at x=64: the centre
+// vert (x=0, lattice ring 2 on the default 5x5 patch) lies retained inside
+// the box, 16u past its entry face. Tip-only crossings (entry at x=32, the
+// pre-R2 fixture) now stay quiet and are pinned as accepted true-positive
+// loss in the ring-1 describe block below. Flush/threshold cases move the
+// box entry face to the tip (0u) or 1.5/2/3u before it; boxes are 64x64x64
+// unless noted. The threshold cases use a dense patch (0.5u lattice
+// spacing): patchBrush has a segment fallback that fires when >1u of a
+// tessellation edge lies inside the margin-shrunk brush, which on a coarse
+// lattice would mask the sample-depth threshold — with 0.5u edges no
+// portion can exceed 1u, so only the deepest retained sample depth
+// (strictly >2u; near-tip centroids at ring >1) decides there.
 import { describe, expect, it } from "vitest";
 import { validateProject } from "../validation";
 import { createEmptyMap } from "../newmap";
@@ -48,12 +55,31 @@ function stripPatch(x0 = -64, y = 0, z = 64): Patch {
   return { width: 1, height: 5, shader: SHADER, verts };
 }
 
+/** Default patch with only its tip-edge control ring (c=4) pushed +X by `push`. */
+function edgeEmbedPatch(push: number): Patch {
+  const p = flatPatch();
+  for (let r = 0; r < 5; r++) p.verts[r * 5 + 4]!.xyz[0] += push;
+  return p;
+}
+
 function box(min: [number, number, number], max: [number, number, number], texture = WALL): Brush {
   return createBoxBrush(min, max, texture);
 }
 
-/** Patch tip (x=64) protrudes 32u into this box through its x=32 entry face. */
-const crossBox = () => box([32, -32, 32], [96, 32, 96]);
+/**
+ * Interior crossing: entry face at x=-16, so the default patch's centre
+ * vert (x=0, z=64; lattice ring 2) lies retained inside, 16u past the face.
+ * (Pre-R2 this started at x=32 — a tip-only crossing, now exempt.)
+ */
+const crossBox = () => box([-16, -32, 32], [96, 32, 96]);
+/**
+ * Interior crossing strip spanning z0..z1 (entry face x=-16). Splitting at
+ * z=64 puts a ring-1.5 edge midpoint (x=0, z=48 / z=80, depth 16u) inside
+ * each half, so aggregation/index fixtures stay disjoint yet interior.
+ */
+const interiorStrip = (z0: number, z1: number) => box([-16, -32, z0], [96, 32, z1]);
+/** Tip-only crossing: tip (x=64) protrudes exactly 1 lattice step (32u) past x=32. */
+const tipCrossBox = () => box([32, -32, 32], [96, 32, 96]);
 /** Entry face exactly at the patch tip: a flush seal, zero penetration. */
 const flushBox = () => box([64, -32, 32], [128, 32, 96]);
 /**
@@ -166,14 +192,15 @@ describe("validation W112 patch-vs-brush penetration", () => {
 
   it("E-positive: entity A patch crossing entity B brush warns once (same-entity brush also present)", () => {
     const doc = baseDoc();
-    // A's own brush crosses the patch in z 0..32 (excluded); B's crosses in
-    // z 32..96 (counted). Exactly one W112, naming both entities.
+    // A's own brush crosses the patch's lower interior half in z 32..64
+    // (excluded same-entity); B's crosses the upper half in z 64..96
+    // (counted). Exactly one W112, naming both entities.
     doc.entities = [
       ent("func_static", "static-a", {
         patches: [flatPatch()],
-        brushes: [box([32, -32, 0], [96, 32, 32])],
+        brushes: [interiorStrip(32, 64)],
       }),
-      ent("func_breakable", "breakable-b", { brushes: [crossBox()] }),
+      ent("func_breakable", "breakable-b", { brushes: [interiorStrip(64, 96)] }),
     ];
     const issues = w112(doc);
     expect(issues).toHaveLength(1);
@@ -187,8 +214,8 @@ describe("validation W112 patch-vs-brush penetration", () => {
     const doc = baseDoc();
     doc.worldPatches = [flatPatch()];
     doc.worldBrushes = [
-      box([32, -32, 0], [96, 32, 48]),
-      box([32, -32, 80], [96, 32, 128]),
+      interiorStrip(32, 64),
+      interiorStrip(64, 96),
     ];
     const issues = w112(doc);
     expect(issues).toHaveLength(2);
@@ -265,8 +292,8 @@ describe("validation W112 patch-vs-brush penetration", () => {
     const doc = baseDoc();
     doc.worldPatches = [flatPatch()];
     doc.entities = [
-      ent("func_breakable", "breakable-a", { brushes: [box([32, -32, 0], [96, 32, 48])] }),
-      ent("func_breakable", "breakable-b", { brushes: [box([32, -32, 80], [96, 32, 128])] }),
+      ent("func_breakable", "breakable-a", { brushes: [interiorStrip(32, 64)] }),
+      ent("func_breakable", "breakable-b", { brushes: [interiorStrip(64, 96)] }),
     ];
     const issues = w112(doc);
     expect(issues).toHaveLength(2);
@@ -313,12 +340,125 @@ describe("validation W112 patch-vs-brush penetration", () => {
   });
 });
 
+describe("W112 ring-1 interior semantics (R2)", () => {
+  it("(a) tip protrusion of <=1 lattice step stays quiet (accepted TP loss)", () => {
+    // Default patch lattice step along X is 32u (tip at x=64). Entry faces
+    // at x=48 (16u, half a step) and x=32 (32u, exactly one step) leave the
+    // whole penetration strip within ring <= 1 of the iv=4 border: quiet,
+    // even though the tip verts sit 16u/32u past the face. This is the
+    // documented true-positive loss of the ring-1 rule (pre-R2 fixtures
+    // like tipCrossBox warned here).
+    for (const entryX of [48, 32]) {
+      const doc = baseDoc();
+      doc.worldPatches = [flatPatch()];
+      doc.worldBrushes = [box([entryX, -32, 32], [96, 32, 96])];
+      expect(w112(doc)).toHaveLength(0);
+    }
+  });
+
+  it("(b) tip protrusion of >1 lattice step warns once past the ring", () => {
+    // crossBox entry at x=-16: the 80u tip protrusion (2.5 steps) reaches
+    // the retained centre vert (x=0, ring 2, depth 16u), so it warns.
+    const doc = baseDoc();
+    doc.worldPatches = [flatPatch()];
+    doc.worldBrushes = [crossBox()];
+    const issues = w112(doc);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.message).toContain("World patch #0");
+    expect(issues[0]!.message).toContain("World brush #0");
+  });
+
+  it("(c) edge-embed seal: tip ring pushed 4u/8u into a wall stays quiet", () => {
+    // Intentional seal geometry: the patch tip ring (c=4 control verts) is
+    // pushed +X 4u/8u past the flush wall face (x=64, flushBox geometry),
+    // while every other sample stays outside the wall. The embedded tip
+    // samples sit at depth 4u/8u but are ring 0 exempt (P-A embed seals).
+    // In-plane on purpose: a +Y (normal) outer-ring push blends through the
+    // first Bezier cell into the retained (1.33,1.33)-centroid (depth 2.5u
+    // at push 8) and correctly warns — that is interior penetration, not a seal.
+    for (const push of [4, 8]) {
+      const doc = baseDoc();
+      doc.worldPatches = [edgeEmbedPatch(push)];
+      doc.worldBrushes = [flushBox()];
+      expect(w112(doc)).toHaveLength(0);
+    }
+  });
+
+  it("(d) whole-patch dy-4/dy-8 shift of a tip crossing stays quiet (accepted TP loss)", () => {
+    // A genuine 32u-deep tip penetration (tipCrossBox) with the whole patch
+    // shifted dy=-4/-8 in Y (still inside the box's y -32..32 span): the
+    // penetration is still border-strip only, so the ring-1 rule misses it
+    // at either shift. Documents the TP-loss class alongside (a); a
+    // whole-surface embed that reaches retained interior samples (ring > 1)
+    // at depth > 2u is NOT exempt and still warns (see B/C/E positives).
+    for (const dy of [-4, -8]) {
+      const doc = baseDoc();
+      doc.worldPatches = [flatPatch({ y: dy })];
+      doc.worldBrushes = [tipCrossBox()];
+      expect(w112(doc)).toHaveLength(0);
+    }
+  });
+
+  it("(e) 3x3 patch: small-lattice guard keeps tip/interior crossings detectable", () => {
+    // A 3x3 control patch tessellates to a 3x3 lattice at S=2, below the
+    // nu>=5 && nv>=5 guard, so no ring exclusion applies: both the interior
+    // crossing (centre vert x=0 inside crossBox) and the tip-only crossing
+    // (tipCrossBox) warn, pinning the guard.
+    const interior = baseDoc();
+    interior.worldPatches = [flatPatch({ width: 3, height: 3 })];
+    interior.worldBrushes = [crossBox()];
+    expect(w112(interior)).toHaveLength(1);
+
+    const tip = baseDoc();
+    tip.worldPatches = [flatPatch({ width: 3, height: 3 })];
+    tip.worldBrushes = [tipCrossBox()];
+    expect(w112(tip)).toHaveLength(1);
+  });
+
+  it("(f) non-square 9x5 patch (9x5 Bezier lattice): near-edge quiet, interior warns", () => {
+    // flatPatch({width:9,height:5}) is both-odd, so tessellation decodes
+    // as Bezier nu=9 x nv=5 (both >= 5: guard applies, ring is per-axis).
+    // TipCrossBox (entry x=32) penetrates only the iv=4 border ring of the
+    // nv=5 axis — plus ring<=1 centroids — and stays quiet; crossBox
+    // (entry x=-16) reaches the centre vert (iu=4, iv=2, ring 2) and warns.
+    // Pins that ring distances are decoded per-axis, not assumed square.
+    const nearEdge = baseDoc();
+    nearEdge.worldPatches = [flatPatch({ width: 9, height: 5 })];
+    nearEdge.worldBrushes = [tipCrossBox()];
+    expect(w112(nearEdge)).toHaveLength(0);
+
+    const interior = baseDoc();
+    interior.worldPatches = [flatPatch({ width: 9, height: 5 })];
+    interior.worldBrushes = [crossBox()];
+    expect(w112(interior)).toHaveLength(1);
+  });
+
+  it("(f) non-square CR-path patch (9x4): near-edge quiet, interior warns", () => {
+    // flatPatch({width:9,height:4}) has an even dimension, so tessellation
+    // takes the Catmull-Rom fallback: nu=17 x nv=7 at S=2 (both >= 5).
+    // Near-edge box (entry x=40) contains only ring<=1 samples (iv=5 x~45
+    // and iv=6 tip); its iv=4.5 midpoints/centroids (x~33/~37) fall short
+    // of the face. Interior box (entry x=-16) reaches iv=3 (x=0, ring 3).
+    // Pins CR lattice decode (nu/nv from the fallback formula) in patchBrush.
+    const nearEdge = baseDoc();
+    nearEdge.worldPatches = [flatPatch({ width: 9, height: 4 })];
+    nearEdge.worldBrushes = [box([40, -32, 32], [96, 32, 96])];
+    expect(w112(nearEdge)).toHaveLength(0);
+
+    const interior = baseDoc();
+    interior.worldPatches = [flatPatch({ width: 9, height: 4 })];
+    interior.worldBrushes = [crossBox()];
+    expect(w112(interior)).toHaveLength(1);
+  });
+});
+
 describe("normalize-then-validate (R1 origin normalization, import order)", () => {
   const w107 = (doc: MapDoc) => validate(doc).filter((i) => i.code === "W107");
   const w111 = (doc: MapDoc) => validate(doc).filter((i) => i.code === "W111");
 
   it("entity patch displaced +origin away from a crossing world brush: W112 false-negative pre-normalize, fires post-normalize", () => {
-    // Authored patch = flatPatch() (tip x=64 crosses crossBox x>=32).
+    // Authored patch = flatPatch() (centre vert x=0 lies inside crossBox,
+    // whose entry face is x=-16).
     // Convert displaced it by origin (64,64,0): x 0..128 at y=64, clear of
     // the world brush (y -32..32) — a latent false negative until the
     // origin cube is consumed and geometry shifted back.

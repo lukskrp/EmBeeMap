@@ -4,10 +4,14 @@
 // lattice verts + unique edge midpoints + triangle centroids are sampled,
 // and a pair warns when the deepest sample's oriented-plane margin
 // (depth(p) = min_j(d_j - n_j.p), planes from paint.orientedPlanes) is
-// strictly greater than W112_DEPTH_THRESHOLD. Coarse samples can miss a
-// thin slab entirely (an edge can pass through while verts/midpoints land
-// outside), so a Cyrus-Beck segment fallback clips each cached tessellation
-// edge against margin-shrunk planes and fires when >1u of edge lies inside.
+// strictly greater than W112_DEPTH_THRESHOLD. Samples within
+// W112_RING_STEPS tessellation steps of the lattice boundary are excluded
+// (intentional edge embeds/seals live there; see sampleRing in buildCoarse),
+// subject to the small-patch guard in findPatchBrushPenetrations.
+// Coarse samples can miss a thin slab entirely (an edge can pass through
+// while verts/midpoints land outside), so a Cyrus-Beck segment fallback
+// clips each cached tessellation edge against margin-shrunk planes and
+// fires when >1u of edge lies inside.
 // One aggregated hit per (patch, brush) pair, patch-major order.
 import type { MapDoc, Patch } from "../types/entities";
 import { brushBBox } from "./gizmo";
@@ -24,14 +28,24 @@ export interface PatchBrushHit { patch: PatchOwnerRef; brush: BrushOwnerRef; at:
 export const W112_DEPTH_EPS: number = 0.5;
 /** Warn iff the deepest sample depth is strictly greater than this (map units). */
 export const W112_DEPTH_THRESHOLD: number = 2;
+/**
+ * Ring-1 border exclusion: a sample only counts when its lattice distance
+ * to the patch boundary (in tessellation steps) is strictly greater than
+ * this. Samples at distance <= W112_RING_STEPS are the outer ring in which
+ * intentional embeds/seals are carried (P-A rule).
+ */
+export const W112_RING_STEPS: number = 1;
 
 type V3 = [number, number, number];
 interface OrientedPlane { n: V3; d: number }
 
 interface CoarsePatch {
   samples: Float32Array; // lattice verts + unique edge midpoints + triangle centroids
+  sampleRing: Float32Array; // per-sample lattice distance (steps) to the boundary, same order as samples
   positions: Float32Array; // lattice verts (segment endpoints)
   edges: Uint32Array; // flat vertex-index pairs (unique tessellation edges)
+  nu: number; // lattice rows (vertex index = iu * nv + iv)
+  nv: number; // lattice columns
   bboxMin: V3; // bbox over samples
   bboxMax: V3;
 }
@@ -46,7 +60,7 @@ const coarseCache = new WeakMap<Patch, CoarsePatch | null>();
 function buildCoarse(patch: Patch): CoarsePatch | null {
   const tess = tessellatePatch(patch, { subdivision: 2 });
   if (!tess) return null;
-  const { positions, indices } = tess;
+  const { positions, indices, nu, nv } = tess;
   const nV = positions.length / 3;
   const nT = indices.length / 3;
   const edgeSet = new Set<number>();
@@ -59,20 +73,41 @@ function buildCoarse(patch: Patch): CoarsePatch | null {
   let ei = 0;
   for (const k of edgeSet) { edges[ei++] = Math.floor(k / nV); edges[ei++] = k % nV; }
 
+  // Lattice distance to the boundary in tessellation steps (P-A):
+  // dsteps = min(iu, iv, nu-1-iu, nv-1-iv); a sample counts iff dsteps > 1.
+  // Vertex index i decodes as iu = floor(i / nv), iv = i % nv (the
+  // tessellation fills positions in iu-major order). Midpoints/centroids
+  // average their endpoints' grid coords, then apply the same formula.
+  const gridDist = (iu: number, iv: number) => Math.min(iu, iv, nu - 1 - iu, nv - 1 - iv);
+  const vertRing = (i: number) => gridDist(Math.floor(i / nv), i % nv);
+
   const samples = new Float32Array((nV + edgeSet.size + nT) * 3);
+  const sampleRing = new Float32Array(nV + edgeSet.size + nT);
   samples.set(positions);
+  for (let i = 0; i < nV; i++) sampleRing[i] = vertRing(i);
   let o = nV * 3;
+  let si = nV;
   for (const k of edgeSet) {
-    const a = Math.floor(k / nV) * 3, b = (k % nV) * 3;
+    const ai = Math.floor(k / nV), bi = k % nV;
+    const a = ai * 3, b = bi * 3;
     samples[o++] = (positions[a]! + positions[b]!) / 2;
     samples[o++] = (positions[a + 1]! + positions[b + 1]!) / 2;
     samples[o++] = (positions[a + 2]! + positions[b + 2]!) / 2;
+    sampleRing[si++] = gridDist(
+      (Math.floor(ai / nv) + Math.floor(bi / nv)) / 2,
+      ((ai % nv) + (bi % nv)) / 2,
+    );
   }
   for (let t = 0; t < indices.length; t += 3) {
-    const a = indices[t]! * 3, b = indices[t + 1]! * 3, c = indices[t + 2]! * 3;
+    const av = indices[t]!, bv = indices[t + 1]!, cv = indices[t + 2]!;
+    const a = av * 3, b = bv * 3, c = cv * 3;
     samples[o++] = (positions[a]! + positions[b]! + positions[c]!) / 3;
     samples[o++] = (positions[a + 1]! + positions[b + 1]! + positions[c + 1]!) / 3;
     samples[o++] = (positions[a + 2]! + positions[b + 2]! + positions[c + 2]!) / 3;
+    sampleRing[si++] = gridDist(
+      (Math.floor(av / nv) + Math.floor(bv / nv) + Math.floor(cv / nv)) / 3,
+      ((av % nv) + (bv % nv) + (cv % nv)) / 3,
+    );
   }
   const bboxMin: V3 = [Infinity, Infinity, Infinity];
   const bboxMax: V3 = [-Infinity, -Infinity, -Infinity];
@@ -83,7 +118,7 @@ function buildCoarse(patch: Patch): CoarsePatch | null {
       if (v > bboxMax[a]) bboxMax[a] = v;
     }
   }
-  return { samples, positions, edges, bboxMin, bboxMax };
+  return { samples, sampleRing, positions, edges, nu, nv, bboxMin, bboxMax };
 }
 
 function getCoarse(patch: Patch): CoarsePatch | null {
@@ -119,10 +154,16 @@ interface SegmentHit { at: V3; depth: number; length: number }
  * endpoints sit on brush faces) would fire here and override the strict
  * threshold. The best candidate (deepest interval midpoint, then longest)
  * wins so the reported entry point/depth come from the most-penetrating
- * crossing.
+ * crossing. Ring-1 exclusion applies here exactly as to samples: the
+ * clipped interval midpoint (the point whose depth is reported) is
+ * classified by its interpolated lattice distance, and candidates whose
+ * midpoint sits within the ring are skipped.
  */
 function findSegmentHit(coarse: CoarsePatch, planes: OrientedPlane[]): SegmentHit | null {
-  const { positions, edges } = coarse;
+  const { positions, edges, nu, nv } = coarse;
+  // Small-patch guard (see findPatchBrushPenetrations): no ring exclusion
+  // when either lattice dimension is < 5.
+  const applyRing = nu >= 5 && nv >= 5;
   let best: SegmentHit | null = null;
   for (let e = 0; e < edges.length; e += 2) {
     const ai = edges[e]! * 3, bi = edges[e + 1]! * 3;
@@ -149,6 +190,17 @@ function findSegmentHit(coarse: CoarsePatch, planes: OrientedPlane[]): SegmentHi
     const length = segLen * (t1 - t0);
     if (length <= 1.0) continue;
     const tm = (t0 + t1) / 2;
+    if (applyRing) {
+      // Classify the clipped interval midpoint exactly like a sample:
+      // interpolate the endpoints' grid coords at tm, then the P-A
+      // distance min(iuM, ivM, nu-1-iuM, nv-1-ivM). (Not an endpoint rule:
+      // an edge with one endpoint in the ring can still cross interior.)
+      const aIdx = edges[e]!, bIdx = edges[e + 1]!;
+      const iuA = Math.floor(aIdx / nv), ivA = aIdx % nv;
+      const iuM = iuA + (Math.floor(bIdx / nv) - iuA) * tm;
+      const ivM = ivA + ((bIdx % nv) - ivA) * tm;
+      if (Math.min(iuM, ivM, nu - 1 - iuM, nv - 1 - ivM) <= W112_RING_STEPS + 1e-9) continue;
+    }
     const depth = sampleDepth(ax + dx * tm, ay + dy * tm, az + dz * tm, planes);
     if (!best || depth > best.depth || (depth === best.depth && length > best.length)) {
       best = { at: [ax + dx * t0, ay + dy * t0, az + dz * t0], depth, length };
@@ -241,8 +293,18 @@ export function findPatchBrushPenetrations(doc: MapDoc, opts?: { maxIssues?: num
 
       let maxDepth = -Infinity;
       let deepest: V3 = [0, 0, 0];
-      const { samples } = coarse;
-      for (let i = 0; i < samples.length; i += 3) {
+      const { samples, sampleRing } = coarse;
+      // Small-patch guard: ring-1 exclusion only applies when both lattice
+      // dimensions are >= 5. On a 3x3 lattice every sample has dsteps <= 1,
+      // so applying the ring there would make the patch completely blind
+      // (and likewise any lattice with a dimension < 5, where every sample
+      // is within 1 step of the boundary along that dimension).
+      const applyRing = coarse.nu >= 5 && coarse.nv >= 5;
+      for (let i = 0, k = 0; i < samples.length; i += 3, k++) {
+        // Ring-1 exclusion (P-A): keep iff dsteps > W112_RING_STEPS. The
+        // 1e-9 slack absorbs float rounding in averaged grid coords. The
+        // bbox prefilter above intentionally stays over ALL samples.
+        if (applyRing && sampleRing[k]! <= W112_RING_STEPS + 1e-9) continue;
         const x = samples[i]!, y = samples[i + 1]!, z = samples[i + 2]!;
         const d = sampleDepth(x, y, z, brushInfo.planes);
         if (d > maxDepth) { maxDepth = d; deepest = [x, y, z]; }

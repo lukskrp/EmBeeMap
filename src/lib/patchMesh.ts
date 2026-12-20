@@ -9,6 +9,10 @@ export interface Tessellation {
   positions: Float32Array;
   uvs: Float32Array;
   indices: Uint32Array;
+  /** Lattice rows (iu dimension): vertex index = iu * nv + iv. */
+  nu: number;
+  /** Lattice columns (iv dimension). */
+  nv: number;
 }
 
 /**
@@ -117,5 +121,5 @@ export function tessellatePatch(p: Patch, opts?: TessellationOptions): Tessellat
       indices[k++] = b; indices[k++] = c; indices[k++] = d;
     }
   }
-  return { positions, uvs, indices };
+  return { positions, uvs, indices, nu, nv };
 }

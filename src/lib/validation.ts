@@ -325,7 +325,7 @@ export function validateProject(doc: MapDoc, siege: SiegeDef, scripts: IcarusScr
       : `by up to ${Math.round(hit.depth)}u`;
     issues.push({
       code: "W112", severity: "warn",
-      message: `${hit.patch.label} patch #${hit.patch.index} (${hit.patch.patch.shader} ${hit.patch.patch.width}x${hit.patch.patch.height}) penetrates ${hit.brush.label} brush #${hit.brush.index} ${depthText} near [${hit.at.map((n) => Math.round(n)).join(", ")}] — the compiler does not split intersecting geometry; the buried surface stays hidden/clipped at the hull, so expect missing surface and sorting/z-fighting artifacts in-game. Pull the patch edge flush, or move or separate one.`,
+      message: `${hit.patch.label} patch #${hit.patch.index} (${hit.patch.patch.shader} ${hit.patch.patch.width}x${hit.patch.patch.height}) penetrates ${hit.brush.label} brush #${hit.brush.index} ${depthText} near [${hit.at.map((n) => Math.round(n)).join(", ")}] — the compiler does not split intersecting geometry; the buried interior of the patch surface stays hidden/clipped at the hull, so expect missing surface and sorting/z-fighting artifacts in-game. Pull the patch edge flush, or move or separate one.`,
     });
   }
   issues.push(...validateWaypoints(doc));
