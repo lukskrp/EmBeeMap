@@ -4,7 +4,7 @@ import { tessellatePatch } from "../patchMesh";
 import { patchDegeneracy, patchBBox, patchCentroid, clonePatch, translatePatch, rotatePatchYaw, movePatchControlVert as patchControl } from "../patch";
 import { createEmptyMap } from "../newmap";
 import { boxBrush } from "../sample";
-import { findPatchBrushPenetrations, W112_DEPTH_EPS, W112_DEPTH_THRESHOLD, W112_RING_STEPS } from "../patchBrush";
+import { findPatchBrushPenetrations, W112_DEPTH_EPS, W112_DEPTH_THRESHOLD, W112_RING_STEPS, W112_SUBDIVISION } from "../patchBrush";
 import { createEmptySiege } from "../../types/siege";
 import { validateProject } from "../validation";
 import { useProject } from "../../store";
@@ -195,8 +195,8 @@ describe("store patch selection/move", () => {
 // ---------- W112: patch surface through solid brush interior ----------
 describe("findPatchBrushPenetrations (W112)", () => {
   const TEX = "textures/test/wall01";
-  // Flat 5x5 Bezier patch (x,y in [-64,64]) at constant z. Tessellation at
-  // S=2 samples x,y on a 32u lattice (verts) plus 16u-shifted midpoints.
+  // Flat 5x5 Bezier patch (x,y in [-64,64]) at constant z. The W112 audit
+  // tessellates at S=4: x,y on a 16u lattice (verts) plus 8u-shifted midpoints.
   function flatPatch(z: number): Patch {
     const verts: Patch["verts"] = [];
     for (let r = 0; r < 5; r++)
@@ -225,7 +225,8 @@ describe("findPatchBrushPenetrations (W112)", () => {
   it("threshold constants are the chosen 0.5u margin / strict 2u warn", () => {
     expect(W112_DEPTH_EPS).toBe(0.5);
     expect(W112_DEPTH_THRESHOLD).toBe(2);
-    expect(W112_RING_STEPS).toBe(1);
+    expect(W112_SUBDIVISION).toBe(4);
+    expect(W112_RING_STEPS).toBe(2);
   });
 
   it("flush seal (patch coplanar on the brush top face) is quiet", () => {
@@ -262,9 +263,9 @@ describe("findPatchBrushPenetrations (W112)", () => {
   });
 
   it("thin-slab segment fallback catches a through-crossing every sample misses", () => {
-    // Slab x[5,9]: S=2 lattice x = -64,-32,0,32,64, midpoints at 16/48…,
-    // centroids at 10.67/21.33… — no sample lands inside the slab, but the
-    // x=0 -> 32 edges pass straight through it.
+    // Slab x[5,9]: at S=4 samples land inside (edge midpoints at x=8) but
+    // only at depth <=1, under the 2u threshold — while the x=0 -> 16 edges
+    // pass straight through the slab and the segment fallback fires.
     const thin = boxBrush([5, -64, -64], [9, 64, 64], TEX);
     const hits = findPatchBrushPenetrations(docWith(verticalPatch(), thin));
     expect(hits).toHaveLength(1);
@@ -343,13 +344,15 @@ describe("findPatchBrushPenetrations (W112)", () => {
     expect(hits[0]!.patch.patch).toBe(cloned);
   });
 
-  // ---------- W112 ring-1 border exclusion (P-A) ----------
-  it("ring-1: outer-ring embed pushed 4u/8u into the wall is quiet", () => {
-    // 9x9 patch @S2 (nu=nv=9): interior controls sit at z=40 (8u above the
+  // ---------- W112 ring border exclusion (P-A; S=4/ring=2 scaled band) ----------
+  it("ring: outer-ring embed pushed 4u/8u into the wall is quiet", () => {
+    // 9x9 patch @S4 (nu=nv=17): interior controls sit at z=40 (8u above the
     // wall top z=32); only the outer control ring is pushed down into the
     // wall (z=28 -> 4u embed, z=24 -> 8u embed). Every penetrating sample
-    // (outer verts at depth 4/8) is within 1 lattice step of the boundary,
-    // so the ring exclusion silences it; kept interior samples stay above.
+    // (outer verts at depth 4/8) is within 2 lattice steps of the boundary
+    // (ring scaled x2 with subdivision preserves the world band), so the
+    // ring exclusion silences it; retained samples (dsteps>2, iu>=3 in the
+    // first Bezier cell, z≈39) stay above the wall.
     const dippedRingPatch = (edgeZ: number): Patch => {
       const verts: Patch["verts"] = [];
       for (let r = 0; r < 9; r++)
@@ -363,29 +366,37 @@ describe("findPatchBrushPenetrations (W112)", () => {
     expect(findPatchBrushPenetrations(docWith(dippedRingPatch(24), wall()))).toEqual([]);
   });
 
-  it("ring-1: interior crossing beyond the ring still warns at the centre sample", () => {
-    // Flat 5x5 @S2: the only kept vertex is the centre (iu=iv=2, dsteps=2>1);
-    // its 3u depth decides the hit (TP semantics of the P-A rule).
+  it("ring: interior crossing beyond the ring still warns at a retained sample", () => {
+    // Flat 5x5 @S4 (nu=nv=9, ring=2): retained vertices have iu,iv in 3..5
+    // (dsteps>2), i.e. x,y in {-16,0,16}; midpoints/centroids extend the
+    // retained band to |x|,|y| < 32 (2 steps past the boundary indices).
+    // The first retained vertex in scan order is (-16,-16,29), but the
+    // assertion pins the retained band, not the scan order: any retained
+    // sample here reads depth exactly 3 (TP semantics of the P-A rule).
     const hits = findPatchBrushPenetrations(docWith(flatPatch(29), wall()));
     expect(hits).toHaveLength(1);
     expect(hits[0]!.depth).toBeCloseTo(3, 6);
-    expect(hits[0]!.at[0]).toBeCloseTo(0, 6);
-    expect(hits[0]!.at[1]).toBeCloseTo(0, 6);
+    expect(hits[0]!.at[0]).toBeGreaterThan(-32);
+    expect(hits[0]!.at[0]).toBeLessThan(32);
+    expect(hits[0]!.at[1]).toBeGreaterThan(-32);
+    expect(hits[0]!.at[1]).toBeLessThan(32);
     expect(hits[0]!.at[2]).toBeCloseTo(29, 6);
   });
 
-  it("ring-1: segment fallback is gated by the clipped interval midpoint", () => {
-    // Thin slab x[5,9] (no sample lands in it) but only up high, z[48,64]:
-    // the sole through-edges are the diagonals approaching the top lattice
-    // edge (iu near 4), whose clipped-interval midpoints sit in the ring
-    // (dsteps <= 1) even though their endpoints are outside the slab.
+  it("ring: segment fallback is gated by the clipped interval midpoint", () => {
+    // Thin slab x[5,9] but only up high, z[48,64]: at S4 (nu=nv=9) only
+    // samples at iu>=7 (z>=48) lie in the slab, all within ring=2 of the
+    // top edge (iu=8) and excluded; the sole through-edges are the diagonals
+    // approaching that edge, whose clipped-interval midpoints sit in the
+    // ring (dsteps <= 2) even though their endpoints are outside the slab.
     const slab = boxBrush([5, -64, 48], [9, 64, 64], TEX);
     expect(findPatchBrushPenetrations(docWith(verticalPatch(), slab))).toEqual([]);
   });
 
-  it("ring-1 guard: 3x3 patch interior crossing stays detectable (nu=nv=3 @S2)", () => {
-    // At nu=nv=3 every sample has dsteps <= 1, so the ring must not apply;
-    // the centre crossing still warns.
+  it("ring guard: 3x3 patch interior crossing stays detectable (nu=nv=5 @S4)", () => {
+    // A 3x3 control patch tessellates to nu=nv=5 at S=4, below the
+    // generalized guard 2*W112_RING_STEPS+3 = 7, so the ring must not apply
+    // (every vertex has dsteps <= 2 = ring); the centre crossing still warns.
     const verts: Patch["verts"] = [];
     for (let r = 0; r < 3; r++)
       for (let c = 0; c < 3; c++)
@@ -397,11 +408,40 @@ describe("findPatchBrushPenetrations (W112)", () => {
     expect(hits[0]!.depth).toBeCloseTo(3, 6);
   });
 
-  it("ring-1: non-square 9x5 patch decodes iu*nv+iv correctly (deep interior sample warns)", () => {
-    // Width 9 (iu/y, 9 lattice rows @S2) x height 5 (iv/x, 5 lattice cols):
-    // nu=9, nv=5. The brush box covers only the interior vertex (iu=2,iv=2)
-    // at (0,-64,24) — dsteps=min(2,2,6,2)=2 under the correct iu*nv+iv
-    // decode — with every neighbouring sample outside the box.
+  it("ring guard (generalized 2*ring+3): 3x3 @S4 ring off warns; 5x5 @S4 ring on silences an edge strip", () => {
+    // Generalized guard: ring applies iff nu,nv >= 2*W112_RING_STEPS+3 (=7).
+    // 3x3 control @S4 -> nu=nv=5 (<7): ring off, so the flat z=29 centre
+    // crossing warns (under the old >=5 guard with ring=2 every sample
+    // would be excluded and this would be blind/quiet).
+    const smallVerts: Patch["verts"] = [];
+    for (let r = 0; r < 3; r++)
+      for (let c = 0; c < 3; c++)
+        smallVerts.push({ xyz: [-64 + 64 * c, -64 + 64 * r, 29], uv: [c / 2, r / 2] });
+    const small: Patch = { width: 3, height: 3, shader: TEX, verts: smallVerts };
+    const smallTess = tessellatePatch(small, { subdivision: W112_SUBDIVISION })!;
+    expect(smallTess.nu).toBe(5);
+    expect(smallTess.nv).toBe(5);
+    const smallHits = findPatchBrushPenetrations(docWith(small, wall()));
+    expect(smallHits).toHaveLength(1);
+    expect(smallHits[0]!.depth).toBeCloseTo(3, 6);
+    // 5x5 control @S4 -> nu=nv=9 (>=7): ring on. A brush covering only the
+    // west edge strip x[-64,-48] contains penetrating samples at depth 3
+    // (e.g. the iv=0.5 midpoint x=-56) but every one has dsteps<=2, while
+    // retained samples (iv>=3, x>=-16) lie outside the strip: quiet. With
+    // the ring off this would warn at depth 3.
+    const bigTess = tessellatePatch(flatPatch(29), { subdivision: W112_SUBDIVISION })!;
+    expect(bigTess.nu).toBe(9);
+    expect(bigTess.nv).toBe(9);
+    const strip = boxBrush([-64, -64, 0], [-48, 64, 32], TEX);
+    expect(findPatchBrushPenetrations(docWith(flatPatch(29), strip))).toEqual([]);
+  });
+
+  it("ring: non-square 9x5 patch decodes iu*nv+iv correctly (deep interior sample warns)", () => {
+    // Width 9 (iu/y) x height 5 (iv/x): at the W112 S=4 lattice nu=17, nv=9.
+    // The brush box covers only the interior vertex (iu=4,iv=4) at
+    // (0,-64,24) — dsteps=min(4,4,12,4)=4>2 under the correct iu*nv+iv
+    // decode — with every neighbouring sample outside the box. (The
+    // explicit-subdivision tessellation below still pins nu=9, nv=5 @S2.)
     const verts: Patch["verts"] = [];
     for (let r = 0; r < 9; r++)
       for (let c = 0; c < 5; c++)
@@ -416,5 +456,29 @@ describe("findPatchBrushPenetrations (W112)", () => {
     expect(hits[0]!.at[0]).toBeCloseTo(0, 6);
     expect(hits[0]!.at[1]).toBeCloseTo(-64, 6);
     expect(hits[0]!.at[2]).toBeCloseTo(24, 6);
+  });
+
+  it("perf opts regression: thin-slab segment fallback and interior sample crossing unchanged (warm repeat)", () => {
+    // Segment-fallback path (direct lattice edges + edge-bbox gate): the
+    // thin slab pierced by edges but with every sample at depth <= 2 must
+    // still fire with the same entry/depth. The repeat call exercises the
+    // warm WeakMap caches (coarse patch + brush geometry).
+    const thinDoc = docWith(verticalPatch(), boxBrush([5, -64, -64], [9, 64, 64], TEX));
+    for (let rep = 0; rep < 2; rep++) {
+      const hits = findPatchBrushPenetrations(thinDoc);
+      expect(hits).toHaveLength(1);
+      expect(hits[0]!.at[0]).toBeCloseTo(8.5, 3);
+      expect(hits[0]!.depth).toBeCloseTo(2, 3);
+    }
+    // Interior sample-scan crossing (not the segment fallback): depth/at/
+    // saturated pinned identically on cold and warm calls.
+    const innerDoc = docWith(flatPatch(29), wall());
+    for (let rep = 0; rep < 2; rep++) {
+      const hits = findPatchBrushPenetrations(innerDoc);
+      expect(hits).toHaveLength(1);
+      expect(hits[0]!.depth).toBeCloseTo(3, 6);
+      expect(hits[0]!.at[2]).toBeCloseTo(29, 6);
+      expect(hits[0]!.saturated).toBe(false);
+    }
   });
 });

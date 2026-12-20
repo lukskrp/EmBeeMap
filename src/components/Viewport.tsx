@@ -721,9 +721,12 @@ export default function Viewport() {
       hl.push({ fill: mesh, wire: wireMesh, brushRef: opts.brushRef ?? null, entityId: opts.entityId ?? null, npcId: null, edged: opts.edge !== undefined });
     };
 
-    // Patches: tessellated preview mesh (double-sided; in-game density is
-    // the shader's q3map_tessSize — preview caveat) + control overlay shown
-    // on selection (always for degenerate grids with no mesh).
+    // Patches: tessellated preview mesh (double-sided) + control overlay
+    // shown on selection (always for degenerate grids with no mesh).
+    // In-game density is NOT the shader's q3map_tessSize (no patch effect):
+    // runtime r_subdivisions (default 4) or compile-time patchSubdivisions
+    // for -patchmeta. Preview tracks the true curve within ~0.18u; the
+    // engine-side chord ghost at default cvars can reach ~2.3u.
     const addPatch = (patch: Patch, opts: { selected: boolean; patchRef?: PatchRef; entityId?: string; tint: number }) => {
       const tess = tessellatePatch(patch);
       const ctrl = new THREE.Group();

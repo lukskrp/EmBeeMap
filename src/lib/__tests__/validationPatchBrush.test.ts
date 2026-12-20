@@ -2,23 +2,26 @@
 //
 // Geometry convention (arch()-style, cf. patchMesh.test.ts): patches are flat
 // grids in the X-Z plane at constant Y (rows r -> Z, cols c -> X, verts
-// row-major verts[r * height + c]). Since R2, W112 is an INTERIOR test:
-// samples within 1 tessellation step of the patch border (ring <= 1) are
-// exempt (guard: only when the S=2 lattice is at least 5x5), as are segment-
-// fallback hits whose clipped-interval midpoint is ring <= 1 — intentional
-// edge embeds/seals live in that outer ring. A positive "interior crossing"
-// box therefore starts at x=-16 while the patch tip is at x=64: the centre
-// vert (x=0, lattice ring 2 on the default 5x5 patch) lies retained inside
-// the box, 16u past its entry face. Tip-only crossings (entry at x=32, the
-// pre-R2 fixture) now stay quiet and are pinned as accepted true-positive
-// loss in the ring-1 describe block below. Flush/threshold cases move the
-// box entry face to the tip (0u) or 1.5/2/3u before it; boxes are 64x64x64
-// unless noted. The threshold cases use a dense patch (0.5u lattice
-// spacing): patchBrush has a segment fallback that fires when >1u of a
-// tessellation edge lies inside the margin-shrunk brush, which on a coarse
-// lattice would mask the sample-depth threshold — with 0.5u edges no
-// portion can exceed 1u, so only the deepest retained sample depth
-// (strictly >2u; near-tip centroids at ring >1) decides there.
+// row-major verts[r * height + c]). W112 is an INTERIOR test at S=4 with a
+// scaled ring: samples within W112_RING_STEPS=2 tessellation steps of the
+// patch border are exempt (guard: only when both lattice dimensions are
+// >= 2*ring+3 = 7), as are segment-fallback hits whose clipped-interval
+// midpoint is ring <= 2 — intentional edge embeds/seals live in that outer
+// band. Ring 2 at S=4 preserves the R2 world-space exclusion band (1 step
+// at S=2 = 32u on the default patch = 2 steps at S=4's 16u lattice step).
+// A positive "interior crossing" box therefore starts at x=-16 while the
+// patch tip is at x=64: the centre vert (x=0) lies retained inside the box,
+// 16u past its entry face. Tip-only crossings (entry at x=32 — exactly one
+// world-band of protrusion) stay quiet and are pinned as accepted
+// true-positive loss in the ring describe block below. Flush/threshold
+// cases move the box entry face to the tip (0u) or 1.5/2/3u before it;
+// boxes are 64x64x64 unless noted. The threshold cases use a dense patch
+// (0.25u S=4 lattice spacing): patchBrush has a segment fallback that fires
+// when >1u of a tessellation edge lies inside the margin-shrunk brush,
+// which on a coarse lattice would mask the sample-depth threshold — with
+// 0.25u edges no portion can exceed 1u, so only the deepest retained sample
+// depth (strictly >2u; near-tip retained samples sit at ring > 2) decides
+// there.
 import { describe, expect, it } from "vitest";
 import { validateProject } from "../validation";
 import { createEmptyMap } from "../newmap";
@@ -68,23 +71,23 @@ function box(min: [number, number, number], max: [number, number, number], textu
 
 /**
  * Interior crossing: entry face at x=-16, so the default patch's centre
- * vert (x=0, z=64; lattice ring 2) lies retained inside, 16u past the face.
- * (Pre-R2 this started at x=32 — a tip-only crossing, now exempt.)
+ * vert (x=0, z=64; S=4 lattice ring 4) lies retained inside, 16u past the
+ * face. (Pre-R2 this started at x=32 — a tip-only crossing, now exempt.)
  */
 const crossBox = () => box([-16, -32, 32], [96, 32, 96]);
 /**
  * Interior crossing strip spanning z0..z1 (entry face x=-16). Splitting at
- * z=64 puts a ring-1.5 edge midpoint (x=0, z=48 / z=80, depth 16u) inside
+ * z=64 puts retained verts (x=0, z=48 / z=80, ring 3, depth 16u) inside
  * each half, so aggregation/index fixtures stay disjoint yet interior.
  */
 const interiorStrip = (z0: number, z1: number) => box([-16, -32, z0], [96, 32, z1]);
-/** Tip-only crossing: tip (x=64) protrudes exactly 1 lattice step (32u) past x=32. */
+/** Tip-only crossing: tip (x=64) protrudes exactly one world-band (32u = 2 S=4 steps) past x=32. */
 const tipCrossBox = () => box([32, -32, 32], [96, 32, 96]);
 /** Entry face exactly at the patch tip: a flush seal, zero penetration. */
 const flushBox = () => box([64, -32, 32], [128, 32, 96]);
 /**
  * Dense threshold patch: tip edge at x=0, 17x17 grid over an 8x8 area
- * (0.5u control spacing; the depth-2 tessellation lattice matches it).
+ * (0.5u control spacing; the S=4 tessellation lattice is 33x33 at 0.25u).
  */
 const thresholdPatch = () => flatPatch({ x0: -8, x1: 0, z0: 0, z1: 8, width: 17, height: 17 });
 /** Entry face placed so the threshold patch tip protrudes exactly `depth` past it. */
@@ -340,13 +343,14 @@ describe("validation W112 patch-vs-brush penetration", () => {
   });
 });
 
-describe("W112 ring-1 interior semantics (R2)", () => {
-  it("(a) tip protrusion of <=1 lattice step stays quiet (accepted TP loss)", () => {
-    // Default patch lattice step along X is 32u (tip at x=64). Entry faces
-    // at x=48 (16u, half a step) and x=32 (32u, exactly one step) leave the
-    // whole penetration strip within ring <= 1 of the iv=4 border: quiet,
+describe("W112 ring-2 interior semantics (R2 band preserved at S=4)", () => {
+  it("(a) tip protrusion of <=1 world-band stays quiet (accepted TP loss)", () => {
+    // Default patch lattice step along X is 16u at S=4 (tip at x=64); the
+    // ring-2 exclusion band spans 32u from the tip (2 steps). Entry faces
+    // at x=48 (16u, half a band) and x=32 (32u, exactly one band) leave the
+    // whole penetration strip within ring <= 2 of the iv=8 border: quiet,
     // even though the tip verts sit 16u/32u past the face. This is the
-    // documented true-positive loss of the ring-1 rule (pre-R2 fixtures
+    // documented true-positive loss of the ring rule (pre-R2 fixtures
     // like tipCrossBox warned here).
     for (const entryX of [48, 32]) {
       const doc = baseDoc();
@@ -356,9 +360,9 @@ describe("W112 ring-1 interior semantics (R2)", () => {
     }
   });
 
-  it("(b) tip protrusion of >1 lattice step warns once past the ring", () => {
-    // crossBox entry at x=-16: the 80u tip protrusion (2.5 steps) reaches
-    // the retained centre vert (x=0, ring 2, depth 16u), so it warns.
+  it("(b) tip protrusion of >1 world-band warns once past the ring", () => {
+    // crossBox entry at x=-16: the 80u tip protrusion (2.5 bands) reaches
+    // the retained centre vert (x=0, ring 4, depth 16u), so it warns.
     const doc = baseDoc();
     doc.worldPatches = [flatPatch()];
     doc.worldBrushes = [crossBox()];
@@ -374,8 +378,8 @@ describe("W112 ring-1 interior semantics (R2)", () => {
     // while every other sample stays outside the wall. The embedded tip
     // samples sit at depth 4u/8u but are ring 0 exempt (P-A embed seals).
     // In-plane on purpose: a +Y (normal) outer-ring push blends through the
-    // first Bezier cell into the retained (1.33,1.33)-centroid (depth 2.5u
-    // at push 8) and correctly warns — that is interior penetration, not a seal.
+    // first Bezier cell into retained interior samples (ring > 2) and
+    // correctly warns — that is interior penetration, not a seal.
     for (const push of [4, 8]) {
       const doc = baseDoc();
       doc.worldPatches = [edgeEmbedPatch(push)];
@@ -387,10 +391,11 @@ describe("W112 ring-1 interior semantics (R2)", () => {
   it("(d) whole-patch dy-4/dy-8 shift of a tip crossing stays quiet (accepted TP loss)", () => {
     // A genuine 32u-deep tip penetration (tipCrossBox) with the whole patch
     // shifted dy=-4/-8 in Y (still inside the box's y -32..32 span): the
-    // penetration is still border-strip only, so the ring-1 rule misses it
-    // at either shift. Documents the TP-loss class alongside (a); a
-    // whole-surface embed that reaches retained interior samples (ring > 1)
-    // at depth > 2u is NOT exempt and still warns (see B/C/E positives).
+    // penetration is still border-strip only, so the scaled ring-2 band
+    // misses it at either shift. Documents the TP-loss class alongside
+    // (a); a whole-surface embed that reaches retained interior samples
+    // (ring > 2) at depth > 2u is NOT exempt and still warns (see B/C/E
+    // positives).
     for (const dy of [-4, -8]) {
       const doc = baseDoc();
       doc.worldPatches = [flatPatch({ y: dy })];
@@ -400,10 +405,10 @@ describe("W112 ring-1 interior semantics (R2)", () => {
   });
 
   it("(e) 3x3 patch: small-lattice guard keeps tip/interior crossings detectable", () => {
-    // A 3x3 control patch tessellates to a 3x3 lattice at S=2, below the
-    // nu>=5 && nv>=5 guard, so no ring exclusion applies: both the interior
-    // crossing (centre vert x=0 inside crossBox) and the tip-only crossing
-    // (tipCrossBox) warn, pinning the guard.
+    // A 3x3 control patch tessellates to a 5x5 lattice at S=4, below the
+    // nu>=7 && nv>=7 guard (2*ring+3), so no ring exclusion applies: both
+    // the interior crossing (centre vert x=0 inside crossBox) and the
+    // tip-only crossing (tipCrossBox) warn, pinning the guard.
     const interior = baseDoc();
     interior.worldPatches = [flatPatch({ width: 3, height: 3 })];
     interior.worldBrushes = [crossBox()];
@@ -417,10 +422,11 @@ describe("W112 ring-1 interior semantics (R2)", () => {
 
   it("(f) non-square 9x5 patch (9x5 Bezier lattice): near-edge quiet, interior warns", () => {
     // flatPatch({width:9,height:5}) is both-odd, so tessellation decodes
-    // as Bezier nu=9 x nv=5 (both >= 5: guard applies, ring is per-axis).
-    // TipCrossBox (entry x=32) penetrates only the iv=4 border ring of the
-    // nv=5 axis — plus ring<=1 centroids — and stays quiet; crossBox
-    // (entry x=-16) reaches the centre vert (iu=4, iv=2, ring 2) and warns.
+    // as Bezier nu=17 x nv=9 at S=4 (both >= 7: guard applies, ring is
+    // per-axis). TipCrossBox (entry x=32) penetrates only samples within
+    // ring <= 2 of the nv=9 axis border (iv>=6) — plus ring<=2
+    // midpoints/centroids — and stays quiet; crossBox (entry x=-16)
+    // reaches the centre vert (iu=8, iv=4, ring 4) and warns.
     // Pins that ring distances are decoded per-axis, not assumed square.
     const nearEdge = baseDoc();
     nearEdge.worldPatches = [flatPatch({ width: 9, height: 5 })];
@@ -435,11 +441,12 @@ describe("W112 ring-1 interior semantics (R2)", () => {
 
   it("(f) non-square CR-path patch (9x4): near-edge quiet, interior warns", () => {
     // flatPatch({width:9,height:4}) has an even dimension, so tessellation
-    // takes the Catmull-Rom fallback: nu=17 x nv=7 at S=2 (both >= 5).
-    // Near-edge box (entry x=40) contains only ring<=1 samples (iv=5 x~45
-    // and iv=6 tip); its iv=4.5 midpoints/centroids (x~33/~37) fall short
-    // of the face. Interior box (entry x=-16) reaches iv=3 (x=0, ring 3).
-    // Pins CR lattice decode (nu/nv from the fallback formula) in patchBrush.
+    // takes the Catmull-Rom fallback: nu=33 x nv=13 at S=4 (both >= 7).
+    // Near-edge box (entry x=40) contains only ring<=2 samples (iv>=10:
+    // x~42.7 and the tip); retained iv=9 (x=32) and its iv=9.5 midpoints
+    // (x~37.3) fall short of the face. Interior box (entry x=-16) reaches
+    // retained iv=5 (x~-11, depth ~5u). Pins CR lattice decode (nu/nv from
+    // the fallback formula) in patchBrush.
     const nearEdge = baseDoc();
     nearEdge.worldPatches = [flatPatch({ width: 9, height: 4 })];
     nearEdge.worldBrushes = [box([40, -32, 32], [96, 32, 96])];
@@ -449,6 +456,21 @@ describe("W112 ring-1 interior semantics (R2)", () => {
     interior.worldPatches = [flatPatch({ width: 9, height: 4 })];
     interior.worldBrushes = [crossBox()];
     expect(w112(interior)).toHaveLength(1);
+  });
+
+  it("(g) protrusion past the retained band warns via retained midpoints", () => {
+    // Entry at x=16 (the last retained vert column, iv=5): the 48u tip
+    // protrusion is 1.5 world-bands. Retained iv=5.5 edge midpoints
+    // (x=24, ring 2.5, depth 8u) lie inside, so it warns — sharpening (b)'s
+    // 2.5-band case to just past the band edge. Contrast (a): entry at
+    // x=32 (exactly 1 band) stays quiet.
+    const doc = baseDoc();
+    doc.worldPatches = [flatPatch()];
+    doc.worldBrushes = [box([16, -32, 32], [96, 32, 96])];
+    const issues = w112(doc);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.message).toContain("World patch #0");
+    expect(issues[0]!.message).toContain("World brush #0");
   });
 });
 

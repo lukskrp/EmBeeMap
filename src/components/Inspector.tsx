@@ -314,7 +314,7 @@ export default function Inspector() {
           <div style={{ fontSize: 12, color: "#9aa" }}>{selectedWorld.length} world brush{selectedWorld.length === 1 ? "" : "es"} also selected — moves together via the gizmo.</div>
         )}
         {selectedPatches.length > 0 && (
-          <div style={{ fontSize: 12, color: "#9aa" }}>{selectedPatches.length} world patch{selectedPatches.length === 1 ? "" : "es"} also selected — moves together via the gizmo. Preview tessellation is approximate; in-game density comes from the shader.</div>
+          <div style={{ fontSize: 12, color: "#9aa" }}>{selectedPatches.length} world patch{selectedPatches.length === 1 ? "" : "es"} also selected — moves together via the gizmo. Preview tessellation matches the true curve within ~0.18u; in-game silhouette can differ ~2u at default cvars (r_subdivisions).</div>
         )}
         <div style={{ maxHeight: 220, overflowY: "auto", margin: "6px 0" }}>
           {live.map((e) => (
@@ -391,7 +391,7 @@ export default function Inspector() {
         <div style={{ fontSize: 12, color: "#9aa" }}>{selectedWorld.length} world brush{selectedWorld.length === 1 ? "" : "es"} also selected — moves together via the gizmo.</div>
       )}
       {selectedPatches.length > 0 && (
-        <div style={{ fontSize: 12, color: "#9aa" }}>{selectedPatches.length} world patch{selectedPatches.length === 1 ? "" : "es"} also selected — moves together via the gizmo. Preview tessellation is approximate; in-game density comes from the shader.</div>
+        <div style={{ fontSize: 12, color: "#9aa" }}>{selectedPatches.length} world patch{selectedPatches.length === 1 ? "" : "es"} also selected — moves together via the gizmo. Preview tessellation matches the true curve within ~0.18u; in-game silhouette can differ ~2u at default cvars (r_subdivisions).</div>
       )}
       <PatchControlEditor hit={focusedPatchControl} onClose={() => setFocusedPatchControl(null)} onMove={movePatchControl} mapDoc={mapDoc} />
       <label>origin (x y z)

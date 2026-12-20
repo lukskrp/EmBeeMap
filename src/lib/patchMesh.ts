@@ -1,8 +1,9 @@
 // Patch tessellation for preview: bicubic Bezier over 3x3 control blocks
 // for q3-native odd grids (3,5,9,…), Catmull-Rom fallback otherwise.
-// Preview only — the engine tessellates from the preserved control grid
-// at its own density (shader q3map_tessSize); silhouettes may differ by a
-// few units on tight curves. Tri budget capped per patch (16 384).
+// Preview only — the engine tessellates the preserved control grid itself
+// (default r_subdivisions=4 ⇒ S2-equivalent): its ~2.3u chord ghost on the
+// measured 5x5/9x9 fixtures is engine-side; preview (S<=8, <=16384 tris) is
+// within <=0.18u of the true curve. W112 uses a separate S=4 lattice; cap 16384.
 import type { Patch } from "../types/entities";
 
 export interface Tessellation {
