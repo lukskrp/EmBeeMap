@@ -139,6 +139,12 @@ function matchPlanes(doc: MapDoc, surfaces: BspSurfaceUv[]): { matches: PlaneMat
       if (!n) continue;
       // A plane triplet is 3 of the face's corners — centroids don't
       // coincide. Derive the translation from corner-to-corner pairs.
+      const decMin: V3 = [Infinity, Infinity, Infinity];
+      const decMax: V3 = [-Infinity, -Infinity, -Infinity];
+      for (const p of pts) for (let a = 0; a < 3; a++) {
+        if (p[a] < decMin[a]!) decMin[a] = p[a]!;
+        if (p[a] > decMax[a]!) decMax[a] = p[a]!;
+      }
       let found = false;
       for (const p0 of pts) {
         for (let i = 0; i < n && !found; i++) {
@@ -146,6 +152,14 @@ function matchPlanes(doc: MapDoc, surfaces: BspSurfaceUv[]): { matches: PlaneMat
           const T: V3 = [q0[0] - p0[0], q0[1] - p0[1], q0[2] - p0[2]];
           if (Math.abs(dot(prep.n, [pts[0][0] + T[0], pts[0][1] + T[1], pts[0][2] + T[2]] as V3) - prep.d) > 0.1) continue;
           let ok = true;
+          // Symmetric extent test (R6 harness finding): a small entity brush
+          // must NOT match a larger world surface that merely contains its
+          // triplet points. The surface window (shifted back by -T) has to
+          // fit inside the dec triplet's bbox too — same-sized faces only.
+          for (let a = 0; a < 3; a++) {
+            if (prep.min[a]! - T[a] < decMin[a]! - 0.1 || prep.max[a]! - T[a] > decMax[a]! + 0.1) { ok = false; break; }
+          }
+          if (!ok) continue;
           for (const p of pts) {
             const q: V3 = [p[0] + T[0], p[1] + T[1], p[2] + T[2]];
             if (Math.abs(dot(prep.n, q) - prep.d) > 0.1) { ok = false; break; }

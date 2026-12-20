@@ -47,6 +47,9 @@ import { snapshotSaveOp, snapshotListOp, snapshotRestoreOp, snapshotDeleteOp } f
 import { waypointAddOp, waypointDeleteOp, waypointLinkOp, waypointListOp, waypointValidateOp } from "./ops/waypoints";
 import { overlayScoreOp } from "./ops/overlay";
 import { bspScanOp } from "./ops/bsp";
+import { bspImportOp, buildImportedProject } from "./ops/bsp-import";
+import { verifyCompile } from "./ops/compile-verify";
+import { buildAssetIndex } from "./ops/uv-resolver";
 import { playtestCopyOp, playtestScoreOp } from "./ops/playtest";
 import { serializeProject } from "../../src/lib/projectFile";
 
@@ -577,12 +580,17 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "run_recipe",
-    description: "Run an ordered multi-op recipe (place/paint/build/query steps in one gate): loads the project once, runs every step against the same in-memory doc with the validate-delta gate applied once at the end, then writes once. Stop on first failure (the error names the step). Per-step write targets are rejected — output belongs to the recipe.",
+    description: "Run an ordered multi-op recipe (place/paint/build/query steps in one gate): loads the project once, runs every step against the same in-memory doc with the validate-delta gate applied once at the end, then writes once. Stop on first failure (the error names the step). Per-step write targets are rejected — output belongs to the recipe. Seed by exactly one of project / sourceBsp / sourceMap: a source seed headlessly imports the .bsp/.map first (validate-delta baseline = imported doc errors, out required) and the import summary rides along as `import`; verifyCompile additionally runs the locked 3-stage compile over the final doc (source seeds only).",
     inputSchema: { type: "object", properties: {
       project: PROJECT, ...WRITE,
       recipe: s("path to a recipe JSON file {version: 1, name?, steps: [{op, args?, note?}]}"),
       steps: { type: "array", description: "inline steps (alternative to recipe file; exactly one of recipe/steps)" },
-    }, required: ["project"] },
+      sourceBsp: s("seed alternative to project: compiled .bsp to import headlessly (exactly one of project/sourceBsp/sourceMap; mutually exclusive with sourceMap)"),
+      sourceMap: s("seed alternative to project: pre-converted .map to import headlessly (exactly one of project/sourceBsp/sourceMap)"),
+      assets: { type: "array", items: { type: "string" }, description: "asset dir(s) for the pure UV resolver (source seeds only; string or comma-separated also accepted)" },
+      pk3: { type: "array", items: { type: "string" }, description: "pk3 archive(s) for the UV resolver (source seeds only; string or comma-separated also accepted)" },
+      verifyCompile: b("run-level locked 3-stage verify compile over the final doc; source seeds only, refuses the write on failure"),
+    }, required: [] },
   },
   {
     name: "selection_save",
@@ -695,6 +703,20 @@ export const TOOLS: ToolDef[] = [
     inputSchema: { type: "object", properties: {
       bsp: s("path to a .bsp file"),
     }, required: ["bsp"] },
+  },
+  {
+    name: "bsp_import",
+    description: "Import a compiled .bsp (hash-verified locked q3map2 convert) or a pre-converted .map into a new .embeemap.json project, headlessly: parse -> pure UV restore (--assets/--pk3 resolver, .bsp only) -> origin normalization -> canonicalize -> project assembly -> full validation in the envelope. Exactly one of bsp/map. Standalone import always writes (no baseline project for a validate-delta gate) and reports validation errors via ok:false; verifyCompile additionally runs the locked 3-stage compile + census compare and refuses the write on failure. Writes via out (new file) or inPlace (derived <map>.embeemap.json next to the source).",
+    inputSchema: { type: "object", properties: {
+      bsp: s("path to a compiled .bsp (converted via the locked hash-verified q3map2; exactly one of bsp/map)"),
+      map: s("path to a pre-converted .map (skips the q3map2 convert and UV legs; exactly one of bsp/map)"),
+      ...WRITE,
+      assets: { type: "array", items: { type: "string" }, description: "asset dir(s) for the pure UV resolver (loose textures, nested .pk3s, shaders/*.shader); string or comma-separated also accepted" },
+      pk3: { type: "array", items: { type: "string" }, description: "pk3 archive(s) indexed for the UV resolver; string or comma-separated also accepted" },
+      q3map2: s("explicit q3map2 binary path (else EMBEE_Q3MAP2 / src-tauri debug build / PATH); always SHA256-verified before any spawn"),
+      verifyCompile: b("run the locked 3-stage verify compile + census compare after import; refuse the write on failure"),
+      verifyWorkdir: s("scratch dir for verify-compile staging (default: ephemeral tmpdir)"),
+    }, required: [] },
   },
 ];
 
@@ -1372,20 +1394,83 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
         steps = parsed.steps;
         label = "inline steps";
       }
+      // Seed xor: exactly one of project / sourceBsp / sourceMap (schema
+      // required is [] because the alternatives cannot be expressed there).
+      const project = str(args["project"]);
+      const sourceBsp = str(args["sourceBsp"]);
+      const sourceMap = str(args["sourceMap"]);
+      const seeds = [project, sourceBsp, sourceMap].filter((v) => v !== undefined).length;
+      if (seeds !== 1) {
+        throw new CodedError("USAGE", "run_recipe needs exactly one seed: project, sourceBsp, or sourceMap");
+      }
+      const sourceMode = sourceBsp !== undefined || sourceMap !== undefined;
+      const verifyCompileFlag = args["verifyCompile"] === true;
+      if (verifyCompileFlag && !sourceMode) {
+        throw new CodedError("USAGE", "run_recipe verifyCompile only applies with sourceBsp/sourceMap (not project)");
+      }
+      if (!sourceMode && (args["assets"] !== undefined || args["pk3"] !== undefined
+        || str(args["q3map2"]) !== undefined || str(args["verifyWorkdir"]) !== undefined)) {
+        throw new CodedError("USAGE", "run_recipe assets/pk3/q3map2/verifyWorkdir only apply with sourceBsp/sourceMap");
+      }
+      if (sourceMode && (str(args["out"]) === undefined || args["inPlace"] === true)) {
+        throw new CodedError("USAGE", "run_recipe with sourceBsp/sourceMap requires out (a new file); inPlace is not allowed for source seeds");
+      }
       const target = writeTarget(args, name);
-      const proj = load(args);
+      // Headless-import seed (source mode): buildImportedProject never
+      // verifies, so run-level verifyCompile runs below on the final doc.
+      let imported: ReturnType<typeof buildImportedProject> | undefined;
+      try {
+        if (sourceMode) {
+          imported = buildImportedProject({
+            bsp: sourceBsp, map: sourceMap,
+            assets: stringListArg(args["assets"], "assets"),
+            pk3: stringListArg(args["pk3"], "pk3"),
+            q3map2: str(args["q3map2"]),
+            verifyCompile: verifyCompileFlag ? true : undefined,
+            verifyWorkdir: str(args["verifyWorkdir"]) ?? str(args["verify-workdir"]),
+          });
+        }
+      } catch (e) {
+        if (e instanceof CodedError && e.code === "VALIDATION") {
+          return {
+            ok: false, data: { kind: "run_recipe", recipe: label, steps: [], applied: 0 },
+            error: e.message, code: e.code, validation: { errors: [], warnings: [] },
+          } as Envelope<unknown>;
+        }
+        throw e;
+      }
+      const proj = imported ? imported.proj : load(args);
       normalizeEditorArrays(proj.file);
-      const before = validateNow(proj.file).errors;
+      const before = imported ? imported.validation.errors : validateNow(proj.file).errors;
       const summarize = (results: { step: number; op: string; ok: boolean }[]) => ({
         kind: "run_recipe", recipe: label, steps: results, applied: results.filter((r) => r.ok).length,
+        ...(imported ? { import: imported.summary } : {}),
       });
       try {
         const results = runRecipeSteps(proj, steps);
+        if (verifyCompileFlag && imported) {
+          const compile = verifyCompile({
+            doc: proj.file.mapDoc,
+            index: buildAssetIndex(stringListArg(args["assets"], "assets"), stringListArg(args["pk3"], "pk3")),
+            q3map2: str(args["q3map2"]),
+            verifyWorkdir: str(args["verifyWorkdir"]) ?? str(args["verify-workdir"]),
+          });
+          imported.summary["compile"] = compile;
+          if (!compile.ok) {
+            return {
+              ok: false,
+              data: { kind: "run_recipe", recipe: label, steps: results, applied: results.filter((r) => r.ok).length, import: imported.summary, compile },
+              error: `verify-compile failed, refusing to write: ${compile.errors.join("; ")}`,
+              code: "VALIDATION", validation: validateNow(proj.file),
+            } as Envelope<unknown>;
+          }
+          return commitChange(proj, before, target, { ...summarize(results), compile }, serializeProject);
+        }
         return commitChange(proj, before, target, summarize(results), serializeProject);
       } catch (e) {
         if (e instanceof RecipeStepError) {
           return {
-            ok: false, data: { kind: "run_recipe", recipe: label, steps: e.results },
+            ok: false, data: { kind: "run_recipe", recipe: label, steps: e.results, ...(imported ? { import: imported.summary } : {}) },
             error: e.message, code: e.code, validation: validateNow(proj.file),
           } as Envelope<unknown>;
         }
@@ -1495,6 +1580,22 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
         ok: true, data: bspScanOp({ bsp }),
         error: null, code: null, validation: { errors: [], warnings: [] },
       } as Envelope<unknown>;
+    }
+    case "bsp_import": {
+      const bsp = str(args["bsp"]);
+      const map = str(args["map"]);
+      if ((bsp === undefined) === (map === undefined)) {
+        throw new CodedError("USAGE", "bsp_import needs exactly one of bsp or map");
+      }
+      const target = writeTarget(args, name);
+      return bspImportOp({
+        bsp, map,
+        assets: stringListArg(args["assets"], "assets"),
+        pk3: stringListArg(args["pk3"], "pk3"),
+        q3map2: str(args["q3map2"]),
+        verifyCompile: args["verifyCompile"] === true ? true : undefined,
+        verifyWorkdir: str(args["verifyWorkdir"]) ?? str(args["verify-workdir"]),
+      }, target);
     }
     case "snapshot_save": {
       const project = str(args["project"]);

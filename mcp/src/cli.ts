@@ -44,6 +44,9 @@ import { selectionSaveOp, selectionListOp, selectionDeleteOp, selectionSaveArgs 
 import { waypointAddOp, waypointDeleteOp, waypointLinkOp, waypointListOp, waypointValidateOp } from "./ops/waypoints";
 import { overlayScoreOp } from "./ops/overlay";
 import { bspScanOp } from "./ops/bsp";
+import { bspImportOp, buildImportedProject, type ImportedProject } from "./ops/bsp-import";
+import { verifyCompile, type CompileVerifyResult } from "./ops/compile-verify";
+import { buildAssetIndex } from "./ops/uv-resolver";
 import { playtestCopyOp, playtestScoreOp } from "./ops/playtest";
 import { parseRecipe, runRecipeSteps, RecipeStepError, type RecipeStepResult } from "./ops/recipe";
 import { stampPlaceOp, mirrorBrushesOp } from "./ops/stamp";
@@ -164,6 +167,7 @@ usage: embee [--json] <command> [options]
   worldspawn-set --project F --key K [--value V | --delete] (--out F | --in-place | --stdout)
   overlap-resolve --project F [--max-rounds N] [--strict] (--out F | --in-place | --stdout)
   run --project F --recipe R.json [--dry-run] (--out F | --in-place | --stdout)
+  run (--source-bsp F.bsp | --source-map F.map) --recipe R.json [--assets DIR ...] [--pk3 F.pk3 ...] [--q3map2 PATH] [--verify-compile] [--verify-workdir DIR] [--dry-run] --out F
   selection-save --project F --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)
   selection-list --project F
   selection-delete --project F --name NAME (--out F | --in-place)
@@ -176,6 +180,7 @@ usage: embee [--json] <command> [options]
   playtest-copy --project F [--name NAME] [--region x0,y0,z0,x1,y1,z1 | --sel NAME]
   playtest-score --project F --run RUN [--reference NAME] [--size N]
   bsp-scan --bsp F.bsp
+  bsp-import (--bsp F.bsp | --map F.map) [--assets DIR ...] [--pk3 F.pk3 ...] [--q3map2 PATH] [--verify-compile] [--verify-workdir DIR] (--out F | --in-place | --stdout)
   snapshot-save --project F --name NAME
   snapshot-list --project F
   snapshot-restore --project F --name NAME (--out F | --in-place)
@@ -228,7 +233,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "mirror-brushes": "usage: embee [--json] mirror-brushes --project <file> --axis x|y [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--dry-run] (--out F | --in-place | --stdout)",
   "worldspawn-set": "usage: embee [--json] worldspawn-set --project <file> --key K [--value V | --delete] (--out F | --in-place | --stdout)",
   "overlap-resolve": "usage: embee [--json] overlap-resolve --project <file> [--max-rounds N] [--strict] (--out F | --in-place | --stdout)",
-  "run": "usage: embee [--json] run --project <file> --recipe <file.json> [--dry-run] (--out F | --in-place | --stdout)",
+  "run": "usage: embee [--json] run (--project <file> | --source-bsp <file.bsp> | --source-map <file.map>) --recipe <file.json> [--assets <dir> ...] [--pk3 <file.pk3> ...] [--q3map2 <path>] [--verify-compile] [--verify-workdir <dir>] [--dry-run] (--out <file> | --in-place | --stdout; source mode requires --out)",
   "selection-save": "usage: embee [--json] selection-save --project <file> --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)",
   "selection-list": "usage: embee [--json] selection-list --project <file>",
   "selection-delete": "usage: embee [--json] selection-delete --project <file> --name NAME (--out F | --in-place)",
@@ -241,6 +246,7 @@ exit codes: 0 ok (warnings allowed) · 1 validation errors/refusals · 2 usage/I
   "playtest-copy": "usage: embee [--json] playtest-copy --project <file> [--name NAME] [--region x0,y0,z0,x1,y1,z1 | --sel NAME]",
   "playtest-score": "usage: embee [--json] playtest-score --project <file> --run RUN [--reference NAME] [--size N]",
   "bsp-scan": "usage: embee [--json] bsp-scan --bsp <file.bsp>",
+  "bsp-import": "usage: embee [--json] bsp-import (--bsp <file.bsp> | --map <file.map>) [--assets <dir> ...] [--pk3 <file.pk3> ...] [--q3map2 <path>] [--verify-compile] [--verify-workdir <dir>] (--out <file> | --in-place | --stdout)",
   "snapshot-save": "usage: embee [--json] snapshot-save --project <file> --name NAME",
   "snapshot-list": "usage: embee [--json] snapshot-list --project <file>",
   "snapshot-restore": "usage: embee [--json] snapshot-restore --project <file> --name NAME (--out F | --in-place)",
@@ -270,6 +276,114 @@ function printMutating(env: Envelope<Record<string, unknown>>, raw: boolean): vo
   if (typeof d["path"] === "string") console.log(`wrote ${d["path"]}`);
   else if (typeof d["text"] === "string") console.log(d["text"]);
   else console.log("ok");
+}
+
+function asRecord(v: unknown): Record<string, unknown> | null {
+  return typeof v === "object" && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : null;
+}
+
+function noteText(v: unknown): string {
+  if (typeof v === "string") return v;
+  const r = asRecord(v);
+  if (r) {
+    const msg = typeof r["message"] === "string" ? r["message"] : null;
+    const code = typeof r["code"] === "string" ? r["code"] : null;
+    if (msg && code) return `${code}: ${msg}`;
+    if (msg) return msg;
+  }
+  return JSON.stringify(v);
+}
+
+function countFrom(records: (Record<string, unknown> | null)[], keys: string[]): number | null {
+  for (const r of records) {
+    if (!r) continue;
+    for (const k of keys) {
+      const v = r[k];
+      if (typeof v === "number") return v;
+      if (Array.isArray(v)) return v.length;
+    }
+  }
+  return null;
+}
+
+/** Source path for a bsp-import summary (string or {bsp|map|path|...} record). */
+function sourceLabel(d: Record<string, unknown>): string | null {
+  const from = (v: unknown): string | null => {
+    if (typeof v === "string") return v;
+    const r = asRecord(v);
+    if (!r) return null;
+    for (const k of ["bsp", "map", "path", "file", "input", "converted"]) {
+      if (typeof r[k] === "string") return r[k] as string;
+    }
+    return null;
+  };
+  return from(d["source"]) ?? from(d["converted"]);
+}
+
+/** Folded verify-compile failure check over an import summary's compile report. */
+function compileFailed(summary: Record<string, unknown>): boolean {
+  const c = asRecord(summary["compile"]);
+  if (!c) return false;
+  if (c["ok"] === false) return true;
+  const cmp = asRecord(c["compare"]);
+  if (cmp && cmp["ok"] === false) return true;
+  const stages = Array.isArray(c["stages"]) ? c["stages"] : [];
+  return stages.some((s) => {
+    const r = asRecord(s);
+    const ex = r?.["exit"] ?? r?.["exitCode"];
+    return typeof ex === "number" && ex !== 0;
+  });
+}
+
+/** One-line verify-compile status for human output ("ok (bsp exit 0, ...)"). */
+function compileStatus(d: Record<string, unknown>): string | null {
+  const c = asRecord(d["compile"]);
+  if (!c) return null;
+  const stages = Array.isArray(c["stages"]) ? c["stages"] : [];
+  const stageTxt = stages.map((s) => {
+    const r = asRecord(s);
+    const name = typeof r?.["stage"] === "string" ? r["stage"] : typeof r?.["name"] === "string" ? r["name"] : "?";
+    const ex = r?.["exit"] ?? r?.["exitCode"];
+    return `${name} exit ${typeof ex === "number" ? ex : "?"}`;
+  }).join(", ");
+  let ok: boolean | null = typeof c["ok"] === "boolean" ? c["ok"] : null;
+  if (ok === null) {
+    const cmp = asRecord(c["compare"]);
+    if (typeof cmp?.["ok"] === "boolean") ok = cmp["ok"];
+  }
+  if (ok === null && stages.length) ok = !compileFailed(d);
+  const bspPath = typeof c["bspPath"] === "string" ? c["bspPath"] : null;
+  return `${ok === null ? "ran" : ok ? "ok" : "FAILED"}${stageTxt ? ` (${stageTxt})` : ""}${bspPath ? ` → ${bspPath}` : ""}`;
+}
+
+/** Per-stage notes of a bsp-import summary as display lines (parse/uv/origin/canonical). */
+function importNoteLines(d: Record<string, unknown> | null): string[] {
+  if (!d) return [];
+  const lines: string[] = [];
+  const stage = (label: string, v: unknown) => {
+    if (!Array.isArray(v) || v.length === 0) return;
+    for (const n of v.slice(0, 10)) lines.push(`  ${label}: ${noteText(n)}`);
+    if (v.length > 10) lines.push(`  ${label}: ... and ${v.length - 10} more`);
+  };
+  stage("parse", d["parseWarnings"]);
+  const uvRec = asRecord(d["uvRestore"]);
+  if (typeof d["uvRestore"] === "string" && d["uvRestore"]) {
+    lines.push(`  uv: ${d["uvRestore"]}`);
+  } else if (uvRec) {
+    if (typeof uvRec["skipped"] === "string") {
+      lines.push(`  uv: skipped (${uvRec["skipped"]})`);
+    } else {
+      const parts: string[] = [];
+      for (const k of ["restored", "failed", "refitted", "hidden", "skippedTool", "degenerateSurfaces", "orphanSurfaces"]) {
+        if (typeof uvRec[k] === "number") parts.push(`${k}=${uvRec[k]}`);
+      }
+      if (parts.length) lines.push(`  uv: ${parts.join(" ")}`);
+    }
+    stage("uv", uvRec["notes"]);
+  }
+  stage("origin", d["originNotes"]);
+  stage("canonical", d["canonicalNotes"]);
+  return lines;
 }
 
 function parseRectArg(raw: string | undefined): [number, number, number, number] {
@@ -324,13 +438,13 @@ export function suggestCommand(cmd: string, candidates: string[]): string | null
 export function completionScript(shell: string, commands: string[]): string {
   const list = commands.filter((c) => c && c !== "help").sort();
   if (shell === "bash") {
-    return `# embee bash completion: source this file or drop it in /etc/bash_completion.d/\n_embee() {\n  local cur cmds="${list.join(" ")}"\n  COMPREPLY=()\n  cur="\${COMP_WORDS[COMP_CWORD]}"\n  if [ "$COMP_CWORD" -eq 1 ]; then\n    COMPREPLY=( $(compgen -W "$cmds" -- "$cur") )\n  else\n    COMPREPLY=( $(compgen -W "--project --out --in-place --stdout --dry-run --format --sel --region --at --limit --help --json" -- "$cur") )\n  fi\n  return 0\n}\ncomplete -F _embee embee\n`;
+    return `# embee bash completion: source this file or drop it in /etc/bash_completion.d/\n_embee() {\n  local cur cmds="${list.join(" ")}"\n  COMPREPLY=()\n  cur="\${COMP_WORDS[COMP_CWORD]}"\n  if [ "$COMP_CWORD" -eq 1 ]; then\n    COMPREPLY=( $(compgen -W "$cmds" -- "$cur") )\n  else\n    COMPREPLY=( $(compgen -W "--project --out --in-place --stdout --dry-run --format --sel --region --at --limit --help --json --bsp --map --assets --pk3 --q3map2 --verify-compile --verify-workdir --source-bsp --source-map" -- "$cur") )\n  fi\n  return 0\n}\ncomplete -F _embee embee\n`;
   }
   if (shell === "powershell") {
-    return `# embee PowerShell completion: dot-source this file from $PROFILE\nRegister-ArgumentCompleter -Native -CommandName embee -ScriptBlock {\n  param($wordToComplete, $commandAst, $cursorPosition)\n  $commands = @(${list.map((c) => `'${c}'`).join(", ")})\n  $flags = @('--project','--out','--in-place','--stdout','--dry-run','--format','--sel','--region','--at','--limit','--help','--json')\n  $list = if ($commandAst.ToString() -match '^\\s*embee\\s+\\S+\\s') { $flags } else { $commands }\n  $list | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {\n    [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)\n  }\n}\n`;
+    return `# embee PowerShell completion: dot-source this file from $PROFILE\nRegister-ArgumentCompleter -Native -CommandName embee -ScriptBlock {\n  param($wordToComplete, $commandAst, $cursorPosition)\n  $commands = @(${list.map((c) => `'${c}'`).join(", ")})\n  $flags = @('--project','--out','--in-place','--stdout','--dry-run','--format','--sel','--region','--at','--limit','--help','--json','--bsp','--map','--assets','--pk3','--q3map2','--verify-compile','--verify-workdir','--source-bsp','--source-map')\n  $list = if ($commandAst.ToString() -match '^\\s*embee\\s+\\S+\\s') { $flags } else { $commands }\n  $list | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {\n    [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)\n  }\n}\n`;
   }
   if (shell === "zsh") {
-    return `#compdef embee\n# embee zsh completion: drop in a $fpath dir and run compinit\n_embee() {\n  local -a commands flags\n  commands=(${list.map((c) => `'${c}:embee command'`).join("\n  ")})\n  flags=(--project --out --in-place --stdout --dry-run --format --sel --region --at --limit --help --json)\n  if (( CURRENT == 2 )); then\n    _describe 'command' commands\n  else\n    _values 'flags' $flags\n  fi\n}\n_embee\n`;
+    return `#compdef embee\n# embee zsh completion: drop in a $fpath dir and run compinit\n_embee() {\n  local -a commands flags\n  commands=(${list.map((c) => `'${c}:embee command'`).join("\n  ")})\n  flags=(--project --out --in-place --stdout --dry-run --format --sel --region --at --limit --help --json --bsp --map --assets --pk3 --q3map2 --verify-compile --verify-workdir --source-bsp --source-map)\n  if (( CURRENT == 2 )); then\n    _describe 'command' commands\n  else\n    _values 'flags' $flags\n  fi\n}\n_embee\n`;
   }
   throw new CodedError("USAGE", `--shell must be bash, powershell, or zsh (got "${shell}")`);
 }
@@ -463,6 +577,37 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
     for (const [t, n] of types.slice(0, 8)) console.log(`  ${n}  ${t}`);
     for (const s of d.shaders.slice(0, 12)) console.log(`  shader ${s}`);
     if (d.shaders.length > 12) console.log(`  ... and ${d.shaders.length - 12} more shaders`);
+    return;
+  }
+  if (cmd === "bsp-import") {
+    const d = env.data as Record<string, unknown> | null;
+    if (!d) {
+      if (env.error) console.log(env.error);
+      for (const l of humanIssues(env)) console.log(l);
+      return;
+    }
+    const docRec = asRecord(d["doc"]);
+    const mapName = typeof d["mapName"] === "string" ? d["mapName"]
+      : typeof docRec?.["mapName"] === "string" ? docRec["mapName"] as string : null;
+    const src = sourceLabel(d);
+    if (src || mapName) console.log(mapName ? (src ? `${mapName} — ${src}` : mapName) : src);
+    const brushes = countFrom([docRec, asRecord(d["census"]), d], ["brushes", "worldBrushes", "brushCount"]);
+    const entities = countFrom([docRec, asRecord(d["census"]), d], ["entities", "entityCount"]);
+    if (brushes !== null || entities !== null) {
+      console.log(`${brushes !== null ? `brushes: ${brushes}` : ""}${brushes !== null && entities !== null ? "  " : ""}${entities !== null ? `entities: ${entities}` : ""}`);
+    }
+    for (const l of importNoteLines(d)) console.log(l);
+    const vs = compileStatus(d);
+    if (vs) console.log(`verify-compile: ${vs}`);
+    const outRec = asRecord(d["out"]);
+    const path = typeof d["path"] === "string" ? d["path"]
+      : typeof outRec?.["path"] === "string" ? outRec["path"] as string
+      : typeof d["out"] === "string" ? d["out"] : null;
+    const bytes = typeof d["bytes"] === "number" ? d["bytes"]
+      : typeof outRec?.["bytes"] === "number" ? outRec["bytes"] as number : null;
+    if (path) console.log(`wrote ${path}${bytes !== null ? ` (${bytes} bytes)` : ""}`);
+    else if (extra.out !== "-" && bytes !== null) console.log(`wrote (${bytes} bytes)`);
+    for (const l of humanIssues(env)) console.log(l);
     return;
   }
   if (cmd === "faces-query") {
@@ -668,11 +813,17 @@ function printHuman(cmd: string, env: Envelope<unknown>, extra: { out?: string }
   }
   if (cmd === "run") {
     const d = env.data as {
-      recipe?: string; applied?: number; dryRun?: boolean;
+      recipe?: string; applied?: number; dryRun?: boolean; import?: Record<string, unknown>;
       steps: { step: number; op: string; note?: string; ok: boolean; error?: string }[];
     } | null;
     if (d) {
       console.log(`recipe ${d.recipe ?? ""} — ${d.applied ?? d.steps.filter((s) => s.ok).length}/${d.steps.length} steps ok${d.dryRun ? " (dry run — no write)" : ""}`);
+      if (d.import) {
+        const src = sourceLabel(d.import);
+        if (src) console.log(`  import: ${src}`);
+        const vs = compileStatus(d.import);
+        if (vs) console.log(`  verify-compile: ${vs}`);
+      }
       for (const s of d.steps) {
         console.log(`  ${s.ok ? "ok" : "FAIL"} ${s.step}. ${s.op}${s.note ? ` — ${s.note}` : ""}${s.error ? `: ${s.error}` : ""}`);
       }
@@ -1633,9 +1784,14 @@ async function main(): Promise<number> {
         return envelope.ok ? 0 : 1;
       }
       case "run": {
-        checkOpts(opts, cmd, ["project", "recipe", "dry-run", "out", "stdout", "in-place"]);
+        checkOpts(opts, cmd, ["project", "recipe", "dry-run", "out", "stdout", "in-place", "source-bsp", "source-map", "assets", "pk3", "q3map2", "verify-compile", "verify-workdir"]);
         const project = optString(opts, "project");
-        if (!project) return usageError(`missing --project <file> (${HELP[cmd]})`);
+        const sourceBsp = optString(opts, "source-bsp");
+        const sourceMap = optString(opts, "source-map");
+        const seeds = [project, sourceBsp, sourceMap].filter((v) => v !== undefined).length;
+        if (seeds !== 1) {
+          throw new CodedError("USAGE", "run needs exactly one seed: --project <file> | --source-bsp <file.bsp> | --source-map <file.map>");
+        }
         const recipePath = optString(opts, "recipe");
         if (!recipePath) throw new CodedError("USAGE", "missing --recipe <file.json>");
         let recipeText: string;
@@ -1646,17 +1802,67 @@ async function main(): Promise<number> {
         }
         const recipe = parseRecipe(recipeText, recipePath);
         const dry = optFlag(opts, "dry-run") === true;
+        const verifyCompile = optFlag(opts, "verify-compile") === true;
+        const sourceMode = sourceBsp !== undefined || sourceMap !== undefined;
+        if (verifyCompile && dry) {
+          throw new CodedError("USAGE", "run --verify-compile cannot be combined with --dry-run (verify runs on the written import)");
+        }
+        if (verifyCompile && !sourceMode) {
+          throw new CodedError("USAGE", "run --verify-compile only applies with --source-bsp/--source-map (not --project)");
+        }
+        const assets = optList(opts, "assets");
+        const pk3 = optList(opts, "pk3");
+        const q3map2 = optString(opts, "q3map2");
+        const verifyWorkdir = optString(opts, "verify-workdir");
+        if (!sourceMode && (assets.length > 0 || pk3.length > 0 || q3map2 !== undefined || verifyWorkdir !== undefined)) {
+          throw new CodedError("USAGE", "run --assets/--pk3/--q3map2/--verify-workdir only apply with --source-bsp/--source-map");
+        }
         if (dry && (opts["out"] !== undefined || optFlag(opts, "in-place") === true || opts["stdout"] !== undefined)) {
           throw new CodedError("USAGE", "run --dry-run takes no write target (drop --out/--in-place/--stdout)");
+        }
+        if (sourceMode && !dry) {
+          if (optFlag(opts, "in-place") === true || opts["stdout"] !== undefined) {
+            throw new CodedError("USAGE", "run with --source-bsp/--source-map requires --out (drop --in-place/--stdout)");
+          }
+          if (optString(opts, "out") === undefined) {
+            throw new CodedError("USAGE", "run with --source-bsp/--source-map needs --out <file> (source mode writes a new project file)");
+          }
+        }
+        // Seed: headless import (source mode) or the --project file. The builder
+        // throws USAGE/IO only (top-level exit 2); a VALIDATION escape, if one
+        // ever surfaces, is a refusal (exit 1, no write), never a crash.
+        let imported: ImportedProject | undefined;
+        try {
+          if (sourceMode) {
+            imported = buildImportedProject({
+              bsp: sourceBsp, map: sourceMap,
+              assets: assets.length ? assets : undefined,
+              pk3: pk3.length ? pk3 : undefined,
+              q3map2, verifyCompile: verifyCompile ? true : undefined, verifyWorkdir,
+            });
+          }
+        } catch (e) {
+          if (e instanceof CodedError && e.code === "VALIDATION") {
+            const env: Envelope<unknown> = {
+              ok: false,
+              data: { kind: "run", recipe: recipe.name ?? recipePath, steps: [], applied: 0, ...(dry ? { dryRun: true } : {}) },
+              error: e.message, code: e.code, validation: { errors: [], warnings: [] },
+            };
+            if (flags.json) console.log(JSON.stringify(env));
+            else printHuman(cmd, env, {});
+            return 1;
+          }
+          throw e;
         }
         const summarize = (results: RecipeStepResult[]) => ({
           kind: "run",
           recipe: recipe.name ?? recipePath,
           steps: results,
           applied: results.filter((r) => r.ok).length,
+          ...(imported ? { import: imported.summary } : {}),
         });
         if (dry) {
-          const live = loadProjectFile(project);
+          const live = imported ? imported.proj : loadProjectFile(project!);
           const file = JSON.parse(JSON.stringify(live.file)) as typeof live.file;
           const clone: LoadedProject = { ...live, file };
           try {
@@ -1671,7 +1877,7 @@ async function main(): Promise<number> {
           } catch (e) {
             if (e instanceof RecipeStepError) {
               const env: Envelope<unknown> = {
-                ok: false, data: { recipe: recipe.name ?? recipePath, steps: e.results, dryRun: true },
+                ok: false, data: { recipe: recipe.name ?? recipePath, steps: e.results, dryRun: true, ...(imported ? { import: imported.summary } : {}) },
                 error: e.message, code: e.code, validation: validateNow(clone.file),
               };
               if (flags.json) console.log(JSON.stringify(env));
@@ -1681,16 +1887,41 @@ async function main(): Promise<number> {
             throw e;
           }
         }
-        const proj = loadProjectFile(project);
+        const proj = imported ? imported.proj : loadProjectFile(project!);
         normalizeEditorArrays(proj.file);
-        const before = validateNow(proj.file).errors;
+        const before = imported ? imported.validation.errors : validateNow(proj.file).errors;
         try {
           const results = runRecipeSteps(proj, recipe.steps);
+          // Run-level --verify-compile (source mode only; buildImportedProject
+          // itself never verifies): locked 3-stage compile of the final
+          // post-recipe doc, folded into both the run summary and
+          // import.compile. Failure refuses the write (exit 1); binary/hash
+          // IO throws out to the top-level exit-2 mapping.
+          let compile: CompileVerifyResult | null = null;
+          if (verifyCompile && imported) {
+            compile = verifyCompile({
+              doc: proj.file.mapDoc,
+              index: buildAssetIndex(assets, pk3),
+              q3map2, verifyWorkdir,
+            });
+            imported.summary["compile"] = compile;
+            if (!compile.ok) {
+              const env: Envelope<unknown> = {
+                ok: false,
+                data: { kind: "run", recipe: recipe.name ?? recipePath, steps: results, applied: results.filter((r) => r.ok).length, import: imported.summary, compile },
+                error: `verify-compile failed, refusing to write: ${compile.errors.join("; ")}`,
+                code: "VALIDATION", validation: validateNow(proj.file),
+              };
+              if (flags.json) console.log(JSON.stringify(env));
+              else printHuman(cmd, env, {});
+              return 1;
+            }
+          }
           const target = resolveWriteTarget(
             { out: optString(opts, "out"), inPlace: optFlag(opts, "in-place"), stdout: optFlag(opts, "stdout") },
             cmd
           );
-          const env = commitChange(proj, before, target, summarize(results), serializeProject);
+          const env = commitChange(proj, before, target, { ...summarize(results), ...(compile ? { compile } : {}) }, serializeProject);
           if (flags.json) console.log(JSON.stringify(env));
           else if (target.kind === "stdout") printMutating(env, true);
           else printHuman(cmd, env, {});
@@ -1698,7 +1929,7 @@ async function main(): Promise<number> {
         } catch (e) {
           if (e instanceof RecipeStepError) {
             const env: Envelope<unknown> = {
-              ok: false, data: { recipe: recipe.name ?? recipePath, steps: e.results },
+              ok: false, data: { recipe: recipe.name ?? recipePath, steps: e.results, ...(imported ? { import: imported.summary } : {}) },
               error: e.message, code: e.code, validation: validateNow(proj.file),
             };
             if (flags.json) console.log(JSON.stringify(env));
@@ -1875,6 +2106,45 @@ async function main(): Promise<number> {
         if (flags.json) console.log(JSON.stringify(env));
         else printHuman(cmd, env, {});
         return 0;
+      }
+      case "bsp-import": {
+        // --project is not in the allow-list: standalone import has no baseline project.
+        checkOpts(opts, cmd, ["bsp", "map", "out", "stdout", "in-place", "assets", "pk3", "q3map2", "verify-compile", "verify-workdir"]);
+        const bsp = optString(opts, "bsp");
+        const map = optString(opts, "map");
+        if (("bsp" in opts && bsp === undefined) || ("map" in opts && map === undefined)) {
+          throw new CodedError("USAGE", "--bsp/--map need a file path");
+        }
+        if ((bsp === undefined) === (map === undefined)) {
+          throw new CodedError("USAGE", "bsp-import needs exactly one of --bsp <file.bsp> | --map <file.map>");
+        }
+        const target = resolveWriteTarget(
+          { out: optString(opts, "out"), inPlace: optFlag(opts, "in-place"), stdout: optFlag(opts, "stdout") },
+          cmd
+        );
+        const assets = optList(opts, "assets");
+        const pk3 = optList(opts, "pk3");
+        const env = bspImportOp({
+          bsp, map,
+          assets: assets.length ? assets : undefined,
+          pk3: pk3.length ? pk3 : undefined,
+          q3map2: optString(opts, "q3map2"),
+          verifyCompile: optFlag(opts, "verify-compile") === true ? true : undefined,
+          verifyWorkdir: optString(opts, "verify-workdir"),
+        }, target);
+        if (flags.json) {
+          console.log(JSON.stringify(env));
+        } else if (target.kind === "stdout") {
+          const d = env.data as Record<string, unknown> | null;
+          const text = typeof d?.["text"] === "string" ? d["text"] as string : null;
+          if (text !== null) process.stdout.write(text.endsWith("\n") ? text : text + "\n");
+          else if (!env.ok && env.error) console.error(env.error);
+          for (const l of importNoteLines(d)) console.error(l);
+          for (const l of humanIssues(env)) console.error(l);
+        } else {
+          printHuman(cmd, env, {});
+        }
+        return env.ok ? 0 : 1;
       }
       case "snapshot-save": {
         checkOpts(opts, cmd, ["project", "name"]);

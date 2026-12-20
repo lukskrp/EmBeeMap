@@ -6,8 +6,10 @@ description: Build and validate maps for the EmBeeMap editor (Movie Battles II /
 # EmBeeMap mapping skill
 
 EmBeeMap is a Tauri + React + Three.js map editor for Movie Battles II
-(Jedi Academy Siege), Windows-only. Maps are authored as **new** projects —
-no `.bsp`/`.ent` import. The source of truth is the `.embeemap.json`
+(Jedi Academy Siege), Windows-only. Maps are authored as **new** projects;
+.BSP import is available in the editor UI (Tauri-side) and headlessly for
+agents via `bsp-import` / `bsp_import` / `run --source-bsp` (see
+`specs/agentic-import-spec.md`). The source of truth is the `.embeemap.json`
 project file; `.map` / `.siege` / `.pk3` / `.bsp` are derived artifacts.
 
 ## Project file (`.embeemap.json`, v1)
@@ -314,5 +316,13 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 `sky-set`, `sky-generate`, `sky-list`, `siege-block-set`, `teamconfig-set`,
 `teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
 `pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query`, `entity-query`, `support-scan`, `enclosure-scan`, `light-scan`, `dressing-follow`, `align-brushes`, `distribute-brushes`, `array-place`, `pack-readiness`, `project-diff`, `capture-zone` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
-`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`, `dressing_follow`, `align_brushes`, `distribute_brushes`, `array_place`, `pack_readiness`, `project_diff`, `capture_zone`).
-44 tools total.
+`teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`, `dressing_follow`, `align_brushes`, `distribute_brushes`, `array_place`, `pack_readiness`, `project_diff`, `capture_zone`, `bsp_import`, `bsp_scan`).
+64 tools total. Headless import + agent loop: `bsp_scan` (census) →
+`bsp_import` / `run --source-bsp` (hash-verified convert, UV/origin/canonical
+stages, validation in the envelope) → `project_validate` → edit tools →
+`map_export` / `siege_export` → `--verify-compile` → `project_pack`.
+Imported stock docs carry pre-existing validation errors by design: exit 1
+with `ok:false` still WRITES the project (no delta baseline); inspect
+`validation` and `stages` notes, then iterate. The q3map2 binary is
+hash-pinned — never substitute another build, never commit binaries or
+third-party map bytes.

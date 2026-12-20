@@ -1,0 +1,127 @@
+{
+  "kind": "bsp-import",
+  "source": "<TMP>\\mixed.bsp",
+  "converted": {
+    "bin": "<BIN>",
+    "argv": [
+      "<BIN>",
+      "-convert",
+      "-format",
+      "map",
+      "-game",
+      "ja",
+      "<TMP>\\mixed.bsp"
+    ],
+    "args": [
+      "-convert",
+      "-format",
+      "map",
+      "-game",
+      "ja",
+      "<TMP>\\mixed.bsp"
+    ],
+    "exitCode": 0,
+    "sha256": "C38475D0E691DCF6E2CA2C69145E6C3DFFF953192BB99145E0B578271D77C88B",
+    "path": "<TMP>\\mixed_converted.map",
+    "mapPath": "<TMP>\\mixed_converted.map",
+    "warnings": [
+      "WARNING: Couldn't find image for shader textures/embeemap/gray"
+    ]
+  },
+  "census": {
+    "ident": "RBSP",
+    "version": 1,
+    "fileBytes": 11564,
+    "entities": 3,
+    "shaderNames": [
+      "textures/embeemap/gray"
+    ],
+    "verts": 73,
+    "indexes": 12,
+    "faces": 13,
+    "facesByType": {
+      "1": 12,
+      "2": 1
+    },
+    "skippedFaces": 1,
+    "bounds": {
+      "min": [
+        -256,
+        -256,
+        0
+      ],
+      "max": [
+        256,
+        256,
+        128
+      ]
+    }
+  },
+  "parseWarnings": [],
+  "doc": {
+    "mapName": "mixed",
+    "worldBrushes": 6,
+    "brushes": 6,
+    "entities": 2,
+    "worldPatches": 0,
+    "patches": 1,
+    "entityBrushes": 1,
+    "worldspawnKeys": 2
+  },
+  "uvRestore": {
+    "restored": 12,
+    "failed": 0,
+    "reasons": {},
+    "skippedTool": 6,
+    "hidden": 30,
+    "degenerateSurfaces": 0,
+    "orphanSurfaces": 3,
+    "refitted": 6,
+    "notes": [
+      "restored UVs on 12 faces",
+      "refitted 6 entity-origin faces from baked STs"
+    ]
+  },
+  "uvNotes": [
+    "restored UVs on 12 faces",
+    "refitted 6 entity-origin faces from baked STs"
+  ],
+  "originNotes": [
+    "normalized origin on 1 owner, removed 1 origin brush"
+  ],
+  "canonicalNotes": [
+    "stripped 2 volatile keys",
+    "sorted 2 entities",
+    "sorted 7 brushes"
+  ],
+  "assets": {
+    "dirs": [
+      "<TMP>\\assets"
+    ],
+    "assetDirs": [
+      "<TMP>\\assets"
+    ],
+    "pk3s": [],
+    "indexedPk3s": [],
+    "textures": 1,
+    "textureRefs": 1,
+    "shaders": 1,
+    "shaderFiles": 1,
+    "counts": {
+      "textures": 1,
+      "textureRefs": 1,
+      "shaders": 1,
+      "shaderFiles": 1,
+      "pk3s": 0
+    }
+  },
+  "validationCounts": {
+    "errors": 3,
+    "warnings": 5,
+    "errorCount": 3,
+    "warningCount": 5
+  },
+  "out": "<TMP>\\mixed.embeemap.json",
+  "compile": null,
+  "path": "<TMP>\\mixed.embeemap.json"
+}

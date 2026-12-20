@@ -118,16 +118,21 @@ describe("headless import boundary", () => {
     /\.\.\/src\/(store|App|main)(\.ts)?["']/,
     /\.\.\/src\/components\//,
     /\.\.\/src\/hooks\//,
-    /\/lib\/(assets|tauriActions|tga|hotkeys)["']/,
+    /\/lib\/(assets|tauriActions|tga|hotkeys)(\.ts)?["']/,
     /from\s+["'](zustand|three|react)(["'/])/,
+    /["']@tauri-apps\//,
+    /["']vite["'\/]/,
+    /["'][^"']*\.png["']/,
   ];
   it("mcp sources import only the headless-safe surface", () => {
     expect(sources.length).toBeGreaterThan(0);
     for (const f of sources) {
       const text = readFileSync(f, "utf8");
       for (const line of text.split("\n")) {
-        if (!line.trim().startsWith("import")) continue;
-        for (const re of blocked) expect(`${f}: ${line.trim()}`).not.toMatch(re);
+        const t = line.trim();
+        // Static imports start the line; dynamic ones may sit mid-line.
+        if (!t.startsWith("import") && !t.includes("import(")) continue;
+        for (const re of blocked) expect(`${f}: ${t}`).not.toMatch(re);
       }
     }
   });
@@ -301,6 +306,9 @@ describe("bundled CLI under plain node", () => {
     expect(b.status).toBe(0);
     expect(b.stdout).toMatch(/_embee/);
     expect(b.stdout).toMatch(/brush-box/);
+    expect(b.stdout).toMatch(/bsp-import/);
+    expect(b.stdout).toMatch(/--verify-compile/);
+    expect(b.stdout).toMatch(/--source-bsp/);
     expect(run(["completion", "--shell", "fish"]).status).toBe(2);
   });
 

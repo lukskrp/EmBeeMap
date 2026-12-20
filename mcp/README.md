@@ -64,7 +64,9 @@ array-place --project F --brick ID --at x,y,z --along dx,dy,dz --count N [--rows
 stamp-place --project F --stamp NAME --at x,y,z [--yaw N] [--allow-overlaps] [--dry-run] (--out F | --in-place | --stdout)
 mirror-brushes --project F --axis x|y [--region x0,y0,z0,x1,y1,z1 | --sel NAME] [--dry-run] (--out F | --in-place | --stdout)
 pack-project --project F --out F.pk3 [--bsp F.bsp] [--long-name T] [--fraglimit N]
-run --project F --recipe R.json [--dry-run] (--out F | --in-place | --stdout)selection-save --project F --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)
+run --project F --recipe R.json [--dry-run] (--out F | --in-place | --stdout)
+run (--source-bsp F.bsp | --source-map F.map) --recipe R.json [--assets DIR ...] [--pk3 F.pk3 ...] [--verify-compile] [--dry-run] --out F
+selection-save --project F --name NAME --region x0,y0,z0,x1,y1,z1 [--note T] (--out F | --in-place)
 selection-list --project F
 selection-delete --project F --name NAME (--out F | --in-place)
 waypoint-add --project F --at x,y,z [--flags N] [--weight N] (--out F | --in-place | --stdout)
@@ -76,6 +78,7 @@ overlay-score --project F --bookmark NAME --screenshot F.png [--reference NAME] 
 playtest-copy --project F [--name NAME] [--region x0,y0,z0,x1,y1,z1 | --sel NAME]
 playtest-score --project F --run RUN [--reference NAME] [--size N]
 bsp-scan --bsp F.bsp
+bsp-import (--bsp F.bsp | --map F.map) [--assets DIR ...] [--pk3 F.pk3 ...] [--q3map2 PATH] [--verify-compile] [--verify-workdir DIR] (--out F | --in-place | --stdout)
 snapshot-save --project F --name NAME
 snapshot-list --project F
 snapshot-restore --project F --name NAME (--out F | --in-place)
@@ -107,6 +110,10 @@ Ops are CLI command names; args are JSON values (arrays for vecs, numbers for
 numbers). All steps run against one in-memory project with a single
 validate-delta gate at the end; the first failure stops the run and names its
 step. Per-step write targets are rejected — output belongs to the recipe.
+`--source-bsp`/`--source-map` replaces `--project` as the seed (headless
+import, see "Agentic import loop"); `--out` is then required and the
+validate-delta baseline is the imported doc's errors. `bsp-import` is not a
+step op; `--verify-compile` is run-level only.
 
 ```json
 {
@@ -178,8 +185,46 @@ Headless census of a compiled `.bsp` — no q3map2, no Tauri, no project
 file. Reports the RBSP ident/version, entity count, shader list, vert/face
 counts, face-type breakdown, bounds, and triangle total. Read-only; the
 intended agent loop is: scan a stock map to learn its shape, `playtest-copy`
-the project, walk it, `playtest-score` the screenshots. Decompile itself
-stays UI-side (header **Import .bsp**, palette `bsp:import`).
+the project, walk it, `playtest-score` the screenshots. For the full
+agentic import loop (decompile → editable project) see below.
+
+## Agentic import loop (headless)
+
+```sh
+node mcp/dist/cli.js bsp-import --bsp maps/swgeek.bsp --assets GameData/base --pk3 GameData/base/zzzzz_MOO.pk3 --out swgeek.embeemap.json --json
+node mcp/dist/cli.js bsp-import --map decompiled/mymap.map --stdout
+node mcp/dist/cli.js bsp-import --bsp maps/mixed.bsp --assets staging --verify-compile --out mixed.embeemap.json --json
+node mcp/dist/cli.js run --source-bsp maps/mixed.bsp --recipe edit.json --out edited.embeemap.json
+```
+
+`bsp-import` is the headless equivalent of the editor's **Import .bsp** UI
+(`src/App.tsx doImportBsp`, palette `bsp:import` — those stay Tauri-side):
+hash-verified locked q3map2 `-convert -format map -game ja`, then `parseMap` →
+pure UV restore (`--assets`/`--pk3` resolver) → origin normalization →
+canonical order → project assembly → full validation in the envelope.
+`--map` accepts an already-converted `.map` (no binary, UV leg skipped).
+`--verify-compile` additionally runs the locked 3-stage compile + census
+compare and refuses the write on failure. Per-stage notes
+(`converted`, `uvRestore`, `originNotes`, `canonicalNotes`, `parseWarnings`,
+`census`, `assets`, `compile`) are machine-readable; see
+`specs/agentic-import-spec.md` for the exact contract.
+
+Exit codes: `0` ok (warnings allowed) · `1` validation errors/refusals
+(standalone import still writes — no baseline project to delta against) ·
+`2` usage/IO (incl. q3map2 missing/hash mismatch). `--in-place` writes the
+derived `<mapName>.embeemap.json` next to the source. The q3map2 binary is
+resolved from `--q3map2` / `EMBEE_Q3MAP2` / `src-tauri/target/debug/q3map2.exe`
+/ PATH, hash-verified against `C38475D0…88B`, and NEVER committed.
+
+`run --source-bsp` (or `--source-map`) seeds a recipe with the imported
+project: seed xor against `--project`, `--out` required, recipe errors are
+deltas against the imported doc's pre-existing validation errors.
+`bsp-import` itself is NOT a recipe step; `--verify-compile` is run-level only.
+
+Full loop: `bsp-scan` → `bsp-import`/`run --source-bsp` → `validate` → edit
+ops → `export-map`/`export-siege` → `--verify-compile` → `pack-project`.
+Goldens/regression: `mcp/__tests__/importLoop.test.ts` + `mcp/testdata/import/`
+(provenance-logged self-authored fixtures; no third-party map bytes).
 
 ## Named selections (--sel)
 
@@ -255,7 +300,7 @@ node mcp/dist/cli.js place-brick --project mymap.embeemap.json --brick floor --a
 node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --plane xy --rect 576,576,768,768 --mode out --out draft.embeemap.json
 ```
 
-## MCP tools (63)
+## MCP tools (64)
 
 Read: `project_validate`, `project_inspect`, `project_read`, `map_export`,
 `siege_export`, `palette_list`, `registry_list`, `sky_list`, `faces_query`,
@@ -270,7 +315,8 @@ Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `dressing_follow`,
 `align_brushes`, `distribute_brushes`, `array_place`, `run_recipe`,
 `selection_save`, `selection_delete`, `stamp_place`, `mirror_brushes`,
-`snapshot_save`, `snapshot_restore`, `snapshot_delete`.
+`snapshot_save`, `snapshot_restore`, `snapshot_delete`, `bsp_import`
+(`run_recipe` also accepts `sourceBsp`/`sourceMap` seed args).
 
 Every tool result is `{ content: [{ type: "text", text: "<envelope JSON>" }], isError }`
 where `isError` mirrors `envelope.ok`. Stdout carries protocol messages only.
@@ -323,6 +369,12 @@ to write tools.
   human references (ids, bboxes), never index handles.
 - **Validation is the contract.** `validate` output shape is golden-tested;
   export commands mirror the app (no gate — compose `validate && export-*`).
+- **Agentic import.** `bsp-import` uses only pure libs (boundary-safe), hash-verifies
+  the locked q3map2 before any spawn, and is synchronous end-to-end (`callTool`
+  stays sync). Standalone import writes despite validation errors (exit 1), since
+  there is no baseline project for the delta gate — see
+  `specs/agentic-import-spec.md`. Imported fixtures are provenance-logged; never
+  commit the binary, third-party map bytes, or scratch `.bsp` outputs.
 
 ## Tests
 

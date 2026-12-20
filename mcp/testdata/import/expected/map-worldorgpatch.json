@@ -1,0 +1,54 @@
+{
+  "kind": "bsp-import",
+  "source": "<TMP>\\worldorgpatch.map",
+  "converted": null,
+  "census": null,
+  "parseWarnings": [],
+  "doc": {
+    "mapName": "worldorgpatch",
+    "worldBrushes": 6,
+    "brushes": 6,
+    "entities": 1,
+    "worldPatches": 1,
+    "patches": 1,
+    "entityBrushes": 0,
+    "worldspawnKeys": 3
+  },
+  "uvRestore": {
+    "skipped": "no-bsp-surfaces"
+  },
+  "uvNotes": [],
+  "originNotes": [
+    "normalized origin on 1 owner, removed 1 origin brush"
+  ],
+  "canonicalNotes": [
+    "stripped 2 volatile keys",
+    "sorted 6 brushes"
+  ],
+  "assets": {
+    "dirs": [],
+    "assetDirs": [],
+    "pk3s": [],
+    "indexedPk3s": [],
+    "textures": 0,
+    "textureRefs": 0,
+    "shaders": 0,
+    "shaderFiles": 0,
+    "counts": {
+      "textures": 0,
+      "textureRefs": 0,
+      "shaders": 0,
+      "shaderFiles": 0,
+      "pk3s": 0
+    }
+  },
+  "validationCounts": {
+    "errors": 3,
+    "warnings": 5,
+    "errorCount": 3,
+    "warningCount": 5
+  },
+  "out": "<TMP>\\worldorgpatch.embeemap.json",
+  "compile": null,
+  "path": "<TMP>\\worldorgpatch.embeemap.json"
+}

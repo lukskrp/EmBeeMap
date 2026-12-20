@@ -40,6 +40,7 @@ describe("parseRecipe", () => {
       expect(RECIPE_OPS).toContain(op);
     }
     expect(RECIPE_OPS).not.toContain("pack-project");
+    expect(RECIPE_OPS).not.toContain("bsp-import");
   });
 });
 
