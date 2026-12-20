@@ -74,9 +74,14 @@ describe("corridor detailing", () => {
 
   it("is deterministic and stays between the door and spawn bulkheads", () => {
     const planned = run("vaulted");
-    const details = corridorDetails(planned, materials);
-    expect(corridorDetails(planned, materials)).toEqual(details);
+    const { brushes: details, report } = corridorDetails(planned, materials);
+    expect(corridorDetails(planned, materials)).toEqual({ brushes: details, report });
     expect(details.length).toBeGreaterThan(0);
+    expect(report.spans).toBe(3);
+    expect(report.brushes).toBe(details.length);
+    expect(report.budget.brushes).toBeLessThanOrEqual(report.budget.cap);
+    expect(report.skipped).toEqual([]);
+    expect(report.byFeature.fill).toBeGreaterThan(0);
     for (const brush of details) {
       const bounds = brushBBox(brush)!;
       // Hub door occupies [-16,16]; the spawn frame is at length (+-8).
@@ -133,14 +138,31 @@ describe("corridor detailing", () => {
     const none = corridorDetails(planned("none"), materials);
     const low = corridorDetails(planned("low"), materials);
     const high = corridorDetails(planned("high"), materials);
-    expect(low.length).toBeGreaterThan(none.length);
-    expect(high.length).toBeGreaterThan(low.length);
+    expect(low.brushes.length).toBeGreaterThan(none.brushes.length);
+    expect(high.brushes.length).toBeGreaterThan(low.brushes.length);
+    expect(none.report.byFeature.utility).toBe(0);
+    expect(high.report.byFeature.utility).toBe(8);
     const run = planned("high");
     const section = run.sections.find(s => s.kind === "cargo")!;
-    for (const brush of high) {
+    for (const brush of high.brushes) {
       const bounds = brushBBox(brush)!;
       expect(bounds.min[1]).toBeGreaterThanOrEqual(run.origin[1] - section.inside / 2 - 1e-7);
       expect(bounds.max[1]).toBeLessThanOrEqual(run.origin[1] + section.inside / 2 + 1e-7);
+    }
+  });
+
+  it("repeats the same document and detail report for the same seed", () => {
+    const args = { layout: { preset: "reactor-complex", seed: 4821 }, dryRun: true };
+    expect(generateMapOp(args)).toEqual(generateMapOp(args));
+  }, 20000);
+
+  it("reserves stairs, ramps, lifts, shaft rims, spawns and the objective", () => {
+    const result = generateMapOp({ layout: { preset: "reactor-complex", seed: 4821, layout: { rooms: 14 } }, dryRun: true });
+    expect(result.ok).toBe(true);
+    const data = result.data as { reservations: { exclusions: { kind: string }[] } };
+    const kinds = new Set(data.reservations.exclusions.map(e => e.kind));
+    for (const kind of ["stairs", "ramp", "lift-and-controls", "shaft-rim", "spawn", "objective-use"]) {
+      expect(kinds).toContain(kind);
     }
   });
 

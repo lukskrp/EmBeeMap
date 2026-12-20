@@ -269,7 +269,9 @@ pilasters in the central bay (every span at `ornate`). Common profiles are
 reserve in the central bay, split around ribs and pilasters, and light
 entities use the resolved style's colour, intensity and visible ceiling
 patch. `layout-scan` additionally checks the stored straight-wing section
-widths over their full span.
+widths over their full span. `--dry-run --json` also returns
+`reservations.details`: per-run roof/rib/pilaster/utility brush counts,
+skipped placements with reason codes, and the brush budget.
 
 `layout-scan` checks the saved design paths with a 32×32×64 player volume,
 16-unit step and 8-unit sampling, plus spawn support, hazards and wiring.

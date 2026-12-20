@@ -154,28 +154,53 @@ export function lightFixture(style: LightingStyle, at: [number, number, number])
 
 const ribDepth = { none: 0, low: 8, medium: 12, high: 16 };
 
+export interface DetailReport {
+  spans: number;
+  brushes: number;
+  byFeature: { fill: number; rib: number; pilaster: number; utility: number };
+  skipped: { feature: string; reason: string; at: number }[];
+  budget: { brushes: number; cap: number };
+}
+
+export interface CorridorDetailResult {
+  brushes: Brush[];
+  report: DetailReport;
+}
+
 /**
  * Phase 3 structural detailing for one generated wing: continuous roof fill
  * over habitable spans, a rib at each span centre and pilasters in the
  * central bay (or every span when ornate). Door, neck and spawn slices stay
- * flat so profiles terminate against existing bulkheads.
+ * flat so profiles terminate against existing bulkheads. The report counts
+ * emitted features and records requested details that could not be placed.
  */
-export function corridorDetails(run: PlannedRun, materials: DetailMaterials): Brush[] {
+export function corridorDetails(run: PlannedRun, materials: DetailMaterials): CorridorDetailResult {
   const { level, corridorProfile, pillars, ceilingRibs } = run.detail;
-  if (level === "blockout") return [];
   const brushes: Brush[] = [];
+  const report: DetailReport = {
+    spans: 0, brushes: 0,
+    byFeature: { fill: 0, rib: 0, pilaster: 0, utility: 0 },
+    skipped: [],
+    budget: { brushes: 0, cap: level === "ornate" ? 56 : level === "standard" ? 16 : 28 },
+  };
+  if (level === "blockout") return { brushes, report };
   const segments = level === "ornate" ? 2 : 1;
   for (const section of run.sections) {
     if (section.kind !== "run" && section.kind !== "cargo" && section.kind !== "water") continue;
+    report.spans++;
     const a = run.origin[0] + run.sign * section.start;
     const b = run.origin[0] + run.sign * section.end;
     const x0 = Math.min(a, b), x1 = Math.max(a, b);
     const centre = (x0 + x1) / 2, y = run.origin[1], z = run.origin[2];
     const shape = profileShape(corridorProfile as ProfileName, section.inside, segments);
-    brushes.push(...fillBrushes(shape, x0, x1, y, z, materials.ceiling));
+    const fill = fillBrushes(shape, x0, x1, y, z, materials.ceiling);
+    brushes.push(...fill);
+    report.byFeature.fill += fill.length;
     const depth = ribDepth[ceilingRibs];
     if (level !== "standard" && depth > 0) {
-      brushes.push(...ribBrushes(shape, centre - 8, centre + 8, y, z, depth, materials.accent));
+      const rib = ribBrushes(shape, centre - 8, centre + 8, y, z, depth, materials.accent);
+      brushes.push(...rib);
+      report.byFeature.rib += rib.length;
     }
     const central = section.kind === "cargo" || section.kind === "water";
     const utility = run.detail.utilityDetail;
@@ -187,10 +212,14 @@ export function corridorDetails(run: PlannedRun, materials: DetailMaterials): Br
         const inset = wall - side * 12;
         for (let k = 0; k < levels; k++) {
           const low = z + shape.spring - 16 - 16 * k;
-          for (const [a, b] of [[x0, centre - 16], [centre + 16, x1]]) {
-            if (b - a < 8) continue;
-            brushes.push(boxBrush([a, Math.min(wall, inset), low],
-              [b, Math.max(wall, inset), low + 8], materials.accent));
+          for (const [start, end] of [[x0, centre - 16], [centre + 16, x1]]) {
+            if (end - start < 8) {
+              report.skipped.push({ feature: "utility", reason: "short-segment", at: Math.round((start + end) / 2) });
+              continue;
+            }
+            brushes.push(boxBrush([start, Math.min(wall, inset), low],
+              [end, Math.max(wall, inset), low + 8], materials.accent));
+            report.byFeature.utility++;
           }
         }
       }
@@ -198,6 +227,10 @@ export function corridorDetails(run: PlannedRun, materials: DetailMaterials): Br
     if (pillars !== "none" && (level === "ornate" || central)) {
       const sides = pillars === "paired" ? [-1, 1] : [((run.seeds.supports + section.start) & 1) ? 1 : -1];
       const reserve = (section.inside - run.clearWidth) / 2;
+      if (reserve < 16) {
+        report.skipped.push({ feature: "pilaster", reason: "reserve-too-small", at: Math.round(centre) });
+        continue;
+      }
       const depth = Math.max(12, Math.min(24, reserve - 8));
       const h = Math.max(16, shape.spring - Math.max(8, ribDepth[ceilingRibs]));
       for (const side of sides) {
@@ -207,8 +240,10 @@ export function corridorDetails(run: PlannedRun, materials: DetailMaterials): Br
           [centre + 12, Math.max(wall, inner), z + h - 8], materials.wall));
         brushes.push(boxBrush([centre - 16, Math.min(wall, inner - side * 4), z + h - 8],
           [centre + 16, Math.max(wall, inner - side * 4), z + h], materials.accent));
+        report.byFeature.pilaster += 2;
       }
     }
   }
-  return brushes;
+  report.brushes = report.budget.brushes = brushes.length;
+  return { brushes, report };
 }

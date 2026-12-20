@@ -1075,6 +1075,21 @@ async function main(): Promise<number> {
             for (const { id, role, detail, clearWidth, shellWidth } of reservations.runs) {
               console.log(`  ${id} (${role}): ${detail.corridorWidth}, clear ${clearWidth}u, shell ${shellWidth}u; ${detail.level}, ${detail.corridorProfile}, pillars=${detail.pillars}, ribs=${detail.ceilingRibs}, utilities=${detail.utilityDetail}, lighting=${detail.lightingStyle}`);
             }
+            const details = Array.isArray(reservations.details) ? reservations.details : [];
+            if (details.length) {
+              const sum = (feature: string) => details.reduce((n, item) => {
+                const f = asRecord(asRecord(item)?.byFeature)?.[feature];
+                return n + (typeof f === "number" ? f : 0);
+              }, 0);
+              const skipped = details.reduce((n, item) => {
+                const s = asRecord(item)?.skipped;
+                return n + (Array.isArray(s) ? s.length : 0);
+              }, 0);
+              const budgets = details.map(item => asRecord(asRecord(item)?.budget));
+              const used = Math.max(...budgets.map(x => typeof x?.brushes === "number" ? x.brushes : 0));
+              const cap = Math.max(...budgets.map(x => typeof x?.cap === "number" ? x.cap : 0));
+              console.log(`Detail: ${sum("fill")} roof, ${sum("rib")} rib, ${sum("pilaster")} pilaster, ${sum("utility")} utility brushes; busiest run ${used}/${cap}; ${skipped} skipped.`);
+            }
           }
           const diagnostics = asRecord(d.diagnostics) ?? (cmd === "layout-scan" ? d : null);
           if (diagnostics) {

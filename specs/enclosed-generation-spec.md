@@ -242,6 +242,25 @@ The face count is +39.6% over v1, above the +30% review trigger: the added
 faces are the requested vault, rib, pilaster, utility and fixture geometry,
 and structural splits remain the profiling priority before any budget change.
 
+### Phase 6 delivery boundary
+
+Reservations now carry `details`, one entry per run: habitable spans,
+emitted source brushes by feature (fill, rib, pilaster, utility), skipped
+placements with a reason code, and a brush budget. Caps are 16 for
+`standard`, 28 for `decorated` and 56 for `ornate`. Source-brush counts are
+planning evidence; compiled faces, BSP size, VIS, lightmaps and package size
+remain authoritative through verify-compile and packing. A budget overrun is
+reported, not silently trimmed: requested explicit detail keeps priority and
+the reviewer sees the cost.
+
+The v1.1 showcase retained 70/70 route edges, 57 reachable nodes, 32 safe
+spawns, zero mover-travel overlaps, zero validator/compiler warnings and the
+verified water/trigger contents. Its final VIS is 744 clusters, stride 96,
+length 71,432. The decorated showcase measured 774 world brushes, 2,593
+compiled faces, 2,466,308 BSP bytes (+16.8%), 8.58s generate+verify (+4.3%)
+and 1,123,019 PK3 bytes (+4.4%) against v1. Faces are +41.8%, the documented
+review item; BSP, time and package size stay inside their thresholds.
+
 V2 wing pitch is 544u: maximum 384u strip plus two 72u cargo reserves
 and a 16u divider. Use a minimum 16u outside divider too. The graph stores
 hub-relative section limits for `layout-scan` after edits. Phase 2 checks

@@ -43,6 +43,12 @@ it("merges individual v2 overrides, preserving layout choices over role and pres
   for (const run of dry.data.reservations.runs) {
     expect(run).toMatchObject({ detail: detailing, clearWidth: 384, shellWidth: 496 });
   }
+  expect(dry.data.reservations.details).toHaveLength(dry.data.reservations.runs.length);
+  for (const item of dry.data.reservations.details) {
+    expect(item.brushes).toBe(Object.values(item.byFeature).reduce((a: number, b) => a + (b as number), 0));
+    expect(item.budget).toEqual({ brushes: item.brushes, cap: 56 });
+    expect(item.skipped).toEqual([]);
+  }
   expect(readFileSync(file, "utf8")).toBe(original);
 });
 
@@ -107,6 +113,8 @@ it("exposes the choices in MCP, CLI help and completions", () => {
 it("labels resolved detail in human output", () => {
   const report = run(["generate-map", ...flags, "--dry-run"]);
   expect(report).toContain("lighting fixtures are built");
+  expect(report).toContain("Detail:");
+  expect(report).toContain("busiest run");
   expect(report).toContain("clear 384u, shell 496u");
   expect(report).toContain("arched");
   expect(report).toContain("lighting=emergency");

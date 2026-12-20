@@ -7,7 +7,7 @@ import { gameplay } from "./gameplay";
 import type { LayoutOptions } from "./layout-options";
 import type { LayoutGraph } from "./layout-scan";
 import { type cargoPlan, lanePitch, planWings, portalWidth as portal } from "./corridor-plan";
-import { corridorDetails, LIGHTING_STYLES, lightFixture, type LightingStyle } from "./corridor-detail";
+import { corridorDetails, LIGHTING_STYLES, lightFixture, type DetailReport, type LightingStyle } from "./corridor-detail";
 
 type Point = [number, number, number];
 type Rect = [number, number, number, number];
@@ -106,6 +106,7 @@ function plan(o: LayoutOptions) {
     ],
     runs: wings.flat().flatMap(w => w.corridors.map(c => ({ ...c.section!, cargo: c.cargo }))),
     galleryCargo: wings.flat().flatMap(w => w.galleryCargo),
+    details: [] as (DetailReport & { id: string })[],
     errors: wings.flat().flatMap(w => w.partition!.errors),
   };
   if (reservations) graph.corridors = reservations.runs.map(({ id, origin, sign, sections }) => ({
@@ -240,7 +241,11 @@ export function facility(o: LayoutOptions) {
         }
         const lamp = section ? LIGHTING_STYLES[section.detail.lightingStyle] : null;
         light(x + (section ? 64 : 0), y, z, lamp?.color, lamp?.intensity, section?.detail.lightingStyle);
-        if (section) corridorDetails(section, { wall, ceiling, accent }).forEach(detail);
+        if (section) {
+          const { brushes, report } = corridorDetails(section, { wall, ceiling, accent });
+          brushes.forEach(detail);
+          reservations?.details.push({ id: section.id, ...report });
+        }
         dress(cargo);
         if (f === 0 && i === 0 && (s < 0 ? o.water >= 1 : o.water >= 2)) {
           kit("water", `pool_${s < 0 ? "w" : "e"}`, [x, y, z], { length: 464, width: 304, height: 112 });

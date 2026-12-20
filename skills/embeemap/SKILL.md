@@ -312,7 +312,9 @@ Start from `mcp/examples/imperial-reactor.json` or a preset (`generate-map
 Use `detailing` (or the matching flags) for corridor width, profile, pillars,
 ribs, utilities and lighting; `version: 1` only reproduces legacy maps.
 Use `generate_map` with `layout` and `dryRun: true`, inspect `data.graph`,
-`counts` and `diagnostics`, then request `out` and `verifyCompile: true`.
+`counts`, `diagnostics` and `data.reservations.details` (feature counts,
+skipped placements and brush budget), then request `out` and
+`verifyCompile: true`.
 Use the same seed for revisions. Keep starting exits broad and cargo off
 unless requested. Leave at least one vertical connector between each deck.
 `architecture_place` adds parametric geometry and wired kits; its recipe
