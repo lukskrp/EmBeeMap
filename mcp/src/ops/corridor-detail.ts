@@ -123,6 +123,7 @@ export function ribBrushes(shape: ProfileShape, x0: number, x1: number,
 
 export interface DetailMaterials {
   wall: string;
+  ceiling: string;
   accent: string;
 }
 
@@ -171,7 +172,7 @@ export function corridorDetails(run: PlannedRun, materials: DetailMaterials): Br
     const x0 = Math.min(a, b), x1 = Math.max(a, b);
     const centre = (x0 + x1) / 2, y = run.origin[1], z = run.origin[2];
     const shape = profileShape(corridorProfile as ProfileName, section.inside, segments);
-    brushes.push(...fillBrushes(shape, x0, x1, y, z, materials.wall));
+    brushes.push(...fillBrushes(shape, x0, x1, y, z, materials.ceiling));
     const depth = ribDepth[ceilingRibs];
     if (level !== "standard" && depth > 0) {
       brushes.push(...ribBrushes(shape, centre - 8, centre + 8, y, z, depth, materials.accent));

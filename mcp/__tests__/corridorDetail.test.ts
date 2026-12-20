@@ -16,7 +16,7 @@ const classes = [
   { name: "medium", shell: 320, clear: 224 },
   { name: "wide", shell: 496, clear: 384 },
 ];
-const materials = { wall: "test/wall", accent: "test/accent" };
+const materials = { wall: "test/wall", ceiling: "test/ceil", accent: "test/accent" };
 
 function run(profile: ProfileName, level = "decorated") {
   const o = layoutOptions({

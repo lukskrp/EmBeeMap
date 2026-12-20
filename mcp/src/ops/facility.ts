@@ -123,6 +123,7 @@ export function facility(o: LayoutOptions) {
     cameraBookmarks: [],
   };
   const wall = `textures/kenney/${o.color}_wall`, floor = `textures/kenney/${o.color}_floor`;
+  const ceiling = `textures/kenney/${o.color}_ceil`;
   const accent = "textures/kenney/orange_wall";
   const counts: Record<string, number> = { rooms: 3 * o.floors, crates: 0, barrels: 0 };
   const count = (k: string) => { counts[k] = (counts[k] ?? 0) + 1; };
@@ -239,7 +240,7 @@ export function facility(o: LayoutOptions) {
         }
         const lamp = section ? LIGHTING_STYLES[section.detail.lightingStyle] : null;
         light(x + (section ? 64 : 0), y, z, lamp?.color, lamp?.intensity, section?.detail.lightingStyle);
-        if (section) corridorDetails(section, { wall, accent }).forEach(detail);
+        if (section) corridorDetails(section, { wall, ceiling, accent }).forEach(detail);
         dress(cargo);
         if (f === 0 && i === 0 && (s < 0 ? o.water >= 1 : o.water >= 2)) {
           kit("water", `pool_${s < 0 ? "w" : "e"}`, [x, y, z], { length: 464, width: 304, height: 112 });
