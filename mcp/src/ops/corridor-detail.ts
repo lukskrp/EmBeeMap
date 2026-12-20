@@ -1,5 +1,5 @@
 import { boxBrush } from "../../../src/lib/sample";
-import type { Brush, BrushPlane } from "../../../src/types/entities";
+import type { Brush, BrushPlane, Patch, PatchVert } from "../../../src/types/entities";
 import type { PlannedRun } from "./corridor-plan";
 
 type Point = [number, number];
@@ -126,6 +126,31 @@ export interface DetailMaterials {
   accent: string;
 }
 
+/** Per-style light entity values and the visible ceiling fixture texture. */
+export const LIGHTING_STYLES = {
+  neutral: { color: "0.8 0.9 1", intensity: 750, fixture: "textures/kenney/light_ceil" },
+  industrial: { color: "1 0.72 0.42", intensity: 650, fixture: "textures/kenney/orange_window" },
+  emergency: { color: "1 0.3 0.22", intensity: 500, fixture: "textures/kenney/red_wall" },
+  ceremonial: { color: "1 0.85 0.55", intensity: 900, fixture: "textures/kenney/light_window" },
+} as const;
+export type LightingStyle = keyof typeof LIGHTING_STYLES;
+
+/**
+ * Recessed 64u glowing ceiling strip. A flat 3x3 patch faces down: it renders
+ * but stays out of brush/solid checks, so it cannot narrow a vault section.
+ */
+export function lightFixture(style: LightingStyle, at: [number, number, number]): Patch {
+  const [x, y, z] = at;
+  const verts: PatchVert[] = [];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+    verts.push({
+      xyz: [x - 32 + c * 32, y + 8 - r * 8, z + 208],
+      uv: [c / 2, r / 2],
+    });
+  }
+  return { width: 3, height: 3, shader: LIGHTING_STYLES[style].fixture, verts };
+}
+
 const ribDepth = { none: 0, low: 8, medium: 12, high: 16 };
 
 /**
@@ -152,6 +177,23 @@ export function corridorDetails(run: PlannedRun, materials: DetailMaterials): Br
       brushes.push(...ribBrushes(shape, centre - 8, centre + 8, y, z, depth, materials.accent));
     }
     const central = section.kind === "cargo" || section.kind === "water";
+    const utility = run.detail.utilityDetail;
+    if (utility !== "none" && central) {
+      const sides = utility === "low" ? [1] : [-1, 1];
+      const levels = utility === "high" ? 2 : 1;
+      for (const side of sides) {
+        const wall = y + side * section.inside / 2;
+        const inset = wall - side * 12;
+        for (let k = 0; k < levels; k++) {
+          const low = z + shape.spring - 16 - 16 * k;
+          for (const [a, b] of [[x0, centre - 16], [centre + 16, x1]]) {
+            if (b - a < 8) continue;
+            brushes.push(boxBrush([a, Math.min(wall, inset), low],
+              [b, Math.max(wall, inset), low + 8], materials.accent));
+          }
+        }
+      }
+    }
     if (pillars !== "none" && (level === "ornate" || central)) {
       const sides = pillars === "paired" ? [-1, 1] : [((run.seeds.supports + section.start) & 1) ? 1 : -1];
       const reserve = (section.inside - run.clearWidth) / 2;

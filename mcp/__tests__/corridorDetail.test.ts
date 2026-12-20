@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { brushBBox } from "../../src/lib/gizmo";
 import { brushesOverlap } from "../../src/lib/overlap";
+import { facility } from "../src/ops/facility";
 import { generateMapOp } from "../src/ops/generation";
 import { layoutOptions } from "../src/ops/layout-options";
 import { planRun } from "../src/ops/corridor-plan";
 import {
-  CEILING, corridorDetails, fillBrushes, profileShape, ribBrushes, type ProfileName,
+  CEILING, corridorDetails, fillBrushes, LIGHTING_STYLES, lightFixture,
+  profileShape, ribBrushes, type ProfileName,
 } from "../src/ops/corridor-detail";
 
 const profiles: ProfileName[] = ["rectangular", "chamfered", "vaulted", "reinforced", "industrial", "arched"];
@@ -100,6 +102,46 @@ describe("corridor detailing", () => {
     const shape = profileShape("rectangular", 320);
     expect(fillBrushes(shape, 0, 128, 0, 0, materials.wall)).toEqual([]);
     expect(ribBrushes(shape, 0, 16, 0, 0, 12, materials.accent)).toEqual([]);
+  });
+
+  it("adds styled light patches in v2 but nothing to legacy v1", () => {
+    for (const style of Object.keys(LIGHTING_STYLES) as (keyof typeof LIGHTING_STYLES)[]) {
+      const patch = lightFixture(style, [100, 200, 0]);
+      expect(patch.width).toBe(3);
+      expect(patch.height).toBe(3);
+      expect(patch.verts).toHaveLength(9);
+      expect(patch.shader).toBe(LIGHTING_STYLES[style].fixture);
+      const [p1, p2] = [patch.verts[0].xyz, patch.verts[1].xyz];
+      const p3 = patch.verts[3].xyz;
+      const n = [
+        (p2[1] - p1[1]) * (p3[2] - p1[2]) - (p2[2] - p1[2]) * (p3[1] - p1[1]),
+        (p2[2] - p1[2]) * (p3[0] - p1[0]) - (p2[0] - p1[0]) * (p3[2] - p1[2]),
+        (p2[0] - p1[0]) * (p3[1] - p1[1]) - (p2[1] - p1[1]) * (p3[0] - p1[0]),
+      ];
+      expect(n[2]).toBeLessThan(0); // visible from below
+    }
+    const v2 = facility(layoutOptions({ preset: "reactor-complex", seed: 4821 }));
+    expect(v2.doc.worldPatches).toHaveLength(12);
+    const v1 = facility(layoutOptions({ version: 1, preset: "reactor-complex", seed: 4821 }));
+    expect(v1.doc.worldPatches).toBeUndefined();
+  });
+
+  it("adds wall utilities only when requested and never in the clear strip", () => {
+    const planned = (utilityDetail: string) => planRun(
+      layoutOptions({ version: 2, preset: "reactor-complex", seed: 7, detailing: { utilityDetail } }),
+      0, 0, [768, 0, 0], 1, 1024, false);
+    const none = corridorDetails(planned("none"), materials);
+    const low = corridorDetails(planned("low"), materials);
+    const high = corridorDetails(planned("high"), materials);
+    expect(low.length).toBeGreaterThan(none.length);
+    expect(high.length).toBeGreaterThan(low.length);
+    const run = planned("high");
+    const section = run.sections.find(s => s.kind === "cargo")!;
+    for (const brush of high) {
+      const bounds = brushBBox(brush)!;
+      expect(bounds.min[1]).toBeGreaterThanOrEqual(run.origin[1] - section.inside / 2 - 1e-7);
+      expect(bounds.max[1]).toBeLessThanOrEqual(run.origin[1] + section.inside / 2 + 1e-7);
+    }
   });
 
   it("supports short spans and rotated architecture parts", () => {

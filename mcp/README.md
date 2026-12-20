@@ -265,9 +265,11 @@ Detailing options shape corridor shells and, from Phase 3, emit convex roof
 fill for the selected profile, a rib at each habitable span centre and wall
 pilasters in the central bay (every span at `ornate`). Common profiles are
 `rectangular`, `chamfered`, `vaulted`, `reinforced`, `industrial` and
-`arched`; `standard` emits fill only. Utilities and lighting styles remain
-planned space until the later phases. `layout-scan` additionally checks the
-stored straight-wing section widths over their full span.
+`arched`; `standard` emits fill only. Wall utilities are fitted to the side
+reserve in the central bay, split around ribs and pilasters, and light
+entities use the resolved style's colour, intensity and visible ceiling
+patch. `layout-scan` additionally checks the stored straight-wing section
+widths over their full span.
 
 `layout-scan` checks the saved design paths with a 32×32×64 player volume,
 16-unit step and 8-unit sampling, plus spawn support, hazards and wiring.

@@ -222,6 +222,26 @@ clusters, stride 96, length 71,432, 70/70 routes clear, 57 reachable nodes,
 zero validation warnings and zero compiler warnings. Explicit v1 still
 reproduces the showcase MAP byte-for-byte.
 
+### Phase 4 delivery boundary
+
+The resolved lighting style now sets light colour and intensity and adds a
+visible 64u ceiling fixture as a flat world `patchDef2`, not a solid brush:
+patches render but never narrow a section or collide. Wall utilities occupy
+the side reserve in the central bay for low/medium/high detail, split around
+ribs and pilasters; they stay out of the clear strip and above water. Cargo
+is placed after fixed architecture in the same deterministic stream order.
+Preset identity remains the documented combination of profile, support,
+rib, utility and lighting defaults. No new preset may silently fall back to
+another preset's full tuple: tests cover all ten.
+
+Reactor acceptance after Phase 4: 784 world brushes, 2,553 compiled faces,
+BSP 2,452,524 bytes (+16.2% over v1, inside the +20% review threshold), VIS
+unchanged at 744 clusters, stride 96, length 71,432, 70/70 routes clear,
+57 reachable nodes, zero validation warnings and zero compiler warnings.
+The face count is +39.6% over v1, above the +30% review trigger: the added
+faces are the requested vault, rib, pilaster, utility and fixture geometry,
+and structural splits remain the profiling priority before any budget change.
+
 V2 wing pitch is 544u: maximum 384u strip plus two 72u cargo reserves
 and a 16u divider. Use a minimum 16u outside divider too. The graph stores
 hub-relative section limits for `layout-scan` after edits. Phase 2 checks

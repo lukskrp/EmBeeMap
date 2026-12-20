@@ -101,12 +101,12 @@ it("exposes the choices in MCP, CLI help and completions", () => {
     detailing: { additionalProperties: false, properties: Object.fromEntries(
       Object.entries(DETAIL_CHOICES).map(([key, choices]) => [key, { enum: choices }])) },
   } });
-  expect(help).toContain("planned space");
+  expect(help).toContain("Corridor width shapes the shell");
 });
 
-it("labels planned detail in human output", () => {
+it("labels resolved detail in human output", () => {
   const report = run(["generate-map", ...flags, "--dry-run"]);
-  expect(report).toContain("planned space");
+  expect(report).toContain("lighting fixtures are built");
   expect(report).toContain("clear 384u, shell 496u");
   expect(report).toContain("arched");
   expect(report).toContain("lighting=emergency");

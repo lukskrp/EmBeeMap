@@ -132,7 +132,7 @@ const detailFlags = {
   "lighting-style": "lightingStyle",
 } as const satisfies Record<string, keyof typeof DETAIL_CHOICES>;
 const detailUsage = Object.entries(detailFlags).map(([flag, key]) => `  [--${flag} ${DETAIL_CHOICES[key].join("|")}]`).join("\n");
-const planningNote = "Corridor width shapes the shell. The report shows planned space for profiles, pillars, ribs, utilities and lighting styles. These visual details are not built yet.";
+const planningNote = "Corridor width shapes the shell. Profiles, ribs, pilasters, wall utilities and lighting fixtures are built from the resolved choices below.";
 const generateUsage = `generate-map [--layout file.json] [--preset ID] [--name NAME] [--seed N] [--size small|medium|large] [--floors N] [--rooms N] [--routes N] [--crates none|low|medium|high] [--barrels none|low|medium|high]
 ${detailUsage}
   [--verify-compile] [--q3map2 PATH] [--verify-workdir DIR] (--out FILE | --stdout | --dry-run)`;

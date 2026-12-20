@@ -7,7 +7,7 @@ import { gameplay } from "./gameplay";
 import type { LayoutOptions } from "./layout-options";
 import type { LayoutGraph } from "./layout-scan";
 import { type cargoPlan, lanePitch, planWings, portalWidth as portal } from "./corridor-plan";
-import { corridorDetails } from "./corridor-detail";
+import { corridorDetails, LIGHTING_STYLES, lightFixture, type LightingStyle } from "./corridor-detail";
 
 type Point = [number, number, number];
 type Rect = [number, number, number, number];
@@ -146,8 +146,12 @@ export function facility(o: LayoutOptions) {
     doc.entities.push({ classname, id: `facility_${doc.entities.length}`, origin,
       fields: { classname, origin: origin.join(" "), ...fields } });
   }
-  function light(x: number, y: number, z: number, color = "0.8 0.9 1") {
-    point("light", [x, y, z + 192], { light: "750", _color: color });
+  function light(x: number, y: number, z: number, color = "0.8 0.9 1", intensity = 750, style?: LightingStyle) {
+    point("light", [x, y, z + 192], { light: String(intensity), _color: color });
+    if (style) {
+      doc.worldPatches ??= [];
+      doc.worldPatches.push(lightFixture(style, [x, y, z]));
+    }
   }
   // Structural shell. Only the shaft walls extend below the maintenance deck.
   box([-X, -Y, top], [X, Y, top + slab], `textures/kenney/${o.color}_ceil`);
@@ -182,8 +186,10 @@ export function facility(o: LayoutOptions) {
     for (const [x, y, u, v] of slabs) box([x, y, z - slab], [u, v, z], floor);
     for (const s of signs) {
       const x = s * (hall + run / 2);
-      light(s * (end + 320), 0, z);
-      light(s * 496, 0, z);
+      const deckLamp = o.version === 2
+        ? LIGHTING_STYLES[wings[f][0].corridors[0].section!.detail.lightingStyle] : null;
+      light(s * (end + 320), 0, z, deckLamp?.color, deckLamp?.intensity);
+      light(s * 496, 0, z, deckLamp?.color, deckLamp?.intensity);
       // Fill the spine between independent routes; retain clear end galleries.
       const wing = wings[f][s < 0 ? 0 : 1];
       if (wing.partition) {
@@ -231,7 +237,8 @@ export function facility(o: LayoutOptions) {
           for (const d of signs) bulkhead(x + d * 240, y, z, 256, false, section?.bayWidth);
           count("rooms");
         }
-        light(x, y, z);
+        const lamp = section ? LIGHTING_STYLES[section.detail.lightingStyle] : null;
+        light(x + (section ? 64 : 0), y, z, lamp?.color, lamp?.intensity, section?.detail.lightingStyle);
         if (section) corridorDetails(section, { wall, accent }).forEach(detail);
         dress(cargo);
         if (f === 0 && i === 0 && (s < 0 ? o.water >= 1 : o.water >= 2)) {
