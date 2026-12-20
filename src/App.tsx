@@ -35,6 +35,7 @@ import { validateProject } from "./lib/validation";
 import { saveProject, compileCurrentMap, convertBsp } from "./lib/tauriActions";
 import { parseMap, serializeMapForCompiler } from "./lib/mapParser";
 import { canonicalizeImportedDoc } from "./lib/mapCanonical";
+import { normalizeDecodedOrigins } from "./lib/importNormalize";
 import { BSP_IMPORT_EVENT, parseBsp } from "./lib/bsp";
 import { restoreImportedUvs } from "./lib/uvRestore";
 import { brushBBox, entityAnchor } from "./lib/gizmo";
@@ -344,6 +345,16 @@ export default function App() {
           uvNotes = [`UV restore skipped (${parsed.error.code})`];
         }
       } catch (e) { uvNotes = [`UV restore skipped (${String(e)})`]; }
+      // Origin normalization next (geometry): q3map2 -convert emits a
+      // system/origin cube and shifts brush/patch geometry by +origin.
+      // Must run AFTER UV restore (its shipped findShifted+refit handles
+      // displaced geometry and recovers authored texdefs in the
+      // absolute-coord frame) and BEFORE canonicalize (sort keys then
+      // reflect restored geometry). Wrapped like the UV block so it can
+      // never block an import — any failure proceeds unnormalized.
+      let originNotes: string[] = [];
+      try { originNotes = normalizeDecodedOrigins(doc); }
+      catch (e) { originNotes = [`origin normalization skipped (${String(e)})`]; }
       // Canonical import order: convert emits lump order (arbitrary);
       // sorting here gives every import of the same .bsp the same doc
       // order. Pure reorder + volatile-key strip — no numbers rewritten,
@@ -364,7 +375,7 @@ export default function App() {
       });
       useProject.getState().setTool("select");
       setTab("place");
-      setStatus(`imported ${doc.worldBrushes.length} brushes, ${doc.entities.length} entities from ${stem}.bsp (decompiled — check validation)${warnings.length ? ` · ${warnings.length} parse notes` : ""}${canonNotes.length ? ` · normalized: ${canonNotes.join("; ")}` : ""}${uvNotes.length ? ` · UV: ${uvNotes.join("; ")}` : ""}`);
+      setStatus(`imported ${doc.worldBrushes.length} brushes, ${doc.entities.length} entities from ${stem}.bsp (decompiled — check validation)${warnings.length ? ` · ${warnings.length} parse notes` : ""}${canonNotes.length ? ` · normalized: ${canonNotes.join("; ")}` : ""}${uvNotes.length ? ` · UV: ${uvNotes.join("; ")}` : ""}${originNotes.length ? ` · origin: ${originNotes.join("; ")}` : ""}`);
     } catch (e) { setStatus(`import failed: ${String(e)}`); }
   };
 

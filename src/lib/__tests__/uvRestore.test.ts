@@ -9,10 +9,12 @@ import { join } from "node:path";
 import { parseBsp, type BspSurfaceUv } from "../bsp";
 import { parseMap } from "../mapParser";
 import { applyUvRestore, restoreImportedUvs } from "../uvRestore";
+import { normalizeDecodedOrigins } from "../importNormalize";
+import { createBoxBrush } from "../paint";
 import { createEmptyMap } from "../newmap";
 import { createEmptySiege } from "../../types/siege";
 import { validateProject } from "../validation";
-import type { BrushPlane, MapDoc } from "../../types/entities";
+import type { BrushPlane, EntityInstance, MapDoc } from "../../types/entities";
 
 const FIX = (n: string) => join(fileURLToPath(new URL(".", import.meta.url)), "fixtures", n);
 
@@ -47,6 +49,17 @@ function docWithPlane(p: BrushPlane): MapDoc {
 }
 
 const GRAY32 = new Map([["embeemap/gray", { w: 32, h: 32 }]]);
+
+/** Convert's system/origin cube: 16^3 centered on `center`, texdef 32 32 0 0.25 0.25. */
+function originCube(center: [number, number, number]) {
+  const cube = createBoxBrush(
+    [center[0] - 8, center[1] - 8, center[2] - 8],
+    [center[0] + 8, center[1] + 8, center[2] + 8],
+    "system/origin",
+  );
+  for (const p of cube.planes) { p.xOff = 32; p.yOff = 32; p.rotation = 0; p.xScale = 0.25; p.yScale = 0.25; }
+  return cube;
+}
 
 describe("applyUvRestore (unit)", () => {
   it("inverts 32px rescaling: dec 0.5 -> src 1", () => {
@@ -163,6 +176,112 @@ describe("applyUvRestore (unit)", () => {
     expect(shifted.rotation).toBeCloseTo(0, 6);
     expect(Math.round(shifted.xOff)).toBe(3);
     expect(Math.round(shifted.yOff)).toBe(4);
+  });
+
+  it("restore → normalize (pipeline order): refit recovers authored texdefs, normalize then restores absolute coords", () => {
+    // Same displaced/distorted plane as the refit test above, now with the
+    // convert origin cube present. Pipeline order restore→normalize:
+    // restore's findShifted+refit recovers authored texdef (3,4)/scale≈1
+    // in the absolute frame; normalization then shifts geometry back by
+    // -origin so coords and texdefs agree, and drops the cube.
+    const baked = surf({
+      sts: new Float32Array([
+        -256 / 32 + 3 / 32, 256 / 32 + 4 / 32,
+        256 / 32 + 3 / 32, 256 / 32 + 4 / 32,
+        256 / 32 + 3 / 32, -256 / 32 + 4 / 32,
+        -256 / 32 + 3 / 32, -256 / 32 + 4 / 32,
+      ]),
+    });
+    const shifted = plane({
+      p1: [-192, -224, 0], p2: [-192, 288, 0], p3: [320, 288, 0],
+      xScale: 0.5, yScale: 0.5, xOff: 7, yOff: 11, // convert-distorted
+    });
+    const doc = createEmptyMap("t", "empty");
+    const ent: EntityInstance = {
+      id: "e_origin", classname: "func_breakable",
+      fields: { classname: "func_breakable", health: "10" },
+      brushes: [originCube([64, 32, 0]), { planes: [shifted] }],
+    };
+    doc.entities = [ent];
+
+    const r = applyUvRestore(doc, [baked], GRAY32);
+    expect(r.report.refitted).toBe(1);
+    expect(r.report.restored).toBe(1);
+    expect(r.report.failed).toBe(0);
+    expect(shifted.xScale).toBeCloseTo(1, 6);
+    expect(shifted.yScale).toBeCloseTo(1, 6);
+    expect(Math.round(shifted.xOff)).toBe(3);
+    expect(Math.round(shifted.yOff)).toBe(4);
+
+    const notes = normalizeDecodedOrigins(doc);
+    expect(notes.length).toBeGreaterThan(0);
+    // Cube dropped; remaining plane back at authored (absolute) coords.
+    // (Normalization rebuilds brushes via translateBrush, so assert on the
+    // entity's stored plane, not the pre-normalize object.)
+    expect(ent.brushes).toHaveLength(1);
+    const restoredPlane = ent.brushes![0]!.planes[0]!;
+    expect(restoredPlane.p1).toEqual([-256, -256, 0]);
+    expect(restoredPlane.p2).toEqual([-256, 256, 0]);
+    expect(restoredPlane.p3).toEqual([256, 256, 0]);
+    expect(ent.fields.origin).toBe("64 32 0");
+    expect(ent.origin).toEqual([64, 32, 0]);
+    // Normalization does not touch texdefs restored above.
+    expect(restoredPlane.xScale).toBeCloseTo(1, 6);
+    expect(restoredPlane.yScale).toBeCloseTo(1, 6);
+    expect(Math.round(restoredPlane.xOff)).toBe(3);
+    expect(Math.round(restoredPlane.yOff)).toBe(4);
+  });
+
+  it("normalize → restore contrast (normal-aligned origin only): direct candidate verifies without the refit", () => {
+    // Documented contrast, NOT the pipeline order: when the origin lies
+    // along the plane normal (here +z for a floor), convert's in-plane
+    // texture coordinates are undistorted (only the IMG/64 rescaling
+    // remains), so after normalization the shipped direct candidate
+    // forward-verifies — no refit needed, and this passes unedited.
+    // For an IN-PLANE origin (the refit test above) convert distorts the
+    // offsets, unshifting empties `shifted`, and this order would regress
+    // to RESIDUAL — which is why the pipeline must restore first.
+    // Authored: floor at z=64, texdef off (3,4) scale 1 (gray32).
+    // Convert dec: z shifted to 128 by origin (0,0,64), texdef rescaled
+    // only (scale 0.5, off (6,8)), plus the origin cube at (0,0,64).
+    const baked = surf({
+      positions: new Float32Array([-256, -256, 64, 256, -256, 64, 256, 256, 64, -256, 256, 64]),
+      sts: new Float32Array([
+        -256 / 32 + 3 / 32, 256 / 32 + 4 / 32,
+        256 / 32 + 3 / 32, 256 / 32 + 4 / 32,
+        256 / 32 + 3 / 32, -256 / 32 + 4 / 32,
+        -256 / 32 + 3 / 32, -256 / 32 + 4 / 32,
+      ]),
+    });
+    const shifted = plane({
+      p1: [-256, -256, 128], p2: [-256, 256, 128], p3: [256, 256, 128],
+      xScale: 0.5, yScale: 0.5, xOff: 6, yOff: 8,
+    });
+    const doc = createEmptyMap("t", "empty");
+    const ent: EntityInstance = {
+      id: "e_origin_z", classname: "func_breakable",
+      fields: { classname: "func_breakable", health: "10" },
+      brushes: [originCube([0, 0, 64]), { planes: [shifted] }],
+    };
+    doc.entities = [ent];
+
+    const notes = normalizeDecodedOrigins(doc);
+    expect(notes.length).toBeGreaterThan(0);
+    expect(ent.brushes).toHaveLength(1);
+    // Stored plane (translateBrush clones): assert coords on the entity's copy.
+    const restoredPlane = ent.brushes![0]!.planes[0]!;
+    expect(restoredPlane.p1).toEqual([-256, -256, 64]);
+    expect(ent.fields.origin).toBe("0 0 64");
+    expect(ent.origin).toEqual([0, 0, 64]);
+
+    const r = applyUvRestore(doc, [baked], GRAY32);
+    expect(r.report.restored).toBe(1);
+    expect(r.report.refitted).toBe(0);
+    expect(r.report.failed).toBe(0);
+    expect(restoredPlane.xScale).toBeCloseTo(1, 6);
+    expect(restoredPlane.yScale).toBeCloseTo(1, 6);
+    expect(Math.round(restoredPlane.xOff)).toBe(3);
+    expect(Math.round(restoredPlane.yOff)).toBe(4);
   });
 
   it("async wrapper resolves sizes only for matched keys", async () => {

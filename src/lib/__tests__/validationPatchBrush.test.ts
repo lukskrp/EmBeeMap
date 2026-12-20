@@ -17,6 +17,7 @@ import { validateProject } from "../validation";
 import { createEmptyMap } from "../newmap";
 import { createEmptySiege } from "../../types/siege";
 import { createBoxBrush } from "../paint";
+import { normalizeDecodedOrigins } from "../importNormalize";
 import type { Brush, EntityInstance, MapDoc, Patch } from "../../types/entities";
 
 const WALL = "textures/kenney/orange_wall";
@@ -70,6 +71,25 @@ function ent(classname: string, id: string, extra: { brushes?: Brush[]; patches?
     ...(extra.brushes ? { brushes: extra.brushes } : {}),
     ...(extra.patches ? { patches: extra.patches } : {}),
   };
+}
+
+/** Convert's system/origin cube: 16^3 centered on `center`, texdef 32 32 0 0.25 0.25. */
+function originCube(center: [number, number, number]): Brush {
+  const cube = box(
+    [center[0] - 8, center[1] - 8, center[2] - 8],
+    [center[0] + 8, center[1] + 8, center[2] + 8],
+    "system/origin",
+  );
+  for (const p of cube.planes) { p.xOff = 32; p.yOff = 32; p.rotation = 0; p.xScale = 0.25; p.yScale = 0.25; }
+  return cube;
+}
+
+/** Entity in raw convert shape: no origin field/array yet (cube carries it). */
+function decEnt(classname: string, id: string, extra: { brushes?: Brush[]; patches?: Patch[] } = {}): EntityInstance {
+  const e = ent(classname, id, extra);
+  delete e.origin;
+  delete e.fields.origin;
+  return e;
 }
 
 const baseDoc = (): MapDoc => createEmptyMap("t", "empty");
@@ -290,5 +310,83 @@ describe("validation W112 patch-vs-brush penetration", () => {
     expect(codes).toContain("W111");
     expect(codes).toContain("W112");
     expect(all.filter((i) => i.code === "W112")).toHaveLength(1);
+  });
+});
+
+describe("normalize-then-validate (R1 origin normalization, import order)", () => {
+  const w107 = (doc: MapDoc) => validate(doc).filter((i) => i.code === "W107");
+  const w111 = (doc: MapDoc) => validate(doc).filter((i) => i.code === "W111");
+
+  it("entity patch displaced +origin away from a crossing world brush: W112 false-negative pre-normalize, fires post-normalize", () => {
+    // Authored patch = flatPatch() (tip x=64 crosses crossBox x>=32).
+    // Convert displaced it by origin (64,64,0): x 0..128 at y=64, clear of
+    // the world brush (y -32..32) — a latent false negative until the
+    // origin cube is consumed and geometry shifted back.
+    const doc = baseDoc();
+    doc.worldBrushes = [crossBox()];
+    const e = decEnt("func_static", "static-norm", {
+      brushes: [originCube([64, 64, 0])],
+      patches: [flatPatch({ x0: 0, x1: 128, y: 64 })],
+    });
+    doc.entities = [e];
+    expect(w112(doc)).toHaveLength(0);
+
+    const notes = normalizeDecodedOrigins(doc);
+    expect(notes.length).toBeGreaterThan(0);
+    expect(e.fields.origin).toBe("64 64 0");
+    expect(e.origin).toEqual([64, 64, 0]);
+    expect(e.brushes?.length ?? 0).toBe(0);
+    expect(e.patches![0].verts[0]!.xyz).toEqual([-64, 0, 0]);
+    expect(e.patches![0].verts[e.patches![0].verts.length - 1]!.xyz).toEqual([64, 0, 128]);
+
+    const issues = w112(doc);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.message).toContain("static-norm");
+    expect(issues[0]!.message).toContain("patch #0");
+    expect(issues[0]!.message).toContain("World brush #0");
+  });
+
+  it("degenerate entity patch post-normalize: W111 only, no W112", () => {
+    // Same displacement, but a sub-2 strip: translation-invariant W111 at
+    // restored coords, and the degenerate surface never counts for W112
+    // even though its restored row crosses the world brush's x/y/z range.
+    const doc = baseDoc();
+    doc.worldBrushes = [crossBox()];
+    const e = decEnt("func_static", "static-degen", {
+      brushes: [originCube([64, 64, 0])],
+      patches: [stripPatch(0, 64, 64)],
+    });
+    doc.entities = [e];
+    normalizeDecodedOrigins(doc);
+    expect(e.patches![0].verts[0]!.xyz).toEqual([-64, 0, 64]);
+    const all = validate(doc);
+    expect(all.filter((i) => i.code === "W111")).toHaveLength(1);
+    expect(all.filter((i) => i.code === "W112")).toHaveLength(0);
+    expect(w111(doc)).toHaveLength(1);
+  });
+
+  it("trigger entity normalized: origin cube no longer trips a spurious W107", () => {
+    // Convert shape: trigger brush (all system/trigger) shifted by
+    // origin (64,32,0), plus the system/origin cube. Pre-normalize the
+    // cube's 6 faces are non-trigger faces → spurious W107; after the
+    // cube is dropped and the trigger brush restored, W107 stays quiet.
+    const doc = baseDoc();
+    const e = decEnt("trigger_once", "trig-norm", {
+      brushes: [
+        originCube([64, 32, 0]),
+        box([64, 32, 0], [128, 96, 64], TRIGGER),
+      ],
+    });
+    doc.entities = [e];
+    expect(w107(doc)).toHaveLength(1);
+    expect(w107(doc)[0]!.message).toContain("system/origin");
+
+    const notes = normalizeDecodedOrigins(doc);
+    expect(notes.length).toBeGreaterThan(0);
+    expect(e.fields.origin).toBe("64 32 0");
+    expect(e.origin).toEqual([64, 32, 0]);
+    expect(e.brushes).toHaveLength(1);
+    expect(e.brushes![0].planes.every((p) => p.texture === TRIGGER)).toBe(true);
+    expect(w107(doc)).toHaveLength(0);
   });
 });
