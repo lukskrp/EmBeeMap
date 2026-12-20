@@ -7,6 +7,7 @@ import { gameplay } from "./gameplay";
 import type { LayoutOptions } from "./layout-options";
 import type { LayoutGraph } from "./layout-scan";
 import { type cargoPlan, lanePitch, planWings, portalWidth as portal } from "./corridor-plan";
+import { corridorDetails } from "./corridor-detail";
 
 type Point = [number, number, number];
 type Rect = [number, number, number, number];
@@ -231,6 +232,7 @@ export function facility(o: LayoutOptions) {
           count("rooms");
         }
         light(x, y, z);
+        if (section) corridorDetails(section, { wall, accent }).forEach(detail);
         dress(cargo);
         if (f === 0 && i === 0 && (s < 0 ? o.water >= 1 : o.water >= 2)) {
           kit("water", `pool_${s < 0 ? "w" : "e"}`, [x, y, z], { length: 464, width: 304, height: 112 });

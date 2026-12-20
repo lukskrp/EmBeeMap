@@ -34,7 +34,8 @@ describe("architecture", () => {
     const brushes = architecture(part);
     expect(brushes.length).toBeGreaterThan(0);
     expect(architecture(part)).toEqual(brushes);
-    expect(unionBBox(brushes)!.min[2]).toBe(51);
+    // A vault springs above its anchor; every other kind starts on it.
+    expect(unionBBox(brushes)!.min[2]).toBe(51 + (kind === "vault" ? 160 : 0));
     for (const { planes } of brushes) {
       const points = planes.flatMap(p => [p.p1, p.p2, p.p3]);
       for (const p of planes) {
@@ -107,6 +108,31 @@ describe("architecture", () => {
     expect(solid(spiral, [0, 0, 1])).toBe(false);
     expect(solid(spiral, [32, 32, 20])).toBe(false);
     expect(solid(spiral, [32, -32, 20])).toBe(true);
+  });
+
+  it("fills or bands an elliptical vault and stacks a column", () => {
+    const dims = { at, length: 128, width: 320, height: 240, spring: 160, rise: 64, segments: 2 };
+    const fill = architecture({ kind: "vault", ...dims });
+    expect(fill).toHaveLength(4);
+    expect(solid(fill, [0, 0, 235])).toBe(true);
+    expect(solid(fill, [0, 0, 210])).toBe(false);
+    expect(solid(fill, [0, 150, 160])).toBe(false);
+    expect(solid(fill, [0, 150, 235])).toBe(true);
+    const band = architecture({ kind: "vault", ...dims, thickness: 12 });
+    expect(band).toHaveLength(4);
+    expect(solid(band, [0, 0, 218])).toBe(true);
+    expect(solid(band, [0, 0, 200])).toBe(false);
+    expect(solid(band, [0, 0, 230])).toBe(false);
+    const column = architecture({ kind: "column", at, width: 32, height: 192, base: 16, capital: 16 });
+    expect(column).toHaveLength(3);
+    expect(solid(column, [0, 0, 8])).toBe(true);
+    expect(solid(column, [0, 0, 100])).toBe(true);
+    expect(solid(column, [0, 0, 184])).toBe(true);
+    expect(solid(column, [18, 0, 100])).toBe(false);
+    const rotated = architecture({ kind: "vault", ...dims, yaw: 90 });
+    const bounds = unionBBox(rotated)!;
+    expect(bounds.max[0] - bounds.min[0]).toBeGreaterThan(300);
+    expect(bounds.max[1] - bounds.min[1]).toBeCloseTo(128);
   });
 
   it("rejects malformed, excessive or degenerate parts as USAGE", () => {

@@ -261,10 +261,13 @@ for doors, which take `mode` instead. Doors span Y and accept `wait` and
 `death` is just the field. `water` adds a swim volume. Individual placement
 is additive: first cut any needed openings and reserve mover space.
 
-Phase 2 resolves detailing options and shapes corridor shells; profiles,
-supports, ribs, utilities and lighting styles are reported as planned space
-until the later geometry phases build them. `layout-scan` additionally checks
-the stored straight-wing section widths over their full span.
+Detailing options shape corridor shells and, from Phase 3, emit convex roof
+fill for the selected profile, a rib at each habitable span centre and wall
+pilasters in the central bay (every span at `ornate`). Common profiles are
+`rectangular`, `chamfered`, `vaulted`, `reinforced`, `industrial` and
+`arched`; `standard` emits fill only. Utilities and lighting styles remain
+planned space until the later phases. `layout-scan` additionally checks the
+stored straight-wing section widths over their full span.
 
 `layout-scan` checks the saved design paths with a 32×32×64 player volume,
 16-unit step and 8-unit sampling, plus spawn support, hazards and wiring.

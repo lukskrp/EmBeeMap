@@ -204,6 +204,24 @@ allocating stations. Keep reserved cargo bays even without cargo so changing
 density cannot reroll structure. Reject contradictory blockout overrides;
 other explicit feature values take priority over detail-level defaults.
 
+### Phase 3 delivery boundary
+
+V2 now emits convex roof fill over `run`, `cargo` and `water` slices from the
+resolved profile, one rib at each such slice centre and wall pilasters in the
+central bay (every slice at `ornate`). Door, approach, neck, flare and spawn
+slices stay flat, so each profile terminates against an existing bulkhead
+face instead of entering a door opening. `standard` emits fill only;
+`blockout` emits none. Fill chords are straight segments below the intended
+curve: the guarantee is the measured polyline, not the ideal ellipse. The
+`vault` and `column` architecture parts make the same construction available
+to `architecture-place`, `architecture_place` and recipe steps.
+
+Reactor acceptance measurement at seed 4821: 724 world brushes, 2,321
+compiled faces, BSP 2,327,152 bytes (+10.2% over v1), VIS unchanged at 744
+clusters, stride 96, length 71,432, 70/70 routes clear, 57 reachable nodes,
+zero validation warnings and zero compiler warnings. Explicit v1 still
+reproduces the showcase MAP byte-for-byte.
+
 V2 wing pitch is 544u: maximum 384u strip plus two 72u cargo reserves
 and a 16u divider. Use a minimum 16u outside divider too. The graph stores
 hub-relative section limits for `layout-scan` after edits. Phase 2 checks

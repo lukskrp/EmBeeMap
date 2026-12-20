@@ -59,7 +59,8 @@ export function checkSections(doc: MapDoc, runs: Run[]): {
       if (max[2] <= z) continue;
       const height = Math.max(0, min[2] - z);
       const crossesCentre = min[1] < y && y < max[1];
-      if (height >= widthHeight && !crossesCentre) continue;
+      const inStrip = height < widthHeight;
+      if (!inStrip && !crossesCentre) continue;
       // The nearer side constrains both halves of a centred passage. Each
       // box contributes constant clearance over its entire projected span.
       const width = 2 * Math.max(0, min[1] - y, y - max[1]);
@@ -68,7 +69,7 @@ export function checkSections(doc: MapDoc, runs: Run[]): {
         const lo = Math.max(row.start, Math.min(a, b)), hi = Math.min(row.end, Math.max(a, b));
         if (lo >= hi) continue; // touching the next opening is allowed
         const station = (lo + hi) / 2;
-        if (height < widthHeight && width < (row.minWidth ?? Infinity)) {
+        if (inStrip && width < (row.minWidth ?? Infinity)) {
           row.minWidth = width;
           row.widthLimit = { object, station };
         }

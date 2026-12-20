@@ -17,6 +17,8 @@ export const ARCHITECTURE_PARAMS = {
   catwalk: deck,
   arch: [...deck, "thickness", "segments"],
   "spiral-stairs": ["radius", "width", "thickness", "height", "steps", "angle", "start"],
+  vault: [...deck, "spring", "rise", "segments", "thickness"],
+  column: ["width", "height", "base", "capital"],
 } as const;
 type Kind = keyof typeof ARCHITECTURE_PARAMS;
 export const ARCHITECTURE_KINDS = Object.keys(ARCHITECTURE_PARAMS) as Kind[];
@@ -47,6 +49,10 @@ function direction(degrees: number): Point {
  *   width (or thickness) measured inward; height is total rise.
  * - arch: length through opening, width across semicircular crown, total
  *   height, uniform thickness, segments around the half circle.
+ * - vault: length along X; elliptical ceiling inside width, springing at
+ *   `spring`, rising `rise`, up to `height`; segments per side. Omit
+ *   thickness to fill above the soffit, or give a rib depth below it.
+ * - column: square pillar with wider base and capital, total height.
  */
 export function architecture(part: unknown): Brush[] {
   if (!part || typeof part !== "object" || Array.isArray(part)) invalid("expected a part object");
@@ -121,9 +127,11 @@ export function architecture(part: unknown): Brush[] {
 
   const isShell = kind === "room" || kind === "corridor";
   const height = size("height", kind === "bridge" || kind === "catwalk" ? 16 :
+    kind === "vault" ? 240 : kind === "column" ? 192 :
     isShell || kind === "spiral-stairs" ? 256 : kind === "arch" ? 192 : 128);
   const length = size("length", isShell ? 512 : kind === "arch" ? 32 : 256);
-  const width = size("width", kind === "room" ? 512 : kind === "corridor" ? 192 : 128);
+  const width = size("width", kind === "room" ? 512 : kind === "corridor" ? 192 :
+    kind === "vault" ? 320 : kind === "column" ? 32 : 128);
   const x = length / 2, y = width / 2;
   if (kind === "bridge" || kind === "catwalk") {
     box(-x, x, -y, y, 0, height);
@@ -156,6 +164,31 @@ export function architecture(part: unknown): Brush[] {
       }
       if (lintel < ceiling) box(end, end + t, -inner, inner, lintel, ceiling);
     }
+  } else if (kind === "vault") {
+    const spring = number("spring", 160), rise = number("rise", 64);
+    const n = count("segments", 2, 1);
+    const rib = p.thickness === undefined ? undefined : size("thickness", 12);
+    if (spring < 1 || rise < 1 || spring + rise >= height) {
+      invalid("vault spring and rise must leave the crown below height");
+    }
+    const point = (i: number): Point => {
+      const t = i / n;
+      return [(width / 2) * t, spring + rise * Math.sqrt(Math.max(0, 1 - t * t))];
+    };
+    for (let i = 0; i < 2 * n; i++) {
+      const [y0, z0] = point(i - n), [y1, z1] = point(i + 1 - n);
+      if (z0 === z1) continue;
+      const outline: Point[] = rib === undefined
+        ? [[y0, z0], [y1, z1], [y1, height], [y0, height]]
+        : [[y0, z0], [y0, z0 - rib], [y1, z1 - rib], [y1, z1]];
+      prism(outline, -x, x, "x");
+    }
+  } else if (kind === "column") {
+    const base = size("base", 16), capital = size("capital", 16);
+    if (base + capital >= height) invalid("base and capital must leave a shaft");
+    box(-y - 4, y + 4, -y - 4, y + 4, 0, base);
+    box(-y, y, -y, y, base, height - capital);
+    box(-y - 4, y + 4, -y - 4, y + 4, height - capital, height);
   } else {
     const arch = kind === "arch", spiral = kind === "spiral-stairs";
     const radius = arch ? y : size("radius", spiral ? 192 : 128);
