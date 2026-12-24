@@ -1,0 +1,402 @@
+{
+  "version": 1,
+  "spec": "specs/fa-authoring-spec.md",
+  "generatedOn": "2026-12-24",
+  "cleanRoom": "All fixtures are synthetic and authored for EmBeeMap. No JediEdit or third-party asset content is included.",
+  "localCorpus": {
+    "fixturePk3": "F:\\MB2_Development\\Example_PK3\\zzzzz_MOO_Clone_Wars_v1-1.pk3",
+    "fixturePk3Sha256": "597F9AF42AAFE3A562CB1AC332C66FC383E9D2DCACF0EB5B6739DD91FC079BD1",
+    "gameInstall": "D:\\Programfiles\\StarWarsJediKnight-JediAcademy\\GameData",
+    "readOnly": true,
+    "note": "Optional local verification sources; they are not committed and tests must not write into them."
+  },
+  "fixtures": [
+    {
+      "path": "fixtures/mbch/minimal.mbch",
+      "format": "mbch",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 207,
+      "sha256": "cbf82b35d53a5cd5ff482d9387e14fa82ebb8bdddb1eddfb51e1b5c5ba45a9fc",
+      "expect": {
+        "parse": "ok",
+        "entryName": "_Test_Minimal",
+        "blocks": [
+          "ClassInfo"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Canonical minimal MB2 Full Authentic class."
+      }
+    },
+    {
+      "path": "fixtures/mbch/noncanonical-crlf-bom.mbch",
+      "format": "mbch",
+      "encoding": "utf-8",
+      "bom": true,
+      "bytes": 329,
+      "sha256": "bb48bf5b66f01cda92da19175999223cfc88f1e6ec734d1b0c3828121c0db02a",
+      "expect": {
+        "parse": "ok",
+        "entryName": "_Test_NonCanonical",
+        "blocks": [
+          "classinfo"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [
+          "FD008"
+        ],
+        "preserved": [
+          "UTF-8 BOM",
+          "CRLF line endings",
+          "tabs",
+          "lowercase keys",
+          "spaced pipe flags",
+          "omitted levels",
+          "unknown customHint key",
+          "trailing comment"
+        ],
+        "notes": "Browsing and serializing must not normalize any of the listed features."
+      }
+    },
+    {
+      "path": "fixtures/mbch/mixed-endings.mbch",
+      "format": "mbch",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 154,
+      "sha256": "0351c691fd9dc867bf765fb1cd911a915dfc992da8a2068c2f599bfcc2eb57f5",
+      "expect": {
+        "parse": "ok",
+        "entryName": "_Test_MixedEndings",
+        "blocks": [
+          "ClassInfo"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "preserved": [
+          "mixed CRLF and LF line endings",
+          "quoted multiline description"
+        ],
+        "notes": "Line endings inside and outside the description stay exactly as authored."
+      }
+    },
+    {
+      "path": "fixtures/mbch/duplicate-keys.mbch",
+      "format": "mbch",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 504,
+      "sha256": "7302e8a4b1db5a4332f19b86f0c183dd129188d0171e374d9f0efe7dea615054",
+      "expect": {
+        "parse": "ok",
+        "entryName": "_Test_Duplicates",
+        "blocks": [
+          "ClassInfo",
+          "WeaponInfo0",
+          "WeaponInfo0"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [
+          "FD009",
+          "FD010"
+        ],
+        "notes": "Both duplicate keys and duplicate block instances are reported, never silently merged."
+      }
+    },
+    {
+      "path": "fixtures/mbch/unclosed-block.mbch",
+      "format": "mbch",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 55,
+      "sha256": "02ab019018b48ec4aad092b4894969e2d9e5e509774f75bbb15056f594567eec",
+      "expect": {
+        "parse": "tolerant",
+        "entryName": "_Test_UnclosedBlock",
+        "blocks": [
+          "ClassInfo"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [
+          "FA001"
+        ],
+        "notes": "Malformed block is diagnosed and preserved; never silently repaired on load."
+      }
+    },
+    {
+      "path": "fixtures/mbch/unclosed-quote.mbch",
+      "format": "mbch",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 56,
+      "sha256": "bf389ab3296a4d8beb7be30e45f3f3830f870b83046f8d05b18bf92289779dbb",
+      "expect": {
+        "parse": "tolerant",
+        "blocks": [
+          "ClassInfo"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [
+          "FA002"
+        ],
+        "notes": "Unterminated quote consumes the rest of the file as the value, matching tolerant parser behavior; preserved exactly."
+      }
+    },
+    {
+      "path": "fixtures/mbtc/minimal.mbtc",
+      "format": "mbtc",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 196,
+      "sha256": "64abc2c22d381662235110b648f78c9b9016fd25feb2064c37d9045b9efb4c00",
+      "expect": {
+        "parse": "ok",
+        "entryName": "Test Team",
+        "blocks": [
+          "Classes",
+          "SubclassesForClass1"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Minimal MB2 Full Authentic team roster with one subclass."
+      }
+    },
+    {
+      "path": "fixtures/mbtc/noncanonical-comments.mbtc",
+      "format": "mbtc",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 241,
+      "sha256": "8844fb1b78cbec61db95b1e75102a74f62aab6f1818ead879abf4cd262866210",
+      "expect": {
+        "parse": "tolerant",
+        "entryName": "Test Team NonCanonical",
+        "blocks": [
+          "Classes",
+          "SubclassesForClass2"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [
+          "FA001",
+          "FD008"
+        ],
+        "notes": "Unknown top-level key, comments, lowercase key and unclosed subclass block preserved."
+      }
+    },
+    {
+      "path": "fixtures/siege/minimal.siege",
+      "format": "siege",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 299,
+      "sha256": "912790343e29e83b0c341fe75a51d1008ed99ab43ec96fa78aa0211ab392b5d3",
+      "expect": {
+        "parse": "ok",
+        "entryName": "minimal",
+        "blocks": [
+          "Teams",
+          "Alpha",
+          "Beta"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Minimal siege with two teams and UseTeam references."
+      }
+    },
+    {
+      "path": "fixtures/siege/fa-mode.siege",
+      "format": "siege",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 407,
+      "sha256": "0d375396e756d0791349988217dc26c107f2a4bc2b0f69514d2acb190a7a1769",
+      "expect": {
+        "parse": "ok",
+        "entryName": "FA Mode Fixture",
+        "blocks": [
+          "Teams",
+          "Republic",
+          "Separatists"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Explicit Full Authentic mode values 2 and allowed modes 0 2."
+      }
+    },
+    {
+      "path": "fixtures/ja/minimal.scl",
+      "format": "scl",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 109,
+      "sha256": "9f391ff8688ef7087b8d13661f5ba0f83d6ab9e7e4fedad5009e8dcc1a210805",
+      "expect": {
+        "parse": "ok",
+        "entryName": "test_scl",
+        "blocks": [
+          "ClassInfo"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Minimal JA Siege class."
+      }
+    },
+    {
+      "path": "fixtures/ja/minimal.team",
+      "format": "team",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 82,
+      "sha256": "7aaf4c8e69b0703e90e850d0fa686660d4e8d9d3909799bb68789c1eebd98cc2",
+      "expect": {
+        "parse": "ok",
+        "entryName": "Test JA Team",
+        "blocks": [
+          "Classes"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Minimal JA Siege team referencing minimal.scl."
+      }
+    },
+    {
+      "path": "fixtures/npc/minimal.npc",
+      "format": "npc",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 115,
+      "sha256": "bbdb9310cbbbd6f49452347391f9dc06ee5dc0849bb07c66b9fa3f7c15658997",
+      "expect": {
+        "parse": "ok",
+        "entryName": "TestDummy",
+        "blocks": [
+          "TestDummy"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Minimal block-entry NPC."
+      }
+    },
+    {
+      "path": "fixtures/sab/minimal.sab",
+      "format": "sab",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 121,
+      "sha256": "af269a22e917ed2172d4180b72d37286c830776be498cdcbd63b3e426440e407",
+      "expect": {
+        "parse": "ok",
+        "entryName": "TestSaber",
+        "blocks": [
+          "TestSaber"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Minimal block-entry saber."
+      }
+    },
+    {
+      "path": "fixtures/veh/minimal.veh",
+      "format": "veh",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 72,
+      "sha256": "e696d0790bb0374a0983fab9fca309e4607e35de22e47299c88a3cfa876a29fc",
+      "expect": {
+        "parse": "ok",
+        "entryName": "TestVehicle",
+        "blocks": [
+          "TestVehicle"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Minimal block-entry vehicle."
+      }
+    },
+    {
+      "path": "fixtures/veh/minimal.vwp",
+      "format": "vwp",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 61,
+      "sha256": "17008a4f564084f6045de4d4a582e9bf28e9ef1b4e49a7ce09f217a049ab9147",
+      "expect": {
+        "parse": "ok",
+        "entryName": "TestVehicleWeapon",
+        "blocks": [
+          "TestVehicleWeapon"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Minimal block-entry vehicle weapon."
+      }
+    },
+    {
+      "path": "fixtures/jkb/minimal.jkb",
+      "format": "jkb",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 57,
+      "sha256": "970ab7c22d9897b78451415b26bd55fda1de87b323748071cad74158694cd842",
+      "expect": {
+        "parse": "ok",
+        "entryName": "minimal",
+        "blocks": [
+          "GeneralBotInfo"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Minimal bot personality."
+      }
+    },
+    {
+      "path": "fixtures/shader/minimal.shader",
+      "format": "shader",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 156,
+      "sha256": "3caa811df296e780e0282ca0cb13797ada47ab3487bf0daef791f69ff5daedc3",
+      "expect": {
+        "parse": "ok",
+        "entryName": "textures/test/minimal",
+        "blocks": [
+          "textures/test/minimal"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Minimal two-stage shader with an anonymous lightmap stage."
+      }
+    },
+    {
+      "path": "fixtures/raw/minimal.cfg",
+      "format": "cfg",
+      "encoding": "windows-1252",
+      "bom": false,
+      "bytes": 47,
+      "sha256": "16143084d1f8af601c3814cf1f4670a3bb2dde1db2263002e4d148b363153ffc",
+      "expect": {
+        "parse": "raw",
+        "blocks": [],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Non-UTF-8 encoding and CRLF must survive editing other fields."
+      }
+    },
+    {
+      "path": "fixtures/raw/minimal.txt",
+      "format": "txt",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 39,
+      "sha256": "7281d2e6b319fecd26ec13b93711d9257d0b6505473ee0a151e153f58454f542",
+      "expect": {
+        "parse": "raw",
+        "blocks": [],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Generic raw text fallback."
+      }
+    }
+  ]
+}

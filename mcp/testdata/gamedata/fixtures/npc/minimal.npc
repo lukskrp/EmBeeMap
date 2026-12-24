@@ -1,0 +1,8 @@
+TestDummy
+{
+	playerModel	test_dummy
+	weapon		WP_MELEE
+	health		100
+	playerTeam	TEAM_PLAYER
+	enemyTeam	TEAM_ENEMY
+}

@@ -1,0 +1,23 @@
+ClassInfo
+{
+	name "_Test_Duplicates"
+	maxhealth 100
+	maxhealth 150
+	maxarmor 40
+}
+WeaponInfo0
+{
+	WeaponToReplace WP_BRYAR_PISTOL
+	WeaponBasedOff WP_BRYAR_PISTOL
+	NewWorldModel "models/weapons2/bryar/bryar_w.glm"
+	NewViewModel "models/weapons2/bryar/bryar_w.glm"
+	Icon "gfx/hud/w_icon_bryar"
+}
+WeaponInfo0
+{
+	WeaponToReplace WP_BLASTER
+	WeaponBasedOff WP_BLASTER
+	NewWorldModel "models/weapons2/blaster/blaster_w.glm"
+	NewViewModel "models/weapons2/blaster/blaster_w.glm"
+	Icon "gfx/hud/w_icon_blaster"
+}

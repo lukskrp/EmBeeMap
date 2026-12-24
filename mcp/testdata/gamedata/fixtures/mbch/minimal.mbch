@@ -1,0 +1,11 @@
+ClassInfo
+{
+	name "_Test_Minimal"
+	MBClass MB_CLASS_SOLDIER
+	maxhealth 100
+	maxarmor 50
+	weapons WP_BRYAR_PISTOL
+	forcepowers FP_PUSH,1
+	attributes MB_ATT_BLASTER,1
+	uishader "gfx/mp/classes/test_default"
+}

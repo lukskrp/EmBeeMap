@@ -1,0 +1,8 @@
+ClassInfo
+{
+	name "_Test_MixedEndings"
+	maxhealth 90
+	description "Line one.
+Line two with mixed endings." // kept
+	forcepowers FP_PUSH,2|FP_PULL,1
+}

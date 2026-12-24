@@ -1,0 +1,6 @@
+TestVehicle
+{
+	name		"TestVehicle"
+	type		VH_SPEEDER
+	maxPassengers	1
+}

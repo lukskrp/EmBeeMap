@@ -1,0 +1,11 @@
+﻿// Non-canonical input: BOM, CRLF, tabs, lowercase keys, spaced flags, omitted level.
+classinfo
+{
+	name		"_Test_NonCanonical"
+	mbclass		MB_CLASS_SOLDIER
+	maxhealth	125
+	weapons		"WP_BLASTER | WP_BRYAR_PISTOL"
+	forcepowers	FP_PUSH
+	attributes	MB_ATT_BLASTER
+	customHint	"keep this unknown key" // trailing comment
+}

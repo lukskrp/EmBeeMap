@@ -1,0 +1,13 @@
+name "Test Team"
+TimePeriod 0
+EUAllowed 0
+FriendlyShader "gfx/2d/teamicons/test_team"
+Classes
+{
+    class1 Test_Class_A
+    class2 Test_Class_B
+}
+SubclassesForClass1
+{
+    Subclass1 Test_Sub_A1
+}

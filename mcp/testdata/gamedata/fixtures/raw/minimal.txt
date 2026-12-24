@@ -1,0 +1,2 @@
+Plain text fixture line one.
+Line two.

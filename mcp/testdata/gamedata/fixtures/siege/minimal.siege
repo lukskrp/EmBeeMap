@@ -1,0 +1,25 @@
+Teams
+{
+    team1 Alpha
+    team2 Beta
+}
+Alpha
+{
+    RequiredObjectives 1
+    UseTeam "Alpha_Team"
+    Objective1
+    {
+        goalname "Take it"
+        final 0
+    }
+}
+Beta
+{
+    RequiredObjectives 1
+    UseTeam "Beta_Team"
+    Objective1
+    {
+        goalname "Hold it"
+        final 0
+    }
+}

@@ -1,0 +1,479 @@
+# EmBeeMap FA and Game-Data Authoring Specification
+
+Status: Phase 0 design contract. Implementation has not started.
+Baseline: EmBeeMap `main` at `1d56726`.
+Related plan: `C:\Users\jackert\.opencode\plan\embeemap-fa-game-data-authoring.md`.
+
+## 1. Purpose and scope
+
+EmBeeMap will edit the Movie Battles II / Jedi Academy text game assets that a
+map depends on, without leaving its Tauri + React + TypeScript stack and
+without changing its Apache-2.0 license.
+
+Target capability:
+
+- Open loose text files or entries inside `.pk3` archives.
+- Parse and edit `.mbch`, `.mbtc`, `.siege`, `.team`, `.scl`, `.npc`, `.sab`,
+  `.veh`, `.vwp`, `.jkb`, `.shader`, `.dat`, `.wpn`, `.itm`, `.efx`, `.ent`,
+  `.cfg` and `.txt` through a shared, byte-exact FA document model.
+- Fill a typed form from JSON templates and synchronize it with a raw text tab.
+- Validate values, required fields, engine byte limits, point-buy budgets,
+  resource regeneration and class-special bindings.
+- Follow references across map → siege → team → class and report “Used by maps”.
+- Persist authored game files inside the EmBeeMap project file and pack them
+  into a new `.pk3` without silently overwriting generated or authored files.
+- Expose the same operations through the desktop UI, CLI and MCP server.
+
+Approved sequencing decisions (2026-12-24):
+
+1. All supported formats are implemented before UI workspace work.
+2. MD3 first-frame, class-icon and shader-stage previews are in scope.
+3. `.embeemap.json` is authoritative for authored game files; loose files on
+   disk are import/export only.
+4. CLI and MCP names follow existing EmBeeMap conventions (kebab-case CLI,
+   snake_case MCP).
+
+## 2. Clean-room and licensing rules
+
+- EmBeeMap remains Apache-2.0.
+- No GPL-3.0 code, templates or enum files from JediEdit may be copied into
+  EmBeeMap, translated, or mechanically ported.
+- Behavior is derived from the Movie Battles III source under
+  `F:\MB2_Development\Moviebattles-III-main`, EmBeeMap’s existing specs, and
+  direct file-format experiments.
+- Any material derived from `mbii-foundry` (Apache-2.0) must preserve its
+  attribution in `NOTICE` and file-level provenance.
+- Compatibility is defined by file bytes, parser behavior and user-visible
+  capabilities, not source similarity.
+- Every template and enum file records its `source` string.
+
+## 3. Test locations and fixture corpus
+
+Local optional sources (read-only):
+
+- Game install root:
+  `D:\Programfiles\StarWarsJediKnight-JediAcademy\GameData`
+  - `base\`: stock JA paks (`assets0.pk3`–`assets3.pk3`).
+  - `MBII\`: MB2 paks (`mb2_*.pk3`, `FAMBModels*.pk3`, map packs, etc.).
+- Small real fixture PK3:
+  `F:\MB2_Development\Example_PK3\zzzzz_MOO_Clone_Wars_v1-1.pk3`
+  - SHA-256:
+    `597F9AF42AAFE3A562CB1AC332C66FC383E9D2DCACF0EB5B6739DD91FC079BD1`
+  - Contains 38 `.mbch`, 4 `.mbtc`, 2 `.siege`, 2 `.npc`, 2 `.sab`, 1 `.jkb`,
+    shaders and PK3 assets.
+
+Checked-in fixtures:
+
+- Directory: `mcp/testdata/gamedata/fixtures/`
+- Manifest: `mcp/testdata/gamedata/MANIFEST.json`
+- 20 synthetic, redistributable fixtures, total 3,307 bytes, covering every
+  text format in scope plus non-canonical edge cases.
+- Each manifest entry records `path`, `format`, `encoding`, `bom`, `bytes`,
+  `sha256` and expected behavior.
+- Expected `diagnostics` in the manifest are syntax/template/limit diagnostics.
+  Missing cross-file references are added only when an asset index is supplied.
+
+Optional corpus tests are opt-in through environment variables, for example
+`EMBEE_FA_CORPUS=...pk3` and `EMBEE_FA_GAME_ROOT=...`. Default test runs use
+only the committed synthetic fixtures. Tests must never write into the game
+install or the Example_PK3 archive.
+
+The real Example_PK3 is used for manual/opt-in parity checks: every recognized
+text entry must parse and serialize byte-identically before editing.
+
+## 4. Token and document model
+
+### 4.1 Token kinds
+
+- `KeyValue` — key, optional value, quoting on both key and value, separator
+  whitespace, trailing whitespace, trailing comment, line ending.
+- `Block` — optional header key/header value, quoting, brace placement and
+  whitespace, ordered children, closing brace and line ending.
+- `Comment` — full-line comment text including leading whitespace.
+- `Blank` — empty or whitespace-only line.
+- `Unknown` — any raw token the grammar does not assign meaning to.
+
+Every token exposes its exact `raw` text. Concatenating `raw` for all tokens
+in a document reproduces the original text exactly.
+
+### 4.2 Grammar rules
+
+- Keys and values are case-insensitive for template matching but preserve the
+  authored casing in the document.
+- Values are either quoted with `"` or a bare token terminated by whitespace,
+  comment start or brace.
+- Quoted values have no escape sequences, matching the game parser.
+- A missing closing quote consumes the remainder of the file as the value and
+  reports `FA002`; the bytes are preserved.
+- A quoted value may span lines (commonly `description`).
+- `//` starts a comment at the start of a token/after whitespace; inside a
+  bare token it is part of the value unless the parser rules say otherwise.
+- `{` and `}` open and close blocks; unbalanced braces report `FA001`.
+- Unknown keys, unknown blocks, stray text and comments are preserved and are
+  never dropped on load or save.
+
+### 4.3 Edit semantics
+
+- `setValue` changes only the targeted token’s value and quoting metadata.
+- `addBlock` clones the formatting style of the nearest sibling or uses
+  explicit defaults.
+- `removeBlock` removes only the targeted block and its own whitespace.
+- No operation runs on focus, selection or tab switch; a clean document never
+  changes.
+- Edits are journaled through EmBeeMap’s existing undo/redo state and never
+  mutate the original game file on disk.
+
+## 5. Encoding and byte accounting
+
+- Detect BOM: UTF-8, UTF-16LE, UTF-16BE.
+- Without a BOM, decode UTF-8 when valid, otherwise Windows-1252.
+- Preserve original BOM and line endings.
+- Byte counts for engine limits use the encoded byte length of the serialized
+  document, not JavaScript string length.
+- Saving to `.embeemap.json` stores text plus encoding/BOM metadata; saving back
+  to a file or PK3 re-encodes with that metadata.
+
+## 6. Project persistence
+
+`ProjectFile` keeps all existing fields and gains an optional map:
+
+```ts
+interface AuthoredGameFile {
+  path: string;                 // normalized, forward slashes, game-relative
+  format: string;               // e.g. "mbch", "mbtc", "siege"
+  encoding: "utf-8" | "utf-16le" | "utf-16be" | "windows-1252";
+  bom: boolean;
+  text: string;
+  origin: "authored" | "imported";
+  source?: string;              // descriptive only; never used to load at runtime
+  originalSha256?: string;
+}
+
+interface ProjectFile {
+  // existing fields unchanged
+  gameFiles?: Record<string, AuthoredGameFile>;
+}
+```
+
+Rules:
+
+- The project file version stays `1`; the new field is optional and old
+  projects load unchanged.
+- Keys are virtual game paths such as
+  `ext_data/mb2/character/MyClass.mbch` or
+  `ext_data/mb2/teamconfig/MyTeam.mbtc`.
+- Reject paths with drive prefixes, leading slashes, `..`, backslashes after
+  normalization, empty segments or case-insensitive collisions.
+- `gameFiles` is the single source of authored bytes. Loose files are imported
+  into it or exported from it; the project never depends on an external path.
+
+## 7. Templates and enums
+
+### 7.1 Template schema
+
+Each format is described by a JSON template with:
+
+- `format`, `source`, `games`, `extensions`
+- `entryType`: `file` or `block`
+- `header`: `{ "topLevel": true }` or `{ "block": "ClassInfo" }`
+- `entryNameField`
+- `fields`: scalar and compound field definitions
+- `sections`/tabs, `grid.columns`, `computed`, `dynamicFields`
+
+Supported field types:
+
+| Type | Meaning |
+|---|---|
+| `string`, `int`, `float`, `bool` | Scalar values with optional `min`, `max`, `regex` |
+| `vector3` | Three finite numbers, written quoted |
+| `enum` | One token from an enum list |
+| `enumFlags` | Pipe-separated tokens from an enum list |
+| `enumLevels` | Pipe-separated `TOKEN,level` values with `minLevel`, `maxLevel` and standalone values |
+| `bitmask` | Integer bitmask with bit labels |
+| `multilineString` | Quoted multiline text |
+| `modelRef`, `skinRef`, `shaderRef`, `soundRef`, `effectRef`, `fileRef` | Text with asset autocomplete of the matching `refKind` |
+| `block` | One named block |
+| `blockList` | Repeated blocks by prefix (`WeaponInfo0`, `ForceInfo0`, ...) |
+| `classList` | Classes plus linked `SubclassesForClassN` blocks |
+| `rawBlockList` | Verbatim block content, e.g. bot chat groups |
+| `anonymousBlocks` | Numbered anonymous blocks, e.g. shader stages |
+
+Field metadata: `required`, `quoted`, `default`, `min`, `max`, `regex`,
+`multi`, `repeated`, `perOccurrence`, `maxLevel`, `minLevel`,
+`standaloneValues`, `enumRef`, `refKind`, `repeat`, `visibleWhen`,
+`variantGroup`, `hideInForm`, `subclassesField`, `blockNamesFrom`, `marker`.
+
+### 7.2 Enum sets
+
+MB2 enum sets: attributes, classes, class flags, class specials, force powers,
+holdables, powerups, resources, time periods, weapon flags, weapons,
+weaponsOpenJK.
+
+JA enum sets needed for `.team`/`.scl` and siege forms.
+
+Each enum entry records `source`; unknown tokens are accepted in raw mode and
+reported with a nearest-match diagnostic.
+
+## 8. Format coverage
+
+All formats below are in scope before UI work (user decision 1).
+
+### 8.1 Priority 1 — MB2 Full Authentic
+
+- `.mbch` — class definition:
+  - `ClassInfo`: `name`, `MBClass`, `model` / `skin` / `uishader`, health,
+    armor, speed, attributes, weapons, holdables, powerups, forcepowers,
+    classflags, saber fields, resource fields, special fields, custom-build
+    fields, `description`.
+  - `WeaponInfoN`: `WeaponToReplace`, `WeaponBasedOff`, `NewWorldModel`,
+    `NewViewModel`, `Icon` and remaining override fields.
+  - `ForceInfoN`: `ForceToReplace`, `Icon` and override fields.
+  - `special1`–`special4`, `meleeSpecial1`–`meleeSpecial4`,
+    `special1HUD`–`special4HUD`.
+  - Custom build: `isCustomBuild`, `mbPoints`, `hasCustomSpec`,
+    `isOnlyOneSpec`, `defaultSpec`, `customSpecName_i`, `customSpecIcon_i`,
+    `customSpecDesc_i`, `c_att_skill_N`, `c_att_names_N`, `c_att_ranks_N`.
+- `.mbtc` — team:
+  - `name`, `TimePeriod`, `EUAllowed`, `FriendlyShader`
+  - `Classes` with `class1`..`class6`
+  - `SubclassesForClassN` with `Subclass1`..`Subclass41`
+  - legacy `ClassesAllowed` preserved even though the current team parser does
+    not read it
+- `.siege` — map metadata, `Teams`, team blocks, `UseTeam`, objectives,
+  `MBModeOverride`, `MBModesAllowed`, messages, sounds and icons.
+- `.npc`, `.sab`, `.veh`, `.vwp` — block-entry formats.
+
+### 8.2 Priority 2 — JA Siege compatibility
+
+- `.team` — `name`, `FriendlyShader`, `Classes` (`class1`..`class16`)
+- `.scl` — `ClassInfo`, weapons, force powers, stats, class flags, description
+
+### 8.3 Priority 3 — general text
+
+- `.shader` (including anonymous stage blocks), `.jkb`, `.dat` (text only),
+  `.wpn`, `.itm`, `.efx`, `.ent`, `.cfg`, `.txt`
+- Unsupported text such as `.menu` is preserved raw and never rewritten.
+- Binary `.dat` is never edited as text.
+
+Engine caps used by templates/validation (source references in parentheses):
+
+- `MAX_SIEGE_CLASSES_PER_TEAM = 6` and `MAX_SIEGE_SUBCLASSES = 42`
+  (`Moviebattles-III-main/source/game/bg_saga.h`)
+- `MAX_TEAM_FILE_LEN = 4096`
+  (`Moviebattles-III-main/source/game/bg_saga.c`)
+- `MAX_SIEGE_OBJ_INFO_SIZE = 16384`, `MAX_SIEGE_TEAM_INFO_SIZE = 16384`
+  (`bg_saga.h`)
+
+## 9. Validation codes
+
+Diagnostics have the shape:
+
+```ts
+interface GameDataDiagnostic {
+  code: string;
+  severity: "error" | "warning" | "info";
+  file: string;
+  block?: string;
+  blockIndex?: number;
+  key?: string;
+  valueIndex?: number;
+  message: string;
+  fix?: { label: string; kind: string; payload?: unknown };
+}
+```
+
+### 9.1 Syntax codes
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `FA001` | error | Unbalanced `{` / `}` or missing closing brace |
+| `FA002` | warning | Unterminated quoted value (rest of file consumed, bytes preserved) |
+| `FA003` | warning | Unrecognized stray text or token (preserved) |
+| `FA004` | error | Known key with no value at the end of a block |
+
+### 9.2 Field/type codes
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `FD001` | error | Invalid integer |
+| `FD002` | error | Invalid finite float |
+| `FD003` | error | Invalid boolean |
+| `FD004` | error | Enum token not allowed |
+| `FD005` | error | Enum flag/level invalid, or level outside `minLevel`/`maxLevel` |
+| `FD006` | error | Invalid bitmask integer or unknown bit |
+| `FD007` | error | Invalid `vector3` |
+| `FD008` | warning | Unknown key with optional nearest-match suggestion |
+| `FD009` | warning | Duplicate key inside one block |
+| `FD010` | warning | Duplicate block instance with the same block name |
+| `FD011` | error | Required value is blank or missing |
+| `FD012` | error | Value contains a double quote |
+
+### 9.3 File and block limit codes
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `FL001` | error | Whole-file byte limit exceeded (`.mbch` 16,384; `.mbtc` 4,096; `.scl` 4,096; JA `.team` 2,048; `.siege` 16,384) |
+| `FL002` | error | Block byte limit exceeded (`ClassInfo` 8,192; `WeaponInfoN` 4,096; `ForceInfoN` 2,048) |
+| `FL003` | error | Single value byte limit exceeded (2,048) |
+| `FL004` | warning | Within 256 bytes of a file/block limit |
+
+### 9.4 Gameplay/class codes
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `FG001` | error | Custom build has `c_att_skill_N` without matching `c_att_names_N` or `c_att_ranks_N` |
+| `FG002` | warning | Granted ability has no class-special binding |
+| `FG003` | error | Point-buy spending exceeds `mbPoints` |
+| `FG004` | warning | Unknown resource type (treated as `RESOURCE_NONE`) |
+| `FG005` | warning/error | Referenced class/asset not found in loaded sources (error when required at pack time) |
+| `FG006` | warning | Referenced asset is shadowed/overridden by another source |
+| `FG007` | error | Authored/imported game-file path collides with a generated pack path |
+| `FG008` | error | Referenced custom `.mbch` is missing from both pack and game install |
+| `FG009` | warning | Authored `.mbtc` overrides the generated team config for the same `UseTeam` |
+| `FG010` | warning | Description differs from the generated description |
+
+Codes are stable API. Adding a code requires updating this table and tests.
+
+### 9.5 Required values and hard limits
+
+- `.mbch`: `name`; each `WeaponInfo` requires `WeaponToReplace`,
+  `WeaponBasedOff`, `NewWorldModel`, `NewViewModel`, `Icon`; each
+  `ForceInfo` requires `ForceToReplace`, `Icon`; custom build requires
+  `c_att_names_N` and `c_att_ranks_N` for every `c_att_skill_N`.
+- `.mbtc` / `.team`: `name`, `class1` and every present class/subclass slot.
+- `.scl`: `name`, `weapons`, `uishader`.
+- `.mbch` < 16,384 bytes; `ClassInfo` < 8,192; `WeaponInfoN` < 4,096;
+  `ForceInfoN` < 2,048; individual value < 2,048.
+- `.mbtc` < 4,096; `.scl` < 4,096; JA `.team` < 2,048; `.siege` < 16,384.
+
+## 10. Calculations
+
+- **Point-buy budget:** when `isCustomBuild > 0`, budget is `mbPoints`;
+  spend is the sum of `c_att_ranks_N` costs over present `c_att_skill_N` slots,
+  honoring `hasCustomSpec` archetype count and the default 15 slots per
+  archetype / 3 archetypes, with tunable settings. Report points total, spent,
+  remaining, slots used and over-budget.
+- **Heuristic power estimate:** weighted sum of capped stat fields, loadout
+  token counts, Force/attribute levels and multipliers. It is explicitly
+  labeled an estimate and its weights are configurable; defaults are versioned
+  and documented.
+- **Resource regeneration:** compute points-per-second for resting/walking,
+  firing while resting, firing while running, low power, meditating and out
+  of combat from the class’s resource, attributes and `forceregen` /
+  `resourceRegen*` fields, following `WP_ForcePowersUpdate` in the game
+  source.
+- **Class special bindings:** granted attributes with a required special are
+  satisfied by `special1`–`special4`, `meleeSpecial1`–`meleeSpecial4`, or the
+  default specials of the selected `MBClass`.
+- **Description generation:** deterministic human-readable summary from class
+  fields; existing lore text is preserved when regenerating.
+
+## 11. Links, duplicates and PK3 resolution
+
+- `.siege Teams.team1/team2` → named team blocks → `UseTeam` → `.mbtc`/`.team`.
+- `.mbtc` / `.team` `Classes` → `.mbch` / `.scl`.
+- `SubclassesForClassN` → `.mbch`.
+- `.mbch` references → models, skins, shaders, sounds, effects, weapons,
+  icons through `AssetIndex`.
+
+PK3 priority follows OpenJK `files.cpp`:
+
+- `dl_` archives sort after normal archives and win.
+- `FS_PathCmp` compares case-insensitively and treats `\` and `:` as `/`.
+- `FS_AddGameDirectory` sorts ascending and pushes each pack to the head of
+  the search path, so the last-sorted pack is searched first.
+- Loose files versus packs follow the configured `fs_dirbeforepak` behavior.
+- Duplicate report includes exact copies, shadowed files, winning source and
+  load-order tie-breaks. Ties use the recorded loose-file load order.
+
+## 12. Save, import, export and packing
+
+- Import loose file → detect encoding → store under normalized virtual path in
+  `gameFiles`; original path is descriptive metadata only.
+- Export loose file → write a copy; overwrite requires explicit confirmation.
+- Write new PK3 → create a fresh archive with edited entries; never modify the
+  source PK3 in place.
+- Packing rules:
+  - Generated `.mbtc` at `ext_data/mb2/teamconfig/<UseTeam>.mbtc` unless an
+    authored document exists at that path; authored wins and the override is
+    reported (`FG009`).
+  - Authored `.mbch` at `ext_data/mb2/character/<name>.mbch` is included
+    exactly once.
+  - Any authored/imported path that collides with another generated path is an
+    error (`FG007`), never a silent overwrite.
+  - Missing required custom class (`FG008`) blocks packing unless explicitly
+    waived or present in the configured game install.
+- Atomic writes: write a temporary file in the destination directory, then
+  move/replace only after success.
+
+## 13. Rust/Tauri command boundary
+
+Rust/Tauri owns only native operations (new module or extension of
+`src-tauri/src/main.rs`):
+
+- Scan a profile root / selected PK3s for recognized text and asset entries.
+- Read one loose file or one archive entry with path containment and bounded
+  size; return bytes/base64 or decoded text plus encoding metadata.
+- Read a directory (top-level recognized files).
+- Hash files/archives for change detection.
+- Write a loose file atomically.
+- Existing `compile_map`, `convert_bsp`, `scan_asset_root`, `read_asset_file`
+  stay unchanged unless extended for recognized text types.
+
+All parsing, validation, template resolution, linking and serialization live
+in TypeScript so the app, CLI and MCP share one implementation.
+
+## 14. CLI and MCP surface
+
+Proposed CLI commands (kebab-case; MCP names use snake_case):
+
+```text
+game-data-list --project F
+game-data-read --project F --path V [--raw]
+game-data-import --project F --path V --in F [--force]
+game-data-set --project F --path V --field K --value V [--block B] [--delete]
+game-data-remove --project F --path V
+game-data-validate --project F [--path V]
+game-data-diff --project F --path V
+template-list
+enum-list
+```
+
+MCP tools mirror these as `game_data_list`, `game_data_read`,
+`game_data_import`, `game_data_set`, `game_data_remove`,
+`game_data_validate`, `game_data_diff`, `template_list`, `enum_list`.
+Existing `teamconfig-set`, `teamconfig-seed`, `teamconfig-class-add` and
+`teamconfig-class-remove` remain and gain `.mbch` reference awareness.
+
+Error semantics follow existing EmBeeMap CLI rules: exit 0 success (warnings
+allowed), 1 validation/refusal, 2 usage/IO; `--json` prints the standard
+envelope. Mutations are copies-first and no partial write occurs on failure.
+
+## 15. UI flows (after all formats)
+
+1. Open a game profile and load loose files/PK3/folder.
+2. See entry rows grouped by format with diagnostics and duplicate badges.
+3. Open a `.mbch` row, edit fields in tabs or raw text, add/remove WeaponInfo
+   and ForceInfo blocks.
+4. Open a `.mbtc` row, assign classes and subclasses, preview class icons, and
+   click through to referenced `.mbch` files.
+5. Inspect diagnostics and byte counters; jump to the offending field.
+6. Import an existing PK3 character; save into project; pack a new PK3.
+7. Previews: class icon grid, MD3 first-frame preview with surface-limit
+   warnings, shader stage preview.
+
+UI never runs before the format core, validation, persistence and CLI/MCP
+parity are done.
+
+## 16. Phase 0 acceptance
+
+Phase 0 is complete when:
+
+- [x] Specification written as `specs/fa-authoring-spec.md`.
+- [x] Decisions recorded in the plan.
+- [x] Synthetic fixture corpus created under `mcp/testdata/gamedata/fixtures/`.
+- [x] `MANIFEST.json` records byte length, SHA-256, encoding, BOM and expected
+      behavior for all 20 fixtures.
+- [x] Local corpus and game-install paths recorded as optional read-only test
+      sources.
+- [x] No GPL code or third-party fixture content included.

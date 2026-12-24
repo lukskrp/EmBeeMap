@@ -1,0 +1,6 @@
+name "Test JA Team"
+FriendlyShader "gfx/friendly"
+Classes
+{
+    class1 test_scl
+}

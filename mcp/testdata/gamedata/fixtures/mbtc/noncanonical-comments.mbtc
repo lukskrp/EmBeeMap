@@ -1,0 +1,13 @@
+// Authored with comments and an unknown legacy key
+name		"Test Team NonCanonical"
+timeperiod 32 // ANH
+EUAllowed 1
+LegacyHint "must survive"
+Classes
+{
+	class1	Test_Class_A
+	class2	Test_Class_B
+}
+SubclassesForClass2
+{
+	Subclass1	Test_Sub_B1

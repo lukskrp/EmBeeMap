@@ -1,0 +1,7 @@
+ClassInfo
+{
+	name		"test_scl"
+	weapons	"WP_BRYAR_PISTOL"
+	uishader	"gfx/mp/siege/icon_test"
+	maxhealth	100
+}

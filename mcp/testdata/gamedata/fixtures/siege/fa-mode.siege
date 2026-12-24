@@ -1,0 +1,28 @@
+Teams
+{
+    team1 Republic
+    team2 Separatists
+}
+missionname "FA Mode Fixture"
+MBModeOverride "2"
+MBModesAllowed "0 2"
+Republic
+{
+    RequiredObjectives 1
+    UseTeam "TestTeamA"
+    Objective1
+    {
+        goalname "Capture the relay"
+        final 0
+    }
+}
+Separatists
+{
+    RequiredObjectives 1
+    UseTeam "TestTeamB"
+    Objective1
+    {
+        goalname "Defend the relay"
+        final 0
+    }
+}

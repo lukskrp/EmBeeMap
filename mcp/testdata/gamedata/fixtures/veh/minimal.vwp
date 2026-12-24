@@ -1,0 +1,5 @@
+TestVehicleWeapon
+{
+	name		"TestVehicleWeapon"
+	damage		10
+}

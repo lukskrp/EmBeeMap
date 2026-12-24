@@ -1,1 +1,3 @@
 * text=auto
+# Byte-sensitive game-data fixtures: preserve BOM, CRLF and mixed line endings exactly.
+mcp/testdata/gamedata/fixtures/** -text
