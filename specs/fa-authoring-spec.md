@@ -66,8 +66,9 @@ Checked-in fixtures:
 
 - Directory: `mcp/testdata/gamedata/fixtures/`
 - Manifest: `mcp/testdata/gamedata/MANIFEST.json`
-- 20 synthetic, redistributable fixtures, total 3,307 bytes, covering every
-  text format in scope plus non-canonical edge cases.
+- 21 synthetic, redistributable fixtures, total 3,397 bytes, covering every
+  text format in scope plus non-canonical edge cases (including an unclosed
+  quoted key at EOF, observed in stock JA `.scl` files).
 - Each manifest entry records `path`, `format`, `encoding`, `bom`, `bytes`,
   `sha256` and expected behavior.
 - Expected `diagnostics` in the manifest are syntax/template/limit diagnostics.
@@ -473,7 +474,40 @@ Phase 0 is complete when:
 - [x] Decisions recorded in the plan.
 - [x] Synthetic fixture corpus created under `mcp/testdata/gamedata/fixtures/`.
 - [x] `MANIFEST.json` records byte length, SHA-256, encoding, BOM and expected
-      behavior for all 20 fixtures.
+      behavior for all 21 fixtures.
 - [x] Local corpus and game-install paths recorded as optional read-only test
       sources.
 - [x] No GPL code or third-party fixture content included.
+
+## 17. Phase 1 delivery record
+
+Implemented in `src/lib/fa/`:
+
+- `token.ts` — token unions, raw-text getters and exact serialization.
+  Key/value and block tokens record `keyHasClosingQuote`, so a stray
+  unterminated quote line at EOF (present in stock JA `.scl` assets)
+  round-trips without gaining a closing quote.
+- `parser.ts` — tolerant recursive parser with `FA001`/`FA002`/`FA003`
+  syntax diagnostics, anonymous blocks, multiline quoted values, comments,
+  blank lines, mixed line endings and raw unknown tokens.
+- `serializer.ts` / `token.ts` — exact token and document serialization.
+- `document.ts` — case-insensitive block/key lookup, `setValue`, `addBlock`,
+  `removeBlock`, `clone`, raw-token listing and independent document copies.
+- `encoding.ts` — UTF-8, UTF-16LE/BE and Windows-1252 detection,
+  decode/encode, BOM handling and encoded byte length.
+- `limits.ts` — engine limit constants and strict `< limit` status helper.
+- `index.ts` — public module exports.
+
+Acceptance evidence:
+
+- 26 new tests passed across `faParser.test.ts`, `faDocument.test.ts` and
+  `faEncoding.test.ts`.
+- Every committed fixture round-tripped byte-for-byte through decode →
+  parse → serialize → encode, with BOM, CRLF, mixed endings, comments,
+  unknown keys, unterminated blocks and unterminated quotes preserved.
+- Optional real-package test passed against
+  `Example_PK3\zzzzz_MOO_Clone_Wars_v1-1.pk3`.
+- Additional local read-only scan of 10,052 recognized text entries
+  (25,847,638 bytes) extracted from the MBII and `base` PK3s in
+  `D:\Programfiles\StarWarsJediKnight-JediAcademy\GameData` reported
+  **0 round-trip failures**. No file in the game install was modified.

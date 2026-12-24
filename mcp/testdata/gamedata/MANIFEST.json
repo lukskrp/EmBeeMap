@@ -138,9 +138,30 @@
         ],
         "roundTrip": "byte-exact",
         "diagnostics": [
+          "FA002",
+          "FA001"
+        ],
+        "notes": "Unterminated quote consumes the rest of the file as the value (FA002), which also leaves the ClassInfo block unclosed (FA001); bytes preserved exactly."
+      }
+    },
+    {
+      "path": "fixtures/mbch/unclosed-key-quote.mbch",
+      "format": "mbch",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 90,
+      "sha256": "f11f0c950eeba18a111b932754e2aa89490ec63357a3567c4046eefd21297c88",
+      "expect": {
+        "parse": "tolerant",
+        "entryName": "_Test_UnclosedKeyQuote",
+        "blocks": [
+          "ClassInfo"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [
           "FA002"
         ],
-        "notes": "Unterminated quote consumes the rest of the file as the value, matching tolerant parser behavior; preserved exactly."
+        "notes": "A stray unterminated quote line at EOF (seen in stock JA .scl files) must not gain a closing quote."
       }
     },
     {
