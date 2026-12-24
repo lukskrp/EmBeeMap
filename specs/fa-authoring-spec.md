@@ -796,3 +796,66 @@ Asset entries indexed by scans are limited to model/skin files under
   plus `FG002` special binding warnings. This demonstrates validation is active
   on real assets rather than silently accepting them; no files were modified.
 - Locked q3map2 SHA-256 unchanged.
+
+## 22. Phase 6 delivery record
+
+Implemented in `src/lib/gameData/links.ts`:
+
+- `DependencyGraph` with `edges`, `nodes`, `infos`, `assetIndex` and
+  `duplicates`:
+  - `dependenciesOf(fileOrPath)` — outgoing edges;
+  - `dependentsOf(fileOrPath)` — incoming edges;
+  - `teamsForClass(class)` / `classesForTeam(team)`;
+  - `usedByMaps(fileOrName)` — direct map lookup, team → map edges, or
+    class → team → map chain;
+  - `edgesForTarget(kind, name)`.
+- `buildDependencyGraph(files, options)` walks:
+  - `.siege` `UseTeam` references → team edges;
+  - `.mbtc`/`.team` `Classes.classN` and
+    `SubclassesForClassN.SubclassK` → class edges;
+  - `.mbch`/`.scl` asset references (template `modelRef`/`skinRef`/
+    `shaderRef`/`soundRef`/`effectRef`, plus explicit weapon/force override
+    fields such as `NewWorldModel`, `NewViewModel`, `MuzzleEffect`,
+    `FlashSound*`, `Icon`, `uishader`, `uioverlay`, `bargeSoundOverride`,
+    `rageSoundOverride`) → asset edges.
+- Each `DependencyEdge` records source file, source field, target kind/name,
+  resolved targets (loaded file and/or asset index), status
+  (`resolved`/`missing`/`unverified`), `shadowed` and `caseCollision`.
+- `validateDependencyGraph(graph, {mode})` returns `FG005` for missing
+  references (warning in validate mode, error in pack mode), `FG008` for
+  missing classes in pack mode, and `FG006` for shadowed/overridden targets or
+  case-folded path collisions.
+- `buildPackReadiness(graph, options)` returns:
+  - `ready`, `blockers`, `warnings`, `waived`, `missingClasses`,
+    `missingTeams`, `fromGameInstall`;
+  - blockers: referenced class missing from both pack and game install (`FG008`)
+    or referenced team missing from both (`FG005`);
+  - resolved through a loaded pack file → present;
+  - resolved through an asset-index/game install entry or listed in
+    `gameClasses`/`gameTeams` → marked `fromGameInstall`;
+  - explicit `waived: ["class:Name", "team:Name"]` → recorded as waived;
+  - missing asset references and shadowing are warnings, not pack blockers.
+- Case-fold collisions are detected when resolved targets differ only by path
+  casing; duplicate/shadow detection reuses the Phase 3 `DuplicateReport`
+  (`dl_`/pak/loose priority rules).
+
+### Acceptance evidence
+
+- `faLinks.test.ts`: **10 tests passed**, covering:
+  - map → team → class → model/skin/icon/shader/sound/effect edges;
+  - forward and reverse navigation with file-stem and internal-name aliases;
+  - JA `.siege` → `.team` → `.scl`;
+  - missing class/team references, pack blockers, explicit waivers and
+    game-install-provided classes;
+  - missing assets indexed versus unverified when an asset kind is not
+    indexed;
+  - shadowed target copies and case-folded target collisions;
+  - opt-in real Example_PK3 chain navigation.
+- Opt-in `EMBEE_FA_CORPUS` Example_PK3 run: 85 loaded files, **185 edges**,
+  **102 nodes**, 4 teams and 38 classes. Examples:
+  - `log_cis.mbtc` → classes `log_droid`, `log_medic`, `log_comdroid` →
+    `by_tcw_grievous`;
+  - `log_comdroid.mbch` → team `log_cis` → map `by_tcw_grievous`;
+  - `cwbf_clone.mbtc` → map `by_tcw_swgeek`;
+  - `buildPackReadiness` reported no blockers (`ready: true`) and recorded
+    missing asset references as warnings only.
