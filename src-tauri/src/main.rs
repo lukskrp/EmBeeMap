@@ -1,6 +1,8 @@
 // Minimal Tauri v2 shell: window + q3map2 sidecar spawn + compile-log streaming.
 // Windows-only v1: q3map2.exe shipped via bundle.resources (see tauri.conf.json).
 
+mod gamefiles;
+
 use base64::Engine as _;
 use serde::Serialize;
 use std::io::Read;
@@ -247,7 +249,19 @@ fn main() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .invoke_handler(tauri::generate_handler![compile_map, convert_bsp, scan_asset_root, read_asset_file])
+        .invoke_handler(tauri::generate_handler![
+            compile_map,
+            convert_bsp,
+            scan_asset_root,
+            read_asset_file,
+            gamefiles::scan_game_profile,
+            gamefiles::scan_gametext_pk3,
+            gamefiles::scan_gametext_folder,
+            gamefiles::read_gametext_file,
+            gamefiles::read_gametext_entry,
+            gamefiles::write_gametext_file,
+            gamefiles::hash_gametext_file
+        ])
         .run(tauri::generate_context!())
         .expect("error while running EmBeeMap");
 }

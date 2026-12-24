@@ -573,3 +573,68 @@ observed up to 15,584 bytes and existing EmBeeMap/community contracts use a
 16,384-byte cap. Phase 5 must re-verify the `.mbch` limit against the
 installed build before enforcing it; current `FA_LIMITS.MBCH_FILE` remains
 16,384 per the approved contract.
+
+## 19. Phase 3 delivery record
+
+### Rust / Tauri (`src-tauri/src/gamefiles.rs`, registered in `main.rs`)
+
+- `scan_game_profile(root)` — recursively scans a profile root without
+  following symlinks; returns loose recognized text files, PK3 text entries,
+  PK3 asset entries and loose asset paths.
+- `scan_gametext_pk3(root, pk3)` — scans one selected PK3 under a root.
+- `scan_gametext_folder(folder)` — top-level recognized text files in a folder.
+- `read_gametext_file(root?, path, maxBytes?)` — canonicalizes and contains the
+  path under root when supplied; rejects escapes; bounded to 4 MiB by default;
+  returns base64 bytes, SHA-256 and byte count.
+- `read_gametext_entry(root, pk3, entry, maxBytes?)` — contains the PK3 under
+  root, normalizes the entry path, matches case-insensitively, bounds size and
+  returns base64 bytes, SHA-256 and byte count.
+- `write_gametext_file(path, dataBase64, overwrite?)` — refuses existing
+  destinations unless `overwrite=true`; writes a temporary file in the target
+  directory, syncs, and renames atomically.
+- `hash_gametext_file(root?, path)` — streaming SHA-256 and byte count.
+
+Recognized text extensions in Rust and TypeScript are identical (18):
+`.mbch`, `.mbtc`, `.siege`, `.team`, `.scl`, `.npc`, `.sab`, `.veh`, `.vwp`,
+`.jkb`, `.shader`, `.dat`, `.wpn`, `.itm`, `.efx`, `.ent`, `.cfg`, `.txt`.
+
+Asset entries indexed by scans are limited to model/skin files under
+`models/`, sound/music files under `sound/` or `music/`, and icon images under
+`models/` or `gfx/`.
+
+### TypeScript
+
+- `src/lib/gameData/profile.ts` — `GameProfile`, `GameProfileScan`,
+  `GameTextRead/Write/Hash`, normalized game-path validation, extension
+  recognition, base64 conversion.
+- `src/lib/gameData/native.ts` — Tauri wrappers for the six Rust commands.
+- `src/lib/gameData/loader.ts` — open loose file, open one PK3 entry, open all
+  text entries in a PK3, open top-level folder text files, refresh a file.
+- `src/lib/gameData/gameFile.ts` — `GameFile` with original bytes/text,
+  encoding/BOM, lazy `FaDocument`, `setValue`, `replaceText`, `revert`,
+  `toBytes()` and `hasPendingEdits`.
+- `src/lib/gameData/pk3Order.ts` — OpenJK `FS_PathCmp`, `paksort`, `dl_`
+  priority and winner-first sorting.
+- `src/lib/gameData/gameAssetIndex.ts` — asset classification and lookup for
+  model, skin, shader, sound, effect, class, map, team and icon entries;
+  document indexing for shader block names and class/team identities.
+- `src/lib/gameData/duplicates.ts` — override/winner/shadow detection and
+  exact-copy grouping, with configurable loose-before-paks precedence
+  (default false, matching OpenJK `fs_dirbeforepak 0`).
+- `src/lib/gameData/mapLink.ts` — map → team → class graph including aliases
+  and subclass references.
+- `src/lib/gameData/save.ts` — `mergeIntoNewPk3()` and save helpers that
+  refuse silent overwrites and never write edits into a source PK3.
+
+### Acceptance evidence
+
+- Rust: 3/3 tests passed via
+  `cargo test --manifest-path src-tauri/Cargo.toml gamefiles`:
+  scan loose + PK3 text and assets, read/hash loose and PK3 entries, reject
+  root escapes and oversized reads, refuse overwrite unless requested, write
+  atomically and re-hash.
+- TypeScript: 16 tests in `faProfile.test.ts` passed: path normalization,
+  base64, BOM/CRLF round-trip and revert, Windows-1252 preservation, native
+  read construction, asset classification, duplicate/override ranking,
+  exact-copy grouping, new-PK3 merge, and map/team/class linkage.
+- Locked q3map2 binary was not touched by Phase 3.

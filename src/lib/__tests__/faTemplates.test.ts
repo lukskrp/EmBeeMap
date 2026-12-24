@@ -4,6 +4,7 @@ import { buildEnumRegistry, EnumRegistry, levenshtein } from "../gameData/enums"
 import { resolveTemplate } from "../gameData/template";
 import { buildTemplateRegistry, BUILTIN_TEMPLATE_REGISTRY } from "../gameData/registry";
 import { parseFa } from "../fa/parser";
+import { RECOGNIZED_TEXT_EXTENSIONS } from "../gameData/profile";
 import { decodeFaBytes } from "../fa/encoding";
 import { isBlockToken } from "../fa/token";
 
@@ -69,6 +70,13 @@ describe("built-in template registry", () => {
     expect(subclassFields).toHaveLength(41);
     expect(subclassFields[0].field).toBe("Subclass1");
     expect(subclassFields[40].field).toBe("Subclass41");
+  });
+
+  it("maps every recognized text extension to a template", () => {
+    expect(RECOGNIZED_TEXT_EXTENSIONS).toHaveLength(18);
+    for (const ext of RECOGNIZED_TEXT_EXTENSIONS) {
+      expect(BUILTIN_TEMPLATE_REGISTRY.getByExtension(ext), ext).toBeDefined();
+    }
   });
 
   it("maps every fixture extension to a matching template and preserves its top-level blocks", () => {
