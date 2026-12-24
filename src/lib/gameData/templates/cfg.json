@@ -1,0 +1,16 @@
+{
+  "format": "cfg",
+  "source": "JKA config files; preserved as raw text",
+  "games": [
+    "ja"
+  ],
+  "extensions": [
+    ".cfg"
+  ],
+  "entryType": "file",
+  "header": {
+    "topLevel": true
+  },
+  "fields": [],
+  "rawOnly": true
+}

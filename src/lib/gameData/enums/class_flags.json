@@ -1,0 +1,102 @@
+{
+  "id": "class_flags",
+  "source": "Moviebattles-III-main/source/game/bg_saga.h: enum siegeClassFlags_t",
+  "values": [
+    {
+      "value": "CFL_STRONGAGAINSTPHYSICAL",
+      "label": "Strongagainstphysical"
+    },
+    {
+      "value": "CFL_STATVIEWER",
+      "label": "Statviewer"
+    },
+    {
+      "value": "CFL_HEAVYMELEE",
+      "label": "Heavymelee"
+    },
+    {
+      "value": "CFL_REALTD",
+      "label": "Realtd"
+    },
+    {
+      "value": "CFL_HASQ3",
+      "label": "Hasq3"
+    },
+    {
+      "value": "CFL_FASTHACKING",
+      "label": "Fasthacking"
+    },
+    {
+      "value": "CFL_NOPICKUPS",
+      "label": "Nopickups"
+    },
+    {
+      "value": "CFL_BPFREEJUMPS",
+      "label": "Bpfreejumps"
+    },
+    {
+      "value": "CFL_SEEING_STEALTH",
+      "label": "Seeing stealth"
+    },
+    {
+      "value": "CFL_AKIMBOPISTOL3",
+      "label": "Akimbopistol3"
+    },
+    {
+      "value": "CFL_THERMALROCKETS",
+      "label": "Thermalrockets"
+    },
+    {
+      "value": "CFL_INSTAGIB",
+      "label": "Instagib"
+    },
+    {
+      "value": "CFL_ACIDBLOOD",
+      "label": "Acidblood"
+    },
+    {
+      "value": "CFL_DISMEMBERFRAGILE",
+      "label": "Dismemberfragile"
+    },
+    {
+      "value": "CFL_BLOODYMELEE",
+      "label": "Bloodymelee"
+    },
+    {
+      "value": "CFL_BUBBLESHIELD",
+      "label": "Bubbleshield"
+    },
+    {
+      "value": "CFL_NO_FUEL_USE",
+      "label": "No fuel use"
+    },
+    {
+      "value": "CFL_NO_JETPACK_OVERHEAT",
+      "label": "No jetpack overheat"
+    },
+    {
+      "value": "CFL_NO_JETPACK_COOLDOWN",
+      "label": "No jetpack cooldown"
+    },
+    {
+      "value": "CFL_DISRUPTOR_WALLS",
+      "label": "Disruptor walls"
+    },
+    {
+      "value": "CFL_KILLTEAMONDEATH",
+      "label": "Killteamondeath"
+    },
+    {
+      "value": "CFL_NOLOCATIONALDAMAGE",
+      "label": "Nolocationaldamage"
+    },
+    {
+      "value": "CFL_RUNFASTMELEE",
+      "label": "Runfastmelee"
+    },
+    {
+      "value": "CFL_NODISMEMBER",
+      "label": "Nodismember"
+    }
+  ]
+}

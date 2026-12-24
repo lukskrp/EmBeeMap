@@ -1,0 +1,278 @@
+{
+  "id": "weapons",
+  "source": "Moviebattles-III-main/source/game/bg_weapons.h: enum weapon_t",
+  "values": [
+    {
+      "value": "WP_NONE",
+      "label": "None"
+    },
+    {
+      "value": "WP_STUN_BATON",
+      "label": "Stun baton"
+    },
+    {
+      "value": "WP_MELEE",
+      "label": "Melee"
+    },
+    {
+      "value": "WP_SABER",
+      "label": "Saber"
+    },
+    {
+      "value": "WP_BRYAR_PISTOL",
+      "label": "Bryar pistol"
+    },
+    {
+      "value": "WP_CLONE_PISTOL",
+      "label": "Clone pistol"
+    },
+    {
+      "value": "WP_MANDO_PISTOL",
+      "label": "Mando pistol"
+    },
+    {
+      "value": "WP_BLASTER",
+      "label": "Blaster"
+    },
+    {
+      "value": "WP_DC_CARBINE",
+      "label": "Dc carbine"
+    },
+    {
+      "value": "WP_CR2",
+      "label": "Cr2"
+    },
+    {
+      "value": "WP_E_22",
+      "label": "E 22"
+    },
+    {
+      "value": "WP_HEAVY_PISTOL",
+      "label": "Heavy pistol"
+    },
+    {
+      "value": "WP_DLT19",
+      "label": "Dlt19"
+    },
+    {
+      "value": "WP_TRAD_BOWCASTER",
+      "label": "Trad bowcaster"
+    },
+    {
+      "value": "WP_DISRUPTOR",
+      "label": "Disruptor"
+    },
+    {
+      "value": "WP_BOWCASTER",
+      "label": "Bowcaster"
+    },
+    {
+      "value": "WP_REPEATER",
+      "label": "Repeater"
+    },
+    {
+      "value": "WP_CLONE_RIFLE",
+      "label": "Clone rifle"
+    },
+    {
+      "value": "WP_THROWER",
+      "label": "Thrower"
+    },
+    {
+      "value": "WP_MINIGUN",
+      "label": "Minigun"
+    },
+    {
+      "value": "WP_DEMP2",
+      "label": "Demp2"
+    },
+    {
+      "value": "WP_SHOTGUN",
+      "label": "Shotgun"
+    },
+    {
+      "value": "WP_FLECHETTE",
+      "label": "Flechette"
+    },
+    {
+      "value": "WP_A280",
+      "label": "A280"
+    },
+    {
+      "value": "WP_DLT20A",
+      "label": "Dlt20a"
+    },
+    {
+      "value": "WP_M5",
+      "label": "M5"
+    },
+    {
+      "value": "WP_T21",
+      "label": "T21"
+    },
+    {
+      "value": "WP_ROCKET_LAUNCHER",
+      "label": "Rocket launcher"
+    },
+    {
+      "value": "WP_PLX1",
+      "label": "Plx1"
+    },
+    {
+      "value": "WP_THERMAL",
+      "label": "Thermal"
+    },
+    {
+      "value": "WP_FRAG_NADE",
+      "label": "Frag nade"
+    },
+    {
+      "value": "WP_REAL_TD",
+      "label": "Real td"
+    },
+    {
+      "value": "WP_TRIP_MINE",
+      "label": "Trip mine"
+    },
+    {
+      "value": "WP_PULSE_NADE",
+      "label": "Pulse nade"
+    },
+    {
+      "value": "WP_FIRE_NADE",
+      "label": "Fire nade"
+    },
+    {
+      "value": "WP_SONIC_NADE",
+      "label": "Sonic nade"
+    },
+    {
+      "value": "WP_CRYO_NADE",
+      "label": "Cryo nade"
+    },
+    {
+      "value": "WP_CONC_NADE",
+      "label": "Conc nade"
+    },
+    {
+      "value": "WP_DET_PACK",
+      "label": "Det pack"
+    },
+    {
+      "value": "WP_CONCUSSION",
+      "label": "Concussion"
+    },
+    {
+      "value": "WP_SBD",
+      "label": "Sbd"
+    },
+    {
+      "value": "WP_WELD_PULSE",
+      "label": "Weld pulse"
+    },
+    {
+      "value": "WP_WELD_BEAM",
+      "label": "Weld beam"
+    },
+    {
+      "value": "WP_BRYAR_OLD",
+      "label": "Bryar old"
+    },
+    {
+      "value": "WP_EE3",
+      "label": "Ee3"
+    },
+    {
+      "value": "WP_EE4",
+      "label": "Ee4"
+    },
+    {
+      "value": "WP_AMBAN",
+      "label": "Amban"
+    },
+    {
+      "value": "WP_PROJ",
+      "label": "Proj"
+    },
+    {
+      "value": "WP_IMPACT_NADE",
+      "label": "Impact nade"
+    },
+    {
+      "value": "WP_BACTA_BOMB",
+      "label": "Bacta bomb"
+    },
+    {
+      "value": "WP_GAS_NADE",
+      "label": "Gas nade"
+    },
+    {
+      "value": "WP_FLASH_NADE",
+      "label": "Flash nade"
+    },
+    {
+      "value": "WP_GLOP_NADE",
+      "label": "Glop nade"
+    },
+    {
+      "value": "WP_IMPLODER_NADE",
+      "label": "Imploder nade"
+    },
+    {
+      "value": "WP_SMOKE_NADE",
+      "label": "Smoke nade"
+    },
+    {
+      "value": "WP_SHIELD_NADE",
+      "label": "Shield nade"
+    },
+    {
+      "value": "WP_PROTON_NADE",
+      "label": "Proton nade"
+    },
+    {
+      "value": "WP_UGL",
+      "label": "Ugl"
+    },
+    {
+      "value": "WP_MGL",
+      "label": "Mgl"
+    },
+    {
+      "value": "WP_EMPLACED_GUN",
+      "label": "Emplaced gun"
+    },
+    {
+      "value": "WP_TURRET",
+      "label": "Turret"
+    },
+    {
+      "value": "WP_GAUNTLET",
+      "label": "Gauntlet"
+    },
+    {
+      "value": "WP_MACHINEGUN",
+      "label": "Machinegun"
+    },
+    {
+      "value": "WP_GRENADE_LAUNCHER",
+      "label": "Grenade launcher"
+    },
+    {
+      "value": "WP_LIGHTNING",
+      "label": "Lightning"
+    },
+    {
+      "value": "WP_RAILGUN",
+      "label": "Railgun"
+    },
+    {
+      "value": "WP_GRAPPLING_HOOK",
+      "label": "Grappling hook"
+    },
+    {
+      "value": "WP_FIBERCORD_WHIP",
+      "label": "Fibercord whip"
+    }
+  ]
+}

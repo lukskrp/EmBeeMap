@@ -1,0 +1,151 @@
+{
+  "format": "shader",
+  "source": "Moviebattles-III-main/source/rd-common/tr_shader.c; OpenJK shader parser",
+  "games": [
+    "mb2",
+    "ja"
+  ],
+  "extensions": [
+    ".shader"
+  ],
+  "entryType": "block",
+  "header": {
+    "topLevel": true
+  },
+  "fields": [
+    {
+      "field": "cull",
+      "label": "Cull",
+      "type": "string"
+    },
+    {
+      "field": "sort",
+      "label": "Sort",
+      "type": "string"
+    },
+    {
+      "field": "surfaceparm",
+      "label": "Surfaceparm",
+      "type": "string",
+      "repeated": true,
+      "multi": true
+    },
+    {
+      "field": "deformVertexes",
+      "label": "Deform Vertexes",
+      "type": "string",
+      "repeated": true
+    },
+    {
+      "field": "polygonOffset",
+      "label": "Polygon Offset",
+      "type": "string"
+    },
+    {
+      "field": "nomipmaps",
+      "label": "Nomipmaps",
+      "type": "bool"
+    },
+    {
+      "field": "nopicmip",
+      "label": "Nopicmip",
+      "type": "bool"
+    },
+    {
+      "field": "entityMergable",
+      "label": "Entity Mergable",
+      "type": "bool"
+    },
+    {
+      "field": "qer_editorimage",
+      "label": "Qer editorimage",
+      "type": "shaderRef",
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "q3map_material",
+      "label": "Q3map material",
+      "type": "string"
+    },
+    {
+      "field": "skyparms",
+      "label": "Skyparms",
+      "type": "string"
+    },
+    {
+      "field": "fogparms",
+      "label": "Fogparms",
+      "type": "string"
+    },
+    {
+      "field": "Stages",
+      "label": "Stages",
+      "type": "anonymousBlocks",
+      "fields": [
+        {
+          "field": "map",
+          "label": "Map",
+          "type": "shaderRef",
+          "refKind": "shader"
+        },
+        {
+          "field": "blendFunc",
+          "label": "Blend Func",
+          "type": "string"
+        },
+        {
+          "field": "tcMod",
+          "label": "Tc Mod",
+          "type": "string",
+          "repeated": true
+        },
+        {
+          "field": "rgbGen",
+          "label": "Rgb Gen",
+          "type": "string"
+        },
+        {
+          "field": "alphaGen",
+          "label": "Alpha Gen",
+          "type": "string"
+        },
+        {
+          "field": "depthWrite",
+          "label": "Depth Write",
+          "type": "bool"
+        },
+        {
+          "field": "depthFunc",
+          "label": "Depth Func",
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "title": "Material",
+      "fields": [
+        "cull",
+        "sort",
+        "surfaceparm",
+        "deformVertexes",
+        "polygonOffset",
+        "nomipmaps",
+        "nopicmip",
+        "entityMergable",
+        "qer_editorimage",
+        "q3map_material",
+        "skyparms",
+        "fogparms"
+      ]
+    },
+    {
+      "title": "Stages",
+      "fields": [
+        "Stages"
+      ]
+    }
+  ]
+}

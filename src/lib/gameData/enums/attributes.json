@@ -1,0 +1,1134 @@
+{
+  "id": "attributes",
+  "source": "Moviebattles-III-main/source/game/bg_saga.c: bgSiegeClassAttributes",
+  "values": [
+    {
+      "value": "MB_ATT_FP_HEAL",
+      "label": "Fp heal"
+    },
+    {
+      "value": "MB_ATT_FP_LEVITATION",
+      "label": "Fp levitation"
+    },
+    {
+      "value": "MB_ATT_FP_SPEED",
+      "label": "Fp speed"
+    },
+    {
+      "value": "MB_ATT_FP_PUSH",
+      "label": "Fp push"
+    },
+    {
+      "value": "MB_ATT_FP_PULL",
+      "label": "Fp pull"
+    },
+    {
+      "value": "MB_ATT_FP_TELEPATHY",
+      "label": "Fp telepathy"
+    },
+    {
+      "value": "MB_ATT_FP_GRIP",
+      "label": "Fp grip"
+    },
+    {
+      "value": "MB_ATT_FP_LIGHTNING",
+      "label": "Fp lightning"
+    },
+    {
+      "value": "MB_ATT_FP_RAGE",
+      "label": "Fp rage"
+    },
+    {
+      "value": "MB_ATT_FP_PROTECT",
+      "label": "Fp protect"
+    },
+    {
+      "value": "MB_ATT_FP_ABSORB",
+      "label": "Fp absorb"
+    },
+    {
+      "value": "MB_ATT_FP_TEAM_HEAL",
+      "label": "Fp team heal"
+    },
+    {
+      "value": "MB_ATT_FP_TEAM_FORCE",
+      "label": "Fp team force"
+    },
+    {
+      "value": "MB_ATT_FP_DRAIN",
+      "label": "Fp drain"
+    },
+    {
+      "value": "MB_ATT_FP_SEE",
+      "label": "Fp see"
+    },
+    {
+      "value": "MB_ATT_FP_SABER_OFFENSE",
+      "label": "Fp saber offense"
+    },
+    {
+      "value": "MB_ATT_FP_SABER_DEFENSE",
+      "label": "Fp saber defense"
+    },
+    {
+      "value": "MB_ATT_FP_SABERTHROW",
+      "label": "Fp saberthrow"
+    },
+    {
+      "value": "MB_ATT_FP_BLIND",
+      "label": "Fp blind"
+    },
+    {
+      "value": "MB_ATT_FP_DESTRUCTION",
+      "label": "Fp destruction"
+    },
+    {
+      "value": "MB_ATT_FP_PROJECTION",
+      "label": "Fp projection"
+    },
+    {
+      "value": "MB_ATT_FP_DEADLYSIGHT",
+      "label": "Fp deadlysight"
+    },
+    {
+      "value": "MB_ATT_FP_STASIS",
+      "label": "Fp stasis"
+    },
+    {
+      "value": "MB_ATT_FP_BATTLEMED",
+      "label": "Fp battlemed"
+    },
+    {
+      "value": "MB_ATT_FP_DOMINATION",
+      "label": "Fp domination"
+    },
+    {
+      "value": "MB_ATT_PISTOL",
+      "label": "Pistol"
+    },
+    {
+      "value": "MB_ATT_BLASTER",
+      "label": "Blaster"
+    },
+    {
+      "value": "MB_ATT_DISRUPTOR",
+      "label": "Disruptor"
+    },
+    {
+      "value": "MB_ATT_BOWCASTER",
+      "label": "Bowcaster"
+    },
+    {
+      "value": "MB_ATT_SWORD",
+      "label": "Sword"
+    },
+    {
+      "value": "MB_ATT_DURABILITY",
+      "label": "Durability"
+    },
+    {
+      "value": "MB_ATT_SENTRY",
+      "label": "Sentry"
+    },
+    {
+      "value": "MB_ATT_LASERCOVER",
+      "label": "Lasercover"
+    },
+    {
+      "value": "MB_ATT_ACROBACY",
+      "label": "Acrobacy"
+    },
+    {
+      "value": "MB_ATT_DRONE",
+      "label": "Drone"
+    },
+    {
+      "value": "MB_ATT_WPFLAMETHROWER",
+      "label": "Wpflamethrower"
+    },
+    {
+      "value": "MB_ATT_CLONERIFLE",
+      "label": "Clonerifle"
+    },
+    {
+      "value": "MB_ATT_PROJECTILE_RIFLE",
+      "label": "Projectile rifle"
+    },
+    {
+      "value": "MB_ATT_A280",
+      "label": "A280"
+    },
+    {
+      "value": "MB_ATT_THERMALS",
+      "label": "Thermals"
+    },
+    {
+      "value": "MB_ATT_HEALTH",
+      "label": "Health"
+    },
+    {
+      "value": "MB_ATT_ARMOUR",
+      "label": "Armour"
+    },
+    {
+      "value": "MB_ATT_AMMO",
+      "label": "Ammo"
+    },
+    {
+      "value": "MB_ATT_POWER",
+      "label": "Power"
+    },
+    {
+      "value": "MB_ATT_REGEN",
+      "label": "Regen"
+    },
+    {
+      "value": "MB_ATT_AP_MULTIPLIER",
+      "label": "Ap multiplier"
+    },
+    {
+      "value": "MB_ATT_BP_MULTIPLIER",
+      "label": "Bp multiplier"
+    },
+    {
+      "value": "MB_ATT_CS_MULTIPLIER",
+      "label": "Cs multiplier"
+    },
+    {
+      "value": "MB_ATT_AS_MULTIPLIER",
+      "label": "As multiplier"
+    },
+    {
+      "value": "MB_ATT_FP_MULTIPLIER",
+      "label": "Fp multiplier"
+    },
+    {
+      "value": "MB_ATT_ROF_MULTIPLIER",
+      "label": "Rof multiplier"
+    },
+    {
+      "value": "MB_ATT_STM_MULTIPLIER",
+      "label": "Stm multiplier"
+    },
+    {
+      "value": "MB_ATT_HACK_MULTIPLIER",
+      "label": "Hack multiplier"
+    },
+    {
+      "value": "MB_ATT_KB_TAKEN_MULTIPLIER",
+      "label": "Kb taken multiplier"
+    },
+    {
+      "value": "MB_ATT_KB_GIVEN_MULTIPLIER",
+      "label": "Kb given multiplier"
+    },
+    {
+      "value": "MB_ATT_DMG_TAKEN_MULTIPLIER",
+      "label": "Dmg taken multiplier"
+    },
+    {
+      "value": "MB_ATT_DMG_GIVEN_MULTIPLIER",
+      "label": "Dmg given multiplier"
+    },
+    {
+      "value": "MB_ATT_BASESPEED",
+      "label": "Basespeed"
+    },
+    {
+      "value": "MB_ATT_SABER_DAMAGE",
+      "label": "Saber damage"
+    },
+    {
+      "value": "MB_ATT_SABERTHROW_DAMAGE",
+      "label": "Saberthrow damage"
+    },
+    {
+      "value": "MB_ATT_SABERSPECIAL_DAMAGE",
+      "label": "Saberspecial damage"
+    },
+    {
+      "value": "MB_ATT_SABER_MAXCHAIN",
+      "label": "Saber maxchain"
+    },
+    {
+      "value": "MB_ATT_MODELSCALE_MULTIPLIER",
+      "label": "Modelscale multiplier"
+    },
+    {
+      "value": "MB_ATT_ROF_MELEE_MULTIPLIER",
+      "label": "Rof melee multiplier"
+    },
+    {
+      "value": "MB_ATT_HEALTH_REGEN_CAP",
+      "label": "Health regen cap"
+    },
+    {
+      "value": "MB_ATT_HEALTH_REGEN_AMOUNT",
+      "label": "Health regen amount"
+    },
+    {
+      "value": "MB_ATT_HEALTH_REGEN_RATE",
+      "label": "Health regen rate"
+    },
+    {
+      "value": "MB_ATT_ARMOUR_REGEN_CAP",
+      "label": "Armour regen cap"
+    },
+    {
+      "value": "MB_ATT_ARMOUR_REGEN_AMOUNT",
+      "label": "Armour regen amount"
+    },
+    {
+      "value": "MB_ATT_ARMOUR_REGEN_RATE",
+      "label": "Armour regen rate"
+    },
+    {
+      "value": "MB_ATT_RESOURCE_REGEN_CAP",
+      "label": "Resource regen cap"
+    },
+    {
+      "value": "MB_ATT_RESOURCE_REGEN_AMOUNT",
+      "label": "Resource regen amount"
+    },
+    {
+      "value": "MB_ATT_RESOURCE_REGEN_RATE",
+      "label": "Resource regen rate"
+    },
+    {
+      "value": "MB_ATT_BLOCK_REGEN_CAP",
+      "label": "Block regen cap"
+    },
+    {
+      "value": "MB_ATT_BLOCK_REGEN_AMOUNT",
+      "label": "Block regen amount"
+    },
+    {
+      "value": "MB_ATT_BLOCK_REGEN_RATE",
+      "label": "Block regen rate"
+    },
+    {
+      "value": "MB_ATT_RESPAWNS",
+      "label": "Respawns"
+    },
+    {
+      "value": "MB_ATT_DODGE",
+      "label": "Dodge"
+    },
+    {
+      "value": "MB_ATT_HEALING",
+      "label": "Healing"
+    },
+    {
+      "value": "MB_ATT_FLAMETHROWER",
+      "label": "Flamethrower"
+    },
+    {
+      "value": "MB_ATT_FUEL",
+      "label": "Fuel"
+    },
+    {
+      "value": "MB_ATT_FUELREGEN",
+      "label": "Fuelregen"
+    },
+    {
+      "value": "MB_ATT_ROCKET",
+      "label": "Rocket"
+    },
+    {
+      "value": "MB_ATT_WOOKIE_HEALTH",
+      "label": "Wookie health"
+    },
+    {
+      "value": "MB_ATT_WOOKIE_STRENGTH",
+      "label": "Wookie strength"
+    },
+    {
+      "value": "MB_ATT_HULL_STRENGTH",
+      "label": "Hull strength"
+    },
+    {
+      "value": "MB_ATT_SHIELD_PROJ",
+      "label": "Shield proj"
+    },
+    {
+      "value": "MB_ATT_DEKA_SHIELD",
+      "label": "Deka shield"
+    },
+    {
+      "value": "MB_ATT_DEKA_HULL",
+      "label": "Deka hull"
+    },
+    {
+      "value": "MB_ATT_DEKA_DEPLOY",
+      "label": "Deka deploy"
+    },
+    {
+      "value": "MB_ATT_DEKA_POWER",
+      "label": "Deka power"
+    },
+    {
+      "value": "MB_ATT_TURN_RATE",
+      "label": "Turn rate"
+    },
+    {
+      "value": "MB_ATT_FIREPOWER",
+      "label": "Firepower"
+    },
+    {
+      "value": "MB_ATT_FIRERATE",
+      "label": "Firerate"
+    },
+    {
+      "value": "MB_ATT_QUICKTHROW",
+      "label": "Quickthrow"
+    },
+    {
+      "value": "MB_ATT_RECHARGE",
+      "label": "Recharge"
+    },
+    {
+      "value": "MB_ATT_STAMINA",
+      "label": "Stamina"
+    },
+    {
+      "value": "MB_ATT_DEXTERITY",
+      "label": "Dexterity"
+    },
+    {
+      "value": "MB_ATT_KNOCKDOWN_ROLL",
+      "label": "Knockdown roll"
+    },
+    {
+      "value": "MB_ATT_PULSE_GRENADES",
+      "label": "Pulse grenades"
+    },
+    {
+      "value": "MB_ATT_TRACKING_DART",
+      "label": "Tracking dart"
+    },
+    {
+      "value": "MB_ATT_POISON_DART",
+      "label": "Poison dart"
+    },
+    {
+      "value": "MB_ATT_JETPACK",
+      "label": "Jetpack"
+    },
+    {
+      "value": "MB_ATT_PLX1",
+      "label": "Plx1"
+    },
+    {
+      "value": "MB_ATT_T21",
+      "label": "T21"
+    },
+    {
+      "value": "MB_ATT_CLONEBLOBS",
+      "label": "Cloneblobs"
+    },
+    {
+      "value": "MB_ATT_CORTOSIS",
+      "label": "Cortosis"
+    },
+    {
+      "value": "MB_ATT_BLAST_ARMOUR",
+      "label": "Blast armour"
+    },
+    {
+      "value": "MB_ATT_MAGNETIC_PLATING",
+      "label": "Magnetic plating"
+    },
+    {
+      "value": "MB_ATT_WOOKIE_BALANCE",
+      "label": "Wookie balance"
+    },
+    {
+      "value": "MB_ATT_CCTRAINING",
+      "label": "Cctraining"
+    },
+    {
+      "value": "MB_ATT_ET_CCTRAINING",
+      "label": "Et cctraining"
+    },
+    {
+      "value": "MB_ATT_MD_CCTRAINING",
+      "label": "Md cctraining"
+    },
+    {
+      "value": "MB_ATT_SBD_CANNON",
+      "label": "Sbd cannon"
+    },
+    {
+      "value": "MB_ATT_WRISTLASER",
+      "label": "Wristlaser"
+    },
+    {
+      "value": "MB_ATT_SHOCKWAVE",
+      "label": "Shockwave"
+    },
+    {
+      "value": "MB_ATT_SHIELD_RECHARGE",
+      "label": "Shield recharge"
+    },
+    {
+      "value": "MB_ATT_SHIELD_RECHARGE2",
+      "label": "Shield recharge2"
+    },
+    {
+      "value": "MB_ATT_RALLY",
+      "label": "Rally"
+    },
+    {
+      "value": "MB_ATT_ASSEMBLE",
+      "label": "Assemble"
+    },
+    {
+      "value": "MB_ATT_SPY_DISGUISE",
+      "label": "Spy disguise"
+    },
+    {
+      "value": "MB_ATT_ARC_RIFLE_SCOPE",
+      "label": "Arc rifle scope"
+    },
+    {
+      "value": "MB_ATT_ARC_RIFLE_GRENADELAUNCHER",
+      "label": "Arc rifle grenadelauncher"
+    },
+    {
+      "value": "MB_ATT_WOOKIEE_FURY",
+      "label": "Wookiee fury"
+    },
+    {
+      "value": "MB_ATT_WOOKIEE_AGILITY",
+      "label": "Wookiee agility"
+    },
+    {
+      "value": "MB_ATT_ANTI_MT",
+      "label": "Anti mt"
+    },
+    {
+      "value": "MB_ATT_ZOOM",
+      "label": "Zoom"
+    },
+    {
+      "value": "MB_ATT_RADAR",
+      "label": "Radar"
+    },
+    {
+      "value": "MB_ATT_GRAPPLE_HOOK",
+      "label": "Grapple hook"
+    },
+    {
+      "value": "MB_ATT_FIBERCORD_WHIP",
+      "label": "Fibercord whip"
+    },
+    {
+      "value": "MB_ATT_FIRE_GRENADES",
+      "label": "Fire grenades"
+    },
+    {
+      "value": "MB_ATT_CRYOBAN_GRENADES",
+      "label": "Cryoban grenades"
+    },
+    {
+      "value": "MB_ATT_SONIC_DETONATOR",
+      "label": "Sonic detonator"
+    },
+    {
+      "value": "MB_ATT_QUICKDRAW",
+      "label": "Quickdraw"
+    },
+    {
+      "value": "MB_ATT_MICRO_GRENADES",
+      "label": "Micro grenades"
+    },
+    {
+      "value": "MB_ATT_IMPACT_NADE",
+      "label": "Impact nade"
+    },
+    {
+      "value": "MB_ATT_BACTA_BOMB",
+      "label": "Bacta bomb"
+    },
+    {
+      "value": "MB_ATT_GAS_NADE",
+      "label": "Gas nade"
+    },
+    {
+      "value": "MB_ATT_FLASH_NADE",
+      "label": "Flash nade"
+    },
+    {
+      "value": "MB_ATT_GLOP_NADE",
+      "label": "Glop nade"
+    },
+    {
+      "value": "MB_ATT_IMPLODER_NADE",
+      "label": "Imploder nade"
+    },
+    {
+      "value": "MB_ATT_SMOKE_NADE",
+      "label": "Smoke nade"
+    },
+    {
+      "value": "MB_ATT_SHIELD_NADE",
+      "label": "Shield nade"
+    },
+    {
+      "value": "MB_ATT_PROTON_NADE",
+      "label": "Proton nade"
+    },
+    {
+      "value": "MB_ATT_STRONGBLOBS",
+      "label": "Strongblobs"
+    },
+    {
+      "value": "MB_ATT_STEALTH",
+      "label": "Stealth"
+    },
+    {
+      "value": "MB_ATT_BACKSTAB",
+      "label": "Backstab"
+    },
+    {
+      "value": "MB_ATT_DASH",
+      "label": "Dash"
+    },
+    {
+      "value": "MB_ATT_DASH_JUMP",
+      "label": "Dash jump"
+    },
+    {
+      "value": "MB_ATT_VIEWBASEDDRAIN",
+      "label": "Viewbaseddrain"
+    },
+    {
+      "value": "MB_ATT_CLONE_PISTOL",
+      "label": "Clone pistol"
+    },
+    {
+      "value": "MB_ATT_MANDO_PISTOL",
+      "label": "Mando pistol"
+    },
+    {
+      "value": "MB_ATT_SPY_PISTOL",
+      "label": "Spy pistol"
+    },
+    {
+      "value": "MB_ATT_IMP_PISTOL",
+      "label": "Imp pistol"
+    },
+    {
+      "value": "MB_ATT_KNIFE",
+      "label": "Knife"
+    },
+    {
+      "value": "MB_ATT_ELECTRO_STAFF",
+      "label": "Electro staff"
+    },
+    {
+      "value": "MB_ATT_SHOTGUN",
+      "label": "Shotgun"
+    },
+    {
+      "value": "MB_ATT_WESTARM5",
+      "label": "Westarm5"
+    },
+    {
+      "value": "MB_ATT_DLT20A",
+      "label": "Dlt20a"
+    },
+    {
+      "value": "MB_ATT_FRAGS",
+      "label": "Frags"
+    },
+    {
+      "value": "MB_ATT_EE3",
+      "label": "Ee3"
+    },
+    {
+      "value": "MB_ATT_EE4",
+      "label": "Ee4"
+    },
+    {
+      "value": "MB_ATT_AMBAN",
+      "label": "Amban"
+    },
+    {
+      "value": "MB_ATT_BESKAR",
+      "label": "Beskar"
+    },
+    {
+      "value": "MB_ATT_WHISTLINGBIRD",
+      "label": "Whistlingbird"
+    },
+    {
+      "value": "MB_ATT_CR2",
+      "label": "Cr2"
+    },
+    {
+      "value": "MB_ATT_DC_CARBINE",
+      "label": "Dc carbine"
+    },
+    {
+      "value": "MB_ATT_E_22",
+      "label": "E 22"
+    },
+    {
+      "value": "MB_ATT_HEAVY_PISTOL",
+      "label": "Heavy pistol"
+    },
+    {
+      "value": "MB_ATT_DLT19",
+      "label": "Dlt19"
+    },
+    {
+      "value": "MB_ATT_TRAD_BOWCASTER",
+      "label": "Trad bowcaster"
+    },
+    {
+      "value": "MB_ATT_IONRIFLE",
+      "label": "Ionrifle"
+    },
+    {
+      "value": "MB_ATT_REPEATER",
+      "label": "Repeater"
+    },
+    {
+      "value": "MB_ATT_FLECHETTE",
+      "label": "Flechette"
+    },
+    {
+      "value": "MB_ATT_DEMP2",
+      "label": "Demp2"
+    },
+    {
+      "value": "MB_ATT_THROWER",
+      "label": "Thrower"
+    },
+    {
+      "value": "MB_ATT_DET_PACK",
+      "label": "Det pack"
+    },
+    {
+      "value": "MB_ATT_CONCUSSION",
+      "label": "Concussion"
+    },
+    {
+      "value": "MB_ATT_ROCKET_LAUNCHER",
+      "label": "Rocket launcher"
+    },
+    {
+      "value": "MB_ATT_BRYAR_OLD",
+      "label": "Bryar old"
+    },
+    {
+      "value": "MB_ATT_STUN_BATON",
+      "label": "Stun baton"
+    },
+    {
+      "value": "MB_ATT_BASE_TD",
+      "label": "Base td"
+    },
+    {
+      "value": "MB_ATT_UGL",
+      "label": "Ugl"
+    },
+    {
+      "value": "MB_ATT_UGL_BURST",
+      "label": "Ugl burst"
+    },
+    {
+      "value": "MB_ATT_UGL_IMPACT",
+      "label": "Ugl impact"
+    },
+    {
+      "value": "MB_ATT_UGL_BURST_MIXED",
+      "label": "Ugl burst mixed"
+    },
+    {
+      "value": "MB_ATT_MGL",
+      "label": "Mgl"
+    },
+    {
+      "value": "MB_ATT_MGL_IMPACT",
+      "label": "Mgl impact"
+    },
+    {
+      "value": "MB_ATT_MGL_BURST",
+      "label": "Mgl burst"
+    },
+    {
+      "value": "MB_ATT_STICKY_BOMBS",
+      "label": "Sticky bombs"
+    },
+    {
+      "value": "MB_ATT_MINIGUN",
+      "label": "Minigun"
+    },
+    {
+      "value": "MB_ATT_HULL_REPAIR",
+      "label": "Hull repair"
+    },
+    {
+      "value": "MB_ATT_SECURITY_INTERFACE",
+      "label": "Security interface"
+    },
+    {
+      "value": "MB_ATT_DEKA_FIREPOWER",
+      "label": "Deka firepower"
+    },
+    {
+      "value": "MB_ATT_CLOAK",
+      "label": "Cloak"
+    },
+    {
+      "value": "MB_ATT_SPAWNER",
+      "label": "Spawner"
+    },
+    {
+      "value": "MB_ATT_STIMPACK",
+      "label": "Stimpack"
+    },
+    {
+      "value": "MB_ATT_BASESEEKER",
+      "label": "Baseseeker"
+    },
+    {
+      "value": "MB_ATT_SHOCKFIELD",
+      "label": "Shockfield"
+    },
+    {
+      "value": "MB_ATT_BACTA",
+      "label": "Bacta"
+    },
+    {
+      "value": "MB_ATT_BACTA_BIG",
+      "label": "Bacta big"
+    },
+    {
+      "value": "MB_ATT_BINOCULARS",
+      "label": "Binoculars"
+    },
+    {
+      "value": "MB_ATT_EWEB",
+      "label": "Eweb"
+    },
+    {
+      "value": "MB_ATT_FORCEFIELD",
+      "label": "Forcefield"
+    },
+    {
+      "value": "MB_ATT_MEDI_PACK",
+      "label": "Medi pack"
+    },
+    {
+      "value": "MB_ATT_AMMO_PACK",
+      "label": "Ammo pack"
+    },
+    {
+      "value": "MB_ATT_DEFLECT",
+      "label": "Deflect"
+    },
+    {
+      "value": "MB_ATT_FORCEBLOCK",
+      "label": "Forceblock"
+    },
+    {
+      "value": "MB_ATT_FORCEFOCUS",
+      "label": "Forcefocus"
+    },
+    {
+      "value": "MB_ATT_FORCEATTUNE",
+      "label": "Forceattune"
+    },
+    {
+      "value": "MB_ATT_GUN_DEFENSE",
+      "label": "Gun defense"
+    },
+    {
+      "value": "MB_ATT_SABER_FAST",
+      "label": "Saber fast"
+    },
+    {
+      "value": "MB_ATT_SABER_MEDIUM",
+      "label": "Saber medium"
+    },
+    {
+      "value": "MB_ATT_SABER_STRONG",
+      "label": "Saber strong"
+    },
+    {
+      "value": "MB_ATT_SABER_DOUBLES",
+      "label": "Saber doubles"
+    },
+    {
+      "value": "MB_ATT_SABER_MASTERY",
+      "label": "Saber mastery"
+    },
+    {
+      "value": "MB_ATT_SABER_COMBO",
+      "label": "Saber combo"
+    },
+    {
+      "value": "MB_ATT_SABER_COMBO_NONE",
+      "label": "Saber combo none"
+    },
+    {
+      "value": "MB_ATT_SS_YELLOWSTYLE",
+      "label": "Ss yellowstyle"
+    },
+    {
+      "value": "MB_ATT_SS_BLUESTYLE",
+      "label": "Ss bluestyle"
+    },
+    {
+      "value": "MB_ATT_SS_REDSTYLE",
+      "label": "Ss redstyle"
+    },
+    {
+      "value": "MB_ATT_SS_PURPLESTYLE",
+      "label": "Ss purplestyle"
+    },
+    {
+      "value": "MB_ATT_SS_CYANSTYLE",
+      "label": "Ss cyanstyle"
+    },
+    {
+      "value": "MB_ATT_SS_GREENSTYLE",
+      "label": "Ss greenstyle"
+    },
+    {
+      "value": "MB_ATT_SS_DUALSTYLE",
+      "label": "Ss dualstyle"
+    },
+    {
+      "value": "MB_ATT_SS_STAFFSTYLE",
+      "label": "Ss staffstyle"
+    },
+    {
+      "value": "MB_ATT_FP_MIRALUKA",
+      "label": "Fp miraluka"
+    },
+    {
+      "value": "MB_ATT_GUNBASH",
+      "label": "Gunbash"
+    },
+    {
+      "value": "MB_ATT_ROSHTAUNT",
+      "label": "Roshtaunt"
+    },
+    {
+      "value": "MB_ATT_FP_REPULSE",
+      "label": "Fp repulse"
+    },
+    {
+      "value": "MB_ATT_FLIPKICK",
+      "label": "Flipkick"
+    },
+    {
+      "value": "MB_ATT_LIGHTS_BEACON",
+      "label": "Lights beacon"
+    },
+    {
+      "value": "MB_ATT_TRIP_MINES",
+      "label": "Trip mines"
+    },
+    {
+      "value": "MB_ATT_MANUALSABERTHROW",
+      "label": "Manualsaberthrow"
+    },
+    {
+      "value": "MB_ATT_ASTRO_JUMPJETS",
+      "label": "Astro jumpjets"
+    },
+    {
+      "value": "MB_ATT_HEAT_DUMPS",
+      "label": "Heat dumps"
+    },
+    {
+      "value": "MB_ATT_WELDING_LASER",
+      "label": "Welding laser"
+    },
+    {
+      "value": "MB_ATT_SHOCK_ARM",
+      "label": "Shock arm"
+    },
+    {
+      "value": "MB_ATT_FIRE_EXTINGUISHER",
+      "label": "Fire extinguisher"
+    },
+    {
+      "value": "MB_ATT_DATA_SPIKES",
+      "label": "Data spikes"
+    },
+    {
+      "value": "MB_ATT_WATER_BREATHING",
+      "label": "Water breathing"
+    },
+    {
+      "value": "MB_ATT_SBD_BATTERY",
+      "label": "Sbd battery"
+    },
+    {
+      "value": "MB_ATT_SBD_MODE_ARMOR",
+      "label": "Sbd mode armor"
+    },
+    {
+      "value": "MB_ATT_SBD_MODE_SPEED",
+      "label": "Sbd mode speed"
+    },
+    {
+      "value": "MB_ATT_SBD_MODE_FIREPOWER",
+      "label": "Sbd mode firepower"
+    },
+    {
+      "value": "MB_ATT_SBD_MODE_STRENGTH",
+      "label": "Sbd mode strength"
+    },
+    {
+      "value": "MB_ATT_SBD_WRISTROCKET",
+      "label": "Sbd wristrocket"
+    },
+    {
+      "value": "MB_ATT_SBD_DUALBLASTERS",
+      "label": "Sbd dualblasters"
+    },
+    {
+      "value": "MB_ATT_WRIST_AMMO",
+      "label": "Wrist ammo"
+    },
+    {
+      "value": "MB_ATT_INAIR_FORCE_REGEN",
+      "label": "Inair force regen"
+    },
+    {
+      "value": "MB_ATT_BUNNY_HOP",
+      "label": "Bunny hop"
+    },
+    {
+      "value": "MB_ATT_FLOAT_HOP",
+      "label": "Float hop"
+    },
+    {
+      "value": "MB_ATT_GRAPPLE_HOP",
+      "label": "Grapple hop"
+    },
+    {
+      "value": "MB_ATT_TRACKING_BEACON",
+      "label": "Tracking beacon"
+    },
+    {
+      "value": "MB_ATT_SUPPLYDROP",
+      "label": "Supplydrop"
+    },
+    {
+      "value": "MB_ATT_USE_DISTANCE",
+      "label": "Use distance"
+    },
+    {
+      "value": "MB_ATT_DISP_HEALTH",
+      "label": "Disp health"
+    },
+    {
+      "value": "MB_ATT_DISP_AMMO",
+      "label": "Disp ammo"
+    },
+    {
+      "value": "MB_ATT_DISP_ARMOR",
+      "label": "Disp armor"
+    },
+    {
+      "value": "MB_ATT_DISP_FORCE",
+      "label": "Disp force"
+    },
+    {
+      "value": "MB_ATT_DISP_BLOCK",
+      "label": "Disp block"
+    },
+    {
+      "value": "MB_ATT_DROP_HEALTH",
+      "label": "Drop health"
+    },
+    {
+      "value": "MB_ATT_DROP_AMMO",
+      "label": "Drop ammo"
+    },
+    {
+      "value": "MB_ATT_DROP_ARMOR",
+      "label": "Drop armor"
+    },
+    {
+      "value": "MB_ATT_DROP_FORCE",
+      "label": "Drop force"
+    },
+    {
+      "value": "MB_ATT_DROP_BLOCK",
+      "label": "Drop block"
+    },
+    {
+      "value": "MB_ATT_STIM_HEALTH",
+      "label": "Stim health"
+    },
+    {
+      "value": "MB_ATT_STIM_AMMO",
+      "label": "Stim ammo"
+    },
+    {
+      "value": "MB_ATT_STIM_ARMOR",
+      "label": "Stim armor"
+    },
+    {
+      "value": "MB_ATT_STIM_FORCE",
+      "label": "Stim force"
+    },
+    {
+      "value": "MB_ATT_STIM_BLOCK",
+      "label": "Stim block"
+    },
+    {
+      "value": "MB_ATT_THROWER_LIGHTNING",
+      "label": "Thrower lightning"
+    },
+    {
+      "value": "MB_ATT_THROWER_ICE",
+      "label": "Thrower ice"
+    },
+    {
+      "value": "MB_ATT_THROWER_POISON",
+      "label": "Thrower poison"
+    },
+    {
+      "value": "MB_ATT_THROWER_PLASMA",
+      "label": "Thrower plasma"
+    },
+    {
+      "value": "MB_ATT_THROWER_FLAME",
+      "label": "Thrower flame"
+    },
+    {
+      "value": "MB_ATT_REMOTE_DETONATE",
+      "label": "Remote detonate"
+    },
+    {
+      "value": "MB_ATT_GETUPS",
+      "label": "Getups"
+    },
+    {
+      "value": "MB_ATT_ENV_PROT",
+      "label": "Env prot"
+    },
+    {
+      "value": "MB_ATT_ROUNDSPAWNER",
+      "label": "Roundspawner"
+    },
+    {
+      "value": "MB_ATT_REPEATER_NADES",
+      "label": "Repeater nades"
+    },
+    {
+      "value": "MB_ATT_FLECHETTE_NADES",
+      "label": "Flechette nades"
+    }
+  ]
+}

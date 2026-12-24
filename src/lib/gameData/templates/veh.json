@@ -1,0 +1,124 @@
+{
+  "format": "veh",
+  "source": "Moviebattles-III-main/source/game/bg_vehicleLoad.c; OpenJK vehicle loader",
+  "games": [
+    "mb2",
+    "ja"
+  ],
+  "extensions": [
+    ".veh"
+  ],
+  "entryType": "block",
+  "header": {
+    "topLevel": true
+  },
+  "fields": [
+    {
+      "field": "name",
+      "label": "Name",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "type",
+      "label": "Type",
+      "type": "string"
+    },
+    {
+      "field": "numHands",
+      "label": "Num Hands",
+      "type": "int"
+    },
+    {
+      "field": "model",
+      "label": "Model",
+      "type": "modelRef",
+      "refKind": "model",
+      "quoted": true
+    },
+    {
+      "field": "skin",
+      "label": "Skin",
+      "type": "skinRef",
+      "refKind": "skin",
+      "quoted": true
+    },
+    {
+      "field": "maxPassengers",
+      "label": "Max Passengers",
+      "type": "int"
+    },
+    {
+      "field": "armor",
+      "label": "Armor",
+      "type": "int"
+    },
+    {
+      "field": "shields",
+      "label": "Shields",
+      "type": "int"
+    },
+    {
+      "field": "shieldRechargeMS",
+      "label": "Shield Recharge MS",
+      "type": "int"
+    },
+    {
+      "field": "toughness",
+      "label": "Toughness",
+      "type": "int"
+    },
+    {
+      "field": "maxhealth",
+      "label": "Maxhealth",
+      "type": "int"
+    },
+    {
+      "field": "health_front",
+      "label": "Health front",
+      "type": "int"
+    },
+    {
+      "field": "health_back",
+      "label": "Health back",
+      "type": "int"
+    },
+    {
+      "field": "health_right",
+      "label": "Health right",
+      "type": "int"
+    },
+    {
+      "field": "health_left",
+      "label": "Health left",
+      "type": "int"
+    }
+  ],
+  "sections": [
+    {
+      "title": "Identity",
+      "fields": [
+        "name",
+        "type",
+        "numHands",
+        "model",
+        "skin",
+        "maxPassengers"
+      ]
+    },
+    {
+      "title": "Defense",
+      "fields": [
+        "armor",
+        "shields",
+        "shieldRechargeMS",
+        "toughness",
+        "maxhealth",
+        "health_front",
+        "health_back",
+        "health_right",
+        "health_left"
+      ]
+    }
+  ]
+}

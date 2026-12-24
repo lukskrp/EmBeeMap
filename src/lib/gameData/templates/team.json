@@ -1,0 +1,73 @@
+{
+  "format": "team",
+  "source": "Moviebattles-III-main/source/game/bg_saga.c: BG_SiegeParseTeamFile (JA .team)",
+  "games": [
+    "ja"
+  ],
+  "extensions": [
+    ".team"
+  ],
+  "entryType": "file",
+  "entryNameField": "name",
+  "header": {
+    "topLevel": true
+  },
+  "fields": [
+    {
+      "field": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true,
+      "quoted": true
+    },
+    {
+      "field": "FriendlyShader",
+      "label": "Friendly Shader",
+      "type": "shaderRef",
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "Classes",
+      "label": "Classes",
+      "type": "classList",
+      "blockName": "Classes",
+      "fields": [
+        {
+          "field": "class1",
+          "label": "Class1",
+          "type": "fileRef",
+          "required": true,
+          "refKind": "scl",
+          "quoted": true
+        },
+        {
+          "field": "class{i}",
+          "label": "Class{i}",
+          "type": "fileRef",
+          "refKind": "scl",
+          "quoted": true,
+          "repeat": {
+            "from": 2,
+            "to": 16
+          }
+        }
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "title": "Team",
+      "fields": [
+        "name",
+        "FriendlyShader"
+      ]
+    },
+    {
+      "title": "Classes",
+      "fields": [
+        "Classes"
+      ]
+    }
+  ]
+}

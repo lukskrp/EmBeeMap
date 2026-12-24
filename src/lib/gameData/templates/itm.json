@@ -1,0 +1,48 @@
+{
+  "format": "itm",
+  "source": "Moviebattles-III-main/source/game/bg_itemLoad.c (SWGL .itm loader)",
+  "games": [
+    "swgl"
+  ],
+  "extensions": [
+    ".itm"
+  ],
+  "entryType": "block",
+  "header": {
+    "topLevel": true
+  },
+  "fields": [
+    {
+      "field": "name",
+      "label": "Name",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "type",
+      "label": "Type",
+      "type": "string"
+    },
+    {
+      "field": "model",
+      "label": "Model",
+      "type": "modelRef",
+      "refKind": "model",
+      "quoted": true
+    },
+    {
+      "field": "icon",
+      "label": "Icon",
+      "type": "shaderRef",
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "soundPickup",
+      "label": "Sound Pickup",
+      "type": "soundRef",
+      "refKind": "sound",
+      "quoted": true
+    }
+  ]
+}

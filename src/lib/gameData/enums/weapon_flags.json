@@ -1,0 +1,110 @@
+{
+  "id": "weapon_flags",
+  "source": "Moviebattles-III-main/source/game/bg_saga.h: enum siegeWeaponFlags_t",
+  "values": [
+    {
+      "value": "HELD_HEAL",
+      "label": "Heal"
+    },
+    {
+      "value": "HELD_AMMOREGEN",
+      "label": "Ammoregen"
+    },
+    {
+      "value": "HELD_SPEED",
+      "label": "Speed"
+    },
+    {
+      "value": "HELD_SLOW",
+      "label": "Slow"
+    },
+    {
+      "value": "HELD_HIGHDAMAGE",
+      "label": "Highdamage"
+    },
+    {
+      "value": "HELD_LOWDAMAGE",
+      "label": "Lowdamage"
+    },
+    {
+      "value": "HELD_KNOCKDOWN",
+      "label": "Knockdown"
+    },
+    {
+      "value": "HELD_SOFTKNOCKDOWN",
+      "label": "Softknockdown"
+    },
+    {
+      "value": "HELD_POISON",
+      "label": "Poison"
+    },
+    {
+      "value": "HELD_FLAME",
+      "label": "Flame"
+    },
+    {
+      "value": "HELD_PULSE",
+      "label": "Pulse"
+    },
+    {
+      "value": "HELD_EXPLOSIVE",
+      "label": "Explosive"
+    },
+    {
+      "value": "HELD_KNOCKBACK",
+      "label": "Knockback"
+    },
+    {
+      "value": "HELD_KNOCKDOWNRESISTANCE",
+      "label": "Knockdownresistance"
+    },
+    {
+      "value": "HELD_DAMAGERESISTANCE",
+      "label": "Damageresistance"
+    },
+    {
+      "value": "HELD_DAMAGEVULNERABLE",
+      "label": "Damagevulnerable"
+    },
+    {
+      "value": "HELD_FORCEREGEN",
+      "label": "Forceregen"
+    },
+    {
+      "value": "HELD_FORCEEATER",
+      "label": "Forceeater"
+    },
+    {
+      "value": "HELD_ALTRELOAD",
+      "label": "Altreload"
+    },
+    {
+      "value": "HELD_SLOWPROJ",
+      "label": "Slowproj"
+    },
+    {
+      "value": "HELD_DISRUPTIFY",
+      "label": "Disruptify"
+    },
+    {
+      "value": "HELD_SONIC",
+      "label": "Sonic"
+    },
+    {
+      "value": "HELD_STUN",
+      "label": "Stun"
+    },
+    {
+      "value": "HELD_FREEZE",
+      "label": "Freeze"
+    },
+    {
+      "value": "HELD_IGNOREBLOCK",
+      "label": "Ignoreblock"
+    },
+    {
+      "value": "HELD_TRACKING",
+      "label": "Tracking"
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "id": "force_powers",
+  "source": "Moviebattles-III-main/source/game/q_shared.h: enum forcePowers_t",
+  "values": [
+    {
+      "value": "FP_HEAL",
+      "label": "Heal"
+    },
+    {
+      "value": "FP_LEVITATION",
+      "label": "Levitation"
+    },
+    {
+      "value": "FP_SPEED",
+      "label": "Speed"
+    },
+    {
+      "value": "FP_PUSH",
+      "label": "Push"
+    },
+    {
+      "value": "FP_PULL",
+      "label": "Pull"
+    },
+    {
+      "value": "FP_TELEPATHY",
+      "label": "Telepathy"
+    },
+    {
+      "value": "FP_GRIP",
+      "label": "Grip"
+    },
+    {
+      "value": "FP_LIGHTNING",
+      "label": "Lightning"
+    },
+    {
+      "value": "FP_RAGE",
+      "label": "Rage"
+    },
+    {
+      "value": "FP_PROTECT",
+      "label": "Protect"
+    },
+    {
+      "value": "FP_ABSORB",
+      "label": "Absorb"
+    },
+    {
+      "value": "FP_TEAM_HEAL",
+      "label": "Team heal"
+    },
+    {
+      "value": "FP_TEAM_FORCE",
+      "label": "Team force"
+    },
+    {
+      "value": "FP_DRAIN",
+      "label": "Drain"
+    },
+    {
+      "value": "FP_SEE",
+      "label": "See"
+    },
+    {
+      "value": "FP_SABER_OFFENSE",
+      "label": "Saber offense"
+    },
+    {
+      "value": "FP_SABER_DEFENSE",
+      "label": "Saber defense"
+    },
+    {
+      "value": "FP_SABERTHROW",
+      "label": "Saberthrow"
+    },
+    {
+      "value": "FP_BLIND",
+      "label": "Blind"
+    },
+    {
+      "value": "FP_DESTRUCTION",
+      "label": "Destruction"
+    },
+    {
+      "value": "FP_PROJECTION",
+      "label": "Projection"
+    },
+    {
+      "value": "FP_DEADLYSIGHT",
+      "label": "Deadlysight"
+    },
+    {
+      "value": "FP_STASIS",
+      "label": "Stasis"
+    },
+    {
+      "value": "FP_BATTLEMED",
+      "label": "Battlemed"
+    },
+    {
+      "value": "FP_DOMINATION",
+      "label": "Domination"
+    }
+  ]
+}

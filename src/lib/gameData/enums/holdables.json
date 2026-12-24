@@ -1,0 +1,62 @@
+{
+  "id": "holdables",
+  "source": "Moviebattles-III-main/source/game/bg_public.h: holdable_t enum",
+  "values": [
+    {
+      "value": "HI_NONE",
+      "label": "None"
+    },
+    {
+      "value": "HI_SEEKER",
+      "label": "Seeker"
+    },
+    {
+      "value": "HI_SHIELD",
+      "label": "Shield"
+    },
+    {
+      "value": "HI_MEDPAC",
+      "label": "Medpac"
+    },
+    {
+      "value": "HI_MEDPAC_BIG",
+      "label": "Medpac big"
+    },
+    {
+      "value": "HI_BINOCULARS",
+      "label": "Binoculars"
+    },
+    {
+      "value": "HI_SENTRY_GUN",
+      "label": "Sentry gun"
+    },
+    {
+      "value": "HI_JETPACK",
+      "label": "Jetpack"
+    },
+    {
+      "value": "HI_EWEB",
+      "label": "Eweb"
+    },
+    {
+      "value": "HI_CLOAK",
+      "label": "Cloak"
+    },
+    {
+      "value": "HI_SPAWNER",
+      "label": "Spawner"
+    },
+    {
+      "value": "HI_STIMPACK",
+      "label": "Stimpack"
+    },
+    {
+      "value": "HI_BASESEEKER",
+      "label": "Baseseeker"
+    },
+    {
+      "value": "HI_SHOCKFIELD",
+      "label": "Shockfield"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "format": "txt",
+  "source": "Generic text files; preserved as raw text",
+  "games": [
+    "mb2",
+    "ja"
+  ],
+  "extensions": [
+    ".txt"
+  ],
+  "entryType": "file",
+  "header": {
+    "topLevel": true
+  },
+  "fields": [],
+  "rawOnly": true
+}

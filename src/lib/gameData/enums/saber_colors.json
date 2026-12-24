@@ -1,0 +1,34 @@
+{
+  "id": "saber_colors",
+  "source": "Moviebattles-III-main/source/game/q_shared.h: enum saber_colors_t",
+  "values": [
+    {
+      "value": "SABER_RED",
+      "label": "Saber red"
+    },
+    {
+      "value": "SABER_ORANGE",
+      "label": "Saber orange"
+    },
+    {
+      "value": "SABER_YELLOW",
+      "label": "Saber yellow"
+    },
+    {
+      "value": "SABER_GREEN",
+      "label": "Saber green"
+    },
+    {
+      "value": "SABER_BLUE",
+      "label": "Saber blue"
+    },
+    {
+      "value": "SABER_PURPLE",
+      "label": "Saber purple"
+    },
+    {
+      "value": "SABER_SILVER",
+      "label": "Saber silver"
+    }
+  ]
+}

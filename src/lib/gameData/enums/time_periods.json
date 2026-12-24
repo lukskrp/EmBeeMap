@@ -1,0 +1,50 @@
+{
+  "id": "time_periods",
+  "source": "Moviebattles-III-main/source/game/bg_public.h: TA_TimePeriod_t",
+  "values": [
+    {
+      "value": "0",
+      "label": "Not set (all time periods)"
+    },
+    {
+      "value": "1",
+      "label": "Ancient"
+    },
+    {
+      "value": "2",
+      "label": "Pre-Prequel Trilogy"
+    },
+    {
+      "value": "4",
+      "label": "The Phantom Menace"
+    },
+    {
+      "value": "8",
+      "label": "Attack of the Clones"
+    },
+    {
+      "value": "16",
+      "label": "Revenge of the Sith"
+    },
+    {
+      "value": "32",
+      "label": "A New Hope"
+    },
+    {
+      "value": "64",
+      "label": "The Empire Strikes Back"
+    },
+    {
+      "value": "128",
+      "label": "ESB post-carbonite"
+    },
+    {
+      "value": "256",
+      "label": "Return of the Jedi"
+    },
+    {
+      "value": "512",
+      "label": "Post-Original Trilogy"
+    }
+  ]
+}

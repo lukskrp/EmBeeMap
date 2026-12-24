@@ -1,0 +1,1917 @@
+{
+  "format": "mbch",
+  "source": "Moviebattles-III-main/source/game/bg_saga.c: BG_SiegeParseClassFile, ParseWeaponOverrides, ParseForceOverrides; bg_saga.h: SIEGE_CLASS_DESC_LEN, MAX_SIEGE_VARIANTS",
+  "games": [
+    "mb2"
+  ],
+  "extensions": [
+    ".mbch"
+  ],
+  "entryType": "file",
+  "entryNameField": "name",
+  "header": {
+    "block": "ClassInfo"
+  },
+  "fields": [
+    {
+      "field": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true,
+      "quoted": true
+    },
+    {
+      "field": "description",
+      "label": "Description",
+      "type": "multilineString",
+      "quoted": true
+    },
+    {
+      "field": "isCustomBuild",
+      "label": "Is Custom Build",
+      "type": "int"
+    },
+    {
+      "field": "mbPoints",
+      "label": "Mb Points",
+      "type": "int"
+    },
+    {
+      "field": "hasCustomSpec",
+      "label": "Has Custom Spec",
+      "type": "int"
+    },
+    {
+      "field": "isOnlyOneSpec",
+      "label": "Is Only One Spec",
+      "type": "int"
+    },
+    {
+      "field": "defaultSpec",
+      "label": "Default Spec",
+      "type": "int"
+    },
+    {
+      "field": "model",
+      "label": "Model",
+      "type": "modelRef",
+      "refKind": "model",
+      "quoted": true
+    },
+    {
+      "field": "skin",
+      "label": "Skin",
+      "type": "skinRef",
+      "refKind": "skin",
+      "quoted": true
+    },
+    {
+      "field": "customred",
+      "label": "Customred",
+      "type": "float"
+    },
+    {
+      "field": "customgreen",
+      "label": "Customgreen",
+      "type": "float"
+    },
+    {
+      "field": "customblue",
+      "label": "Customblue",
+      "type": "float"
+    },
+    {
+      "field": "uiglobal",
+      "label": "Uiglobal",
+      "type": "shaderRef",
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "uishader",
+      "label": "Uishader",
+      "type": "shaderRef",
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "uioverlay",
+      "label": "Uioverlay",
+      "type": "shaderRef",
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "uioverlay_l",
+      "label": "Uioverlay l",
+      "type": "shaderRef",
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "uioverlay_c",
+      "label": "Uioverlay c",
+      "type": "shaderRef",
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "uioverlay_r",
+      "label": "Uioverlay r",
+      "type": "shaderRef",
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "saber1",
+      "label": "Saber1",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "saber2",
+      "label": "Saber2",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "sabercolor",
+      "label": "Sabercolor",
+      "type": "enum",
+      "enumRef": "saber_colors"
+    },
+    {
+      "field": "saber2color",
+      "label": "Saber2color",
+      "type": "enum",
+      "enumRef": "saber_colors"
+    },
+    {
+      "field": "saberstyle",
+      "label": "Saberstyle",
+      "type": "enum",
+      "enumRef": "saber_styles"
+    },
+    {
+      "field": "weapons",
+      "label": "Weapons",
+      "type": "enumFlags",
+      "enumRef": "weapons",
+      "multi": true
+    },
+    {
+      "field": "holdables",
+      "label": "Holdables",
+      "type": "enumFlags",
+      "enumRef": "holdables",
+      "multi": true
+    },
+    {
+      "field": "powerups",
+      "label": "Powerups",
+      "type": "enumFlags",
+      "enumRef": "powerups",
+      "multi": true
+    },
+    {
+      "field": "forcepowers",
+      "label": "Forcepowers",
+      "type": "enumLevels",
+      "enumRef": "force_powers",
+      "maxLevel": 3,
+      "multi": true
+    },
+    {
+      "field": "attributes",
+      "label": "Attributes",
+      "type": "enumLevels",
+      "enumRef": "attributes",
+      "maxLevel": 5,
+      "multi": true
+    },
+    {
+      "field": "saberDamageStyle",
+      "label": "Saber Damage Style",
+      "type": "int"
+    },
+    {
+      "field": "special1HUD",
+      "label": "Special1 HUD",
+      "type": "int"
+    },
+    {
+      "field": "special2HUD",
+      "label": "Special2 HUD",
+      "type": "int"
+    },
+    {
+      "field": "classflags",
+      "label": "Classflags",
+      "type": "enumFlags",
+      "enumRef": "class_flags",
+      "multi": true
+    },
+    {
+      "field": "maxhealth",
+      "label": "Maxhealth",
+      "type": "int"
+    },
+    {
+      "field": "starthealth",
+      "label": "Starthealth",
+      "type": "int"
+    },
+    {
+      "field": "maxarmor",
+      "label": "Maxarmor",
+      "type": "int"
+    },
+    {
+      "field": "startarmor",
+      "label": "Startarmor",
+      "type": "int"
+    },
+    {
+      "field": "forceregen",
+      "label": "Forceregen",
+      "type": "int"
+    },
+    {
+      "field": "forcepool",
+      "label": "Forcepool",
+      "type": "int"
+    },
+    {
+      "field": "speed",
+      "label": "Speed",
+      "type": "float"
+    },
+    {
+      "field": "APmultiplier",
+      "label": "APmultiplier",
+      "type": "float"
+    },
+    {
+      "field": "BPmultiplier",
+      "label": "BPmultiplier",
+      "type": "float"
+    },
+    {
+      "field": "CSmultiplier",
+      "label": "CSmultiplier",
+      "type": "float"
+    },
+    {
+      "field": "ASmultiplier",
+      "label": "ASmultiplier",
+      "type": "float"
+    },
+    {
+      "field": "FPmultiplier",
+      "label": "FPmultiplier",
+      "type": "float"
+    },
+    {
+      "field": "damageTaken",
+      "label": "Damage Taken",
+      "type": "float"
+    },
+    {
+      "field": "damageGiven",
+      "label": "Damage Given",
+      "type": "float"
+    },
+    {
+      "field": "rateOfFire",
+      "label": "Rate Of Fire",
+      "type": "float"
+    },
+    {
+      "field": "rateOfFire_Melee",
+      "label": "Rate Of Fire Melee",
+      "type": "float"
+    },
+    {
+      "field": "knockbackTaken",
+      "label": "Knockback Taken",
+      "type": "float"
+    },
+    {
+      "field": "knockbackGiven",
+      "label": "Knockback Given",
+      "type": "float"
+    },
+    {
+      "field": "skillTimerMod",
+      "label": "Skill Timer Mod",
+      "type": "float"
+    },
+    {
+      "field": "hackRate",
+      "label": "Hack Rate",
+      "type": "float"
+    },
+    {
+      "field": "baseSpeed",
+      "label": "Base Speed",
+      "type": "float"
+    },
+    {
+      "field": "saberDamage",
+      "label": "Saber Damage",
+      "type": "float"
+    },
+    {
+      "field": "saberThrowDamage",
+      "label": "Saber Throw Damage",
+      "type": "float"
+    },
+    {
+      "field": "saberSpecialDamage",
+      "label": "Saber Special Damage",
+      "type": "float"
+    },
+    {
+      "field": "saberMaxChain",
+      "label": "Saber Max Chain",
+      "type": "float"
+    },
+    {
+      "field": "modelscale",
+      "label": "Modelscale",
+      "type": "float"
+    },
+    {
+      "field": "extralives",
+      "label": "Extralives",
+      "type": "int"
+    },
+    {
+      "field": "disableGunBash",
+      "label": "Disable Gun Bash",
+      "type": "int"
+    },
+    {
+      "field": "healthRegenAmount",
+      "label": "Health Regen Amount",
+      "type": "float"
+    },
+    {
+      "field": "healthRegenRate",
+      "label": "Health Regen Rate",
+      "type": "float"
+    },
+    {
+      "field": "healthRegenCap",
+      "label": "Health Regen Cap",
+      "type": "float"
+    },
+    {
+      "field": "armourRegenAmount",
+      "label": "Armour Regen Amount",
+      "type": "float"
+    },
+    {
+      "field": "armourRegenRate",
+      "label": "Armour Regen Rate",
+      "type": "float"
+    },
+    {
+      "field": "armourRegenCap",
+      "label": "Armour Regen Cap",
+      "type": "float"
+    },
+    {
+      "field": "resourceRegenRate",
+      "label": "Resource Regen Rate",
+      "type": "float"
+    },
+    {
+      "field": "resourceRegenAmount",
+      "label": "Resource Regen Amount",
+      "type": "float"
+    },
+    {
+      "field": "resourceRegenCap",
+      "label": "Resource Regen Cap",
+      "type": "float"
+    },
+    {
+      "field": "blockRegenRate",
+      "label": "Block Regen Rate",
+      "type": "float"
+    },
+    {
+      "field": "blockRegenAmount",
+      "label": "Block Regen Amount",
+      "type": "float"
+    },
+    {
+      "field": "blockRegenCap",
+      "label": "Block Regen Cap",
+      "type": "float"
+    },
+    {
+      "field": "rankHealth",
+      "label": "Rank Health",
+      "type": "int"
+    },
+    {
+      "field": "rankArmor",
+      "label": "Rank Armor",
+      "type": "int"
+    },
+    {
+      "field": "rankForcePool",
+      "label": "Rank Force Pool",
+      "type": "int"
+    },
+    {
+      "field": "rankForceRegen",
+      "label": "Rank Force Regen",
+      "type": "float"
+    },
+    {
+      "field": "rankAP",
+      "label": "Rank AP",
+      "type": "float"
+    },
+    {
+      "field": "rankBP",
+      "label": "Rank BP",
+      "type": "float"
+    },
+    {
+      "field": "rankCS",
+      "label": "Rank CS",
+      "type": "int"
+    },
+    {
+      "field": "rankAS",
+      "label": "Rank AS",
+      "type": "int"
+    },
+    {
+      "field": "rankFP",
+      "label": "Rank FP",
+      "type": "int"
+    },
+    {
+      "field": "rankROF",
+      "label": "Rank ROF",
+      "type": "int"
+    },
+    {
+      "field": "rankSTM",
+      "label": "Rank STM",
+      "type": "int"
+    },
+    {
+      "field": "rankHack",
+      "label": "Rank Hack",
+      "type": "int"
+    },
+    {
+      "field": "rankKbTaken",
+      "label": "Rank Kb Taken",
+      "type": "int"
+    },
+    {
+      "field": "rankKbGiven",
+      "label": "Rank Kb Given",
+      "type": "int"
+    },
+    {
+      "field": "rankDmgTaken",
+      "label": "Rank Dmg Taken",
+      "type": "int"
+    },
+    {
+      "field": "rankDmgGiven",
+      "label": "Rank Dmg Given",
+      "type": "int"
+    },
+    {
+      "field": "rankBaseSpeed",
+      "label": "Rank Base Speed",
+      "type": "int"
+    },
+    {
+      "field": "rankSaberDamage",
+      "label": "Rank Saber Damage",
+      "type": "int"
+    },
+    {
+      "field": "rankSaberThrowDamage",
+      "label": "Rank Saber Throw Damage",
+      "type": "int"
+    },
+    {
+      "field": "rankSaberSpecialDamage",
+      "label": "Rank Saber Special Damage",
+      "type": "int"
+    },
+    {
+      "field": "rankSaberMaxChain",
+      "label": "Rank Saber Max Chain",
+      "type": "int"
+    },
+    {
+      "field": "rankModelScale",
+      "label": "Rank Model Scale",
+      "type": "float"
+    },
+    {
+      "field": "rankROFMelee",
+      "label": "Rank ROFMelee",
+      "type": "int"
+    },
+    {
+      "field": "rankHealthRegenCap",
+      "label": "Rank Health Regen Cap",
+      "type": "int"
+    },
+    {
+      "field": "rankHealthRegenAmount",
+      "label": "Rank Health Regen Amount",
+      "type": "int"
+    },
+    {
+      "field": "rankHealthRegenRate",
+      "label": "Rank Health Regen Rate",
+      "type": "int"
+    },
+    {
+      "field": "rankArmourRegenCap",
+      "label": "Rank Armour Regen Cap",
+      "type": "int"
+    },
+    {
+      "field": "rankArmourRegenAmount",
+      "label": "Rank Armour Regen Amount",
+      "type": "int"
+    },
+    {
+      "field": "rankArmourRegenRate",
+      "label": "Rank Armour Regen Rate",
+      "type": "int"
+    },
+    {
+      "field": "rankResourceRegenCap",
+      "label": "Rank Resource Regen Cap",
+      "type": "int"
+    },
+    {
+      "field": "rankResourceRegenAmount",
+      "label": "Rank Resource Regen Amount",
+      "type": "int"
+    },
+    {
+      "field": "rankResourceRegenRate",
+      "label": "Rank Resource Regen Rate",
+      "type": "int"
+    },
+    {
+      "field": "rankBlockRegenCap",
+      "label": "Rank Block Regen Cap",
+      "type": "int"
+    },
+    {
+      "field": "rankBlockRegenAmount",
+      "label": "Rank Block Regen Amount",
+      "type": "int"
+    },
+    {
+      "field": "rankBlockRegenRate",
+      "label": "Rank Block Regen Rate",
+      "type": "int"
+    },
+    {
+      "field": "runForward",
+      "label": "Run Forward",
+      "type": "int"
+    },
+    {
+      "field": "runBackward",
+      "label": "Run Backward",
+      "type": "int"
+    },
+    {
+      "field": "runLeft",
+      "label": "Run Left",
+      "type": "int"
+    },
+    {
+      "field": "runRight",
+      "label": "Run Right",
+      "type": "int"
+    },
+    {
+      "field": "walkForward",
+      "label": "Walk Forward",
+      "type": "int"
+    },
+    {
+      "field": "walkBackward",
+      "label": "Walk Backward",
+      "type": "int"
+    },
+    {
+      "field": "walkLeft",
+      "label": "Walk Left",
+      "type": "int"
+    },
+    {
+      "field": "walkRight",
+      "label": "Walk Right",
+      "type": "int"
+    },
+    {
+      "field": "deathAnim",
+      "label": "Death Anim",
+      "type": "int"
+    },
+    {
+      "field": "tauntAnim",
+      "label": "Taunt Anim",
+      "type": "int"
+    },
+    {
+      "field": "bowAnim",
+      "label": "Bow Anim",
+      "type": "int"
+    },
+    {
+      "field": "meditateAnim",
+      "label": "Meditate Anim",
+      "type": "int"
+    },
+    {
+      "field": "flourishAnim",
+      "label": "Flourish Anim",
+      "type": "int"
+    },
+    {
+      "field": "gloatAnim",
+      "label": "Gloat Anim",
+      "type": "int"
+    },
+    {
+      "field": "saberStanceAnim",
+      "label": "Saber Stance Anim",
+      "type": "int"
+    },
+    {
+      "field": "gunbashAnim",
+      "label": "Gunbash Anim",
+      "type": "int"
+    },
+    {
+      "field": "blockAnim",
+      "label": "Block Anim",
+      "type": "int"
+    },
+    {
+      "field": "kickAnim",
+      "label": "Kick Anim",
+      "type": "int"
+    },
+    {
+      "field": "punchAnim",
+      "label": "Punch Anim",
+      "type": "int"
+    },
+    {
+      "field": "altFireAnim",
+      "label": "Alt Fire Anim",
+      "type": "int"
+    },
+    {
+      "field": "jumpAnim",
+      "label": "Jump Anim",
+      "type": "int"
+    },
+    {
+      "field": "landAnim",
+      "label": "Land Anim",
+      "type": "int"
+    },
+    {
+      "field": "crouchAnim",
+      "label": "Crouch Anim",
+      "type": "int"
+    },
+    {
+      "field": "painAnim",
+      "label": "Pain Anim",
+      "type": "int"
+    },
+    {
+      "field": "getupAnim",
+      "label": "Getup Anim",
+      "type": "int"
+    },
+    {
+      "field": "getupAnimFront",
+      "label": "Getup Anim Front",
+      "type": "int"
+    },
+    {
+      "field": "getupAnimBack",
+      "label": "Getup Anim Back",
+      "type": "int"
+    },
+    {
+      "field": "getupAnimCrouch",
+      "label": "Getup Anim Crouch",
+      "type": "int"
+    },
+    {
+      "field": "throwAnim",
+      "label": "Throw Anim",
+      "type": "int"
+    },
+    {
+      "field": "throwAnimReleaseFrame",
+      "label": "Throw Anim Release Frame",
+      "type": "int"
+    },
+    {
+      "field": "bargeSoundOverride",
+      "label": "Barge Sound Override",
+      "type": "string",
+      "quoted": false
+    },
+    {
+      "field": "rageSoundOverride",
+      "label": "Rage Sound Override",
+      "type": "string",
+      "quoted": false
+    },
+    {
+      "field": "customveh",
+      "label": "Customveh",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "meleeknockback",
+      "label": "Meleeknockback",
+      "type": "float"
+    },
+    {
+      "field": "meleeknockback_flat",
+      "label": "Meleeknockback flat",
+      "type": "int"
+    },
+    {
+      "field": "meleeknockback_mult",
+      "label": "Meleeknockback mult",
+      "type": "float"
+    },
+    {
+      "field": "headSwapModel",
+      "label": "Head Swap Model",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "headSwapSkin",
+      "label": "Head Swap Skin",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "headSwapOffset",
+      "label": "Head Swap Offset",
+      "type": "string",
+      "quoted": false
+    },
+    {
+      "field": "headSwapScale",
+      "label": "Head Swap Scale",
+      "type": "int"
+    },
+    {
+      "field": "spawnerNPC",
+      "label": "Spawner NPC",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "roundNPC",
+      "label": "Round NPC",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "MBClass",
+      "label": "MBClass",
+      "type": "enum",
+      "enumRef": "classes"
+    },
+    {
+      "field": "resource",
+      "label": "Resource",
+      "type": "enum",
+      "enumRef": "resources"
+    },
+    {
+      "field": "special1",
+      "label": "Special1",
+      "type": "enum",
+      "enumRef": "class_specials"
+    },
+    {
+      "field": "special2",
+      "label": "Special2",
+      "type": "enum",
+      "enumRef": "class_specials"
+    },
+    {
+      "field": "special3",
+      "label": "Special3",
+      "type": "enum",
+      "enumRef": "class_specials"
+    },
+    {
+      "field": "special4",
+      "label": "Special4",
+      "type": "enum",
+      "enumRef": "class_specials"
+    },
+    {
+      "field": "meleeSpecial1",
+      "label": "Melee Special1",
+      "type": "enum",
+      "enumRef": "class_specials"
+    },
+    {
+      "field": "meleeSpecial2",
+      "label": "Melee Special2",
+      "type": "enum",
+      "enumRef": "class_specials"
+    },
+    {
+      "field": "meleeSpecial3",
+      "label": "Melee Special3",
+      "type": "enum",
+      "enumRef": "class_specials"
+    },
+    {
+      "field": "meleeSpecial4",
+      "label": "Melee Special4",
+      "type": "enum",
+      "enumRef": "class_specials"
+    },
+    {
+      "field": "humanoidSkeleton",
+      "label": "Humanoid Skeleton",
+      "type": "int"
+    },
+    {
+      "field": "classNumberLimit",
+      "label": "Class Number Limit",
+      "type": "int"
+    },
+    {
+      "field": "respawnWait",
+      "label": "Respawn Wait",
+      "type": "int"
+    },
+    {
+      "field": "respawnCustomTime",
+      "label": "Respawn Custom Time",
+      "type": "int"
+    },
+    {
+      "field": "meleeMoves",
+      "label": "Melee Moves",
+      "type": "int"
+    },
+    {
+      "field": "model_{i}",
+      "label": "Model {i}",
+      "type": "modelRef",
+      "repeat": {
+        "from": 1,
+        "to": 20
+      },
+      "refKind": "model",
+      "quoted": true
+    },
+    {
+      "field": "skin_{i}",
+      "label": "Skin {i}",
+      "type": "skinRef",
+      "repeat": {
+        "from": 1,
+        "to": 20
+      },
+      "refKind": "skin",
+      "quoted": true
+    },
+    {
+      "field": "customred_{i}",
+      "label": "Customred {i}",
+      "type": "float",
+      "repeat": {
+        "from": 1,
+        "to": 20
+      }
+    },
+    {
+      "field": "customgreen_{i}",
+      "label": "Customgreen {i}",
+      "type": "float",
+      "repeat": {
+        "from": 1,
+        "to": 20
+      }
+    },
+    {
+      "field": "customblue_{i}",
+      "label": "Customblue {i}",
+      "type": "float",
+      "repeat": {
+        "from": 1,
+        "to": 20
+      }
+    },
+    {
+      "field": "userRGB_{i}",
+      "label": "User RGB {i}",
+      "type": "int",
+      "repeat": {
+        "from": 1,
+        "to": 20
+      }
+    },
+    {
+      "field": "uishader_{i}",
+      "label": "Uishader {i}",
+      "type": "shaderRef",
+      "repeat": {
+        "from": 1,
+        "to": 20
+      },
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "saber1_{i}",
+      "label": "Saber1 {i}",
+      "type": "string",
+      "repeat": {
+        "from": 1,
+        "to": 20
+      },
+      "quoted": true
+    },
+    {
+      "field": "saber2_{i}",
+      "label": "Saber2 {i}",
+      "type": "string",
+      "repeat": {
+        "from": 1,
+        "to": 20
+      },
+      "quoted": true
+    },
+    {
+      "field": "sabercolor_{i}",
+      "label": "Sabercolor {i}",
+      "type": "enum",
+      "repeat": {
+        "from": 1,
+        "to": 20
+      },
+      "enumRef": "saber_colors"
+    },
+    {
+      "field": "saber2color_{i}",
+      "label": "Saber2color {i}",
+      "type": "enum",
+      "repeat": {
+        "from": 1,
+        "to": 20
+      },
+      "enumRef": "saber_colors"
+    },
+    {
+      "field": "saberstyle_{i}",
+      "label": "Saberstyle {i}",
+      "type": "enum",
+      "repeat": {
+        "from": 1,
+        "to": 20
+      },
+      "enumRef": "saber_styles"
+    },
+    {
+      "field": "customSpecName_{i}",
+      "label": "Custom Spec Name {i}",
+      "type": "string",
+      "repeat": {
+        "from": 1,
+        "to": 3
+      },
+      "quoted": true
+    },
+    {
+      "field": "customSpecIcon_{i}",
+      "label": "Custom Spec Icon {i}",
+      "type": "shaderRef",
+      "repeat": {
+        "from": 1,
+        "to": 3
+      },
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "customSpecDesc_{i}",
+      "label": "Custom Spec Desc {i}",
+      "type": "string",
+      "repeat": {
+        "from": 1,
+        "to": 3
+      },
+      "quoted": true
+    },
+    {
+      "field": "c_att_skill_{i}",
+      "label": "C att skill {i}",
+      "type": "enum",
+      "enumRef": "attributes",
+      "repeat": {
+        "from": 0,
+        "to": 44
+      }
+    },
+    {
+      "field": "c_att_names_{i}",
+      "label": "C att names {i}",
+      "type": "string",
+      "quoted": true,
+      "repeat": {
+        "from": 0,
+        "to": 44
+      }
+    },
+    {
+      "field": "c_att_ranks_{i}",
+      "label": "C att ranks {i}",
+      "type": "string",
+      "repeat": {
+        "from": 0,
+        "to": 44
+      }
+    },
+    {
+      "field": "WeaponInfo",
+      "label": "Weapon Info",
+      "type": "blockList",
+      "blockName": "WeaponInfo",
+      "fields": [
+        {
+          "field": "WeaponToReplace",
+          "label": "Weapon To Replace",
+          "type": "enum",
+          "enumRef": "weapons"
+        },
+        {
+          "field": "WeaponBasedOff",
+          "label": "Weapon Based Off",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "altFireEnabled",
+          "label": "Alt Fire Enabled",
+          "type": "int"
+        },
+        {
+          "field": "primFireEnabled",
+          "label": "Prim Fire Enabled",
+          "type": "int"
+        },
+        {
+          "field": "primHitscanShot",
+          "label": "Prim Hitscan Shot",
+          "type": "int"
+        },
+        {
+          "field": "primHitscanTracer",
+          "label": "Prim Hitscan Tracer",
+          "type": "int"
+        },
+        {
+          "field": "altHitscanShot",
+          "label": "Alt Hitscan Shot",
+          "type": "int"
+        },
+        {
+          "field": "altHitscanTracer",
+          "label": "Alt Hitscan Tracer",
+          "type": "int"
+        },
+        {
+          "field": "clipSize",
+          "label": "Clip Size",
+          "type": "int"
+        },
+        {
+          "field": "isMinigun",
+          "label": "Is Minigun",
+          "type": "int"
+        },
+        {
+          "field": "NewWorldModel",
+          "label": "New World Model",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "NewViewModel",
+          "label": "New View Model",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "Icon",
+          "label": "Icon",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "WeaponName",
+          "label": "Weapon Name",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "MuzzleEffect",
+          "label": "Muzzle Effect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "AltMuzzleEffect",
+          "label": "Alt Muzzle Effect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "missileEffect",
+          "label": "Missile Effect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "missileMissEffect",
+          "label": "Missile Miss Effect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "missileMissEffectEnhanced",
+          "label": "Missile Miss Effect Enhanced",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "altMissileMissEffect",
+          "label": "Alt Missile Miss Effect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "altMissileMissEffectEnhanced",
+          "label": "Alt Missile Miss Effect Enhanced",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "missileHitHumanEffect",
+          "label": "Missile Hit Human Effect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "missileHitDroidEffect",
+          "label": "Missile Hit Droid Effect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "altMissileHitHumanEffect",
+          "label": "Alt Missile Hit Human Effect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "altMissileHitDroidEffect",
+          "label": "Alt Missile Hit Droid Effect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "missile3Effect",
+          "label": "Missile3 Effect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "AltmissileEffect",
+          "label": "Altmissile Effect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "PowerupShotEffect",
+          "label": "Powerup Shot Effect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "FlashSound0",
+          "label": "Flash Sound0",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "FlashSound1",
+          "label": "Flash Sound1",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "FlashSound2",
+          "label": "Flash Sound2",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "FlashSound3",
+          "label": "Flash Sound3",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "AltFlashSound0",
+          "label": "Alt Flash Sound0",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "AltFlashSound1",
+          "label": "Alt Flash Sound1",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "AltFlashSound2",
+          "label": "Alt Flash Sound2",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "AltFlashSound3",
+          "label": "Alt Flash Sound3",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "ChargeEffect",
+          "label": "Charge Effect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "ChargeSound",
+          "label": "Charge Sound",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "primChargeSound",
+          "label": "Prim Charge Sound",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "altChargeSound",
+          "label": "Alt Charge Sound",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "NewHandsModel",
+          "label": "New Hands Model",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "NewHandModel",
+          "label": "New Hand Model",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "NewBarrelModel",
+          "label": "New Barrel Model",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "CorrectedWorldModel",
+          "label": "Corrected World Model",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "missileModel",
+          "label": "Missile Model",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "altMissileModel",
+          "label": "Alt Missile Model",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "missileSound",
+          "label": "Missile Sound",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "altMissileSound",
+          "label": "Alt Missile Sound",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "disruptorBeam1",
+          "label": "Disruptor Beam1",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "disruptorBeam2",
+          "label": "Disruptor Beam2",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "SelectSound",
+          "label": "Select Sound",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "primGore",
+          "label": "Prim Gore",
+          "type": "int"
+        },
+        {
+          "field": "altGore",
+          "label": "Alt Gore",
+          "type": "int"
+        },
+        {
+          "field": "customAmmo",
+          "label": "Custom Ammo",
+          "type": "int"
+        },
+        {
+          "field": "ReloadTimeModifier",
+          "label": "Reload Time Modifier",
+          "type": "float"
+        },
+        {
+          "field": "FPBlockMinMult",
+          "label": "FPBlock Min Mult",
+          "type": "float"
+        },
+        {
+          "field": "FPBlockMaxMult",
+          "label": "FPBlock Max Mult",
+          "type": "float"
+        },
+        {
+          "field": "FPNoBlockMinMult",
+          "label": "FPNo Block Min Mult",
+          "type": "float"
+        },
+        {
+          "field": "FPNoBlockMaxMult",
+          "label": "FPNo Block Max Mult",
+          "type": "float"
+        },
+        {
+          "field": "FPChargeMult",
+          "label": "FPCharge Mult",
+          "type": "float"
+        },
+        {
+          "field": "FPMult",
+          "label": "FPMult",
+          "type": "float"
+        },
+        {
+          "field": "splashDamage",
+          "label": "Splash Damage",
+          "type": "int"
+        },
+        {
+          "field": "splashRadius",
+          "label": "Splash Radius",
+          "type": "int"
+        },
+        {
+          "field": "damageMod",
+          "label": "Damage Mod",
+          "type": "float"
+        },
+        {
+          "field": "velocityMod",
+          "label": "Velocity Mod",
+          "type": "float"
+        },
+        {
+          "field": "rateMod",
+          "label": "Rate Mod",
+          "type": "float"
+        },
+        {
+          "field": "hasAnimOverrides",
+          "label": "Has Anim Overrides",
+          "type": "int"
+        },
+        {
+          "field": "animReady",
+          "label": "Anim Ready",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animReadyWalk",
+          "label": "Anim Ready Walk",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animReadyRun",
+          "label": "Anim Ready Run",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animReadyNoAmmo",
+          "label": "Anim Ready No Ammo",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animReadyZoom",
+          "label": "Anim Ready Zoom",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animReadyZoomRun",
+          "label": "Anim Ready Zoom Run",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animAttack",
+          "label": "Anim Attack",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animAttackWalk",
+          "label": "Anim Attack Walk",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animAttackRun",
+          "label": "Anim Attack Run",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animAttackZoom",
+          "label": "Anim Attack Zoom",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animAttackZoomRun",
+          "label": "Anim Attack Zoom Run",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animStand",
+          "label": "Anim Stand",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animWalk",
+          "label": "Anim Walk",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animRun",
+          "label": "Anim Run",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "typeCharge",
+          "label": "Type Charge",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animCharge",
+          "label": "Anim Charge",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animRunAttackR",
+          "label": "Anim Run Attack R",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animRunAttackL",
+          "label": "Anim Run Attack L",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animWalkAttackR",
+          "label": "Anim Walk Attack R",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "animWalkAttackL",
+          "label": "Anim Walk Attack L",
+          "type": "string",
+          "quoted": true
+        }
+      ]
+    },
+    {
+      "field": "ForceInfo",
+      "label": "Force Info",
+      "type": "blockList",
+      "blockName": "ForceInfo",
+      "fields": [
+        {
+          "field": "ForceToReplace",
+          "label": "Force To Replace",
+          "type": "enum",
+          "enumRef": "force_powers"
+        },
+        {
+          "field": "Icon",
+          "label": "Icon",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "ForcePowerName",
+          "label": "Force Power Name",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "HandShader",
+          "label": "Hand Shader",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "HandShaderRed",
+          "label": "Hand Shader Red",
+          "type": "float"
+        },
+        {
+          "field": "HandShaderBlue",
+          "label": "Hand Shader Blue",
+          "type": "float"
+        },
+        {
+          "field": "HandShaderGreen",
+          "label": "Hand Shader Green",
+          "type": "float"
+        },
+        {
+          "field": "HandShader2",
+          "label": "Hand Shader2",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "HandShader2Red",
+          "label": "Hand Shader2 Red",
+          "type": "float"
+        },
+        {
+          "field": "HandShader2Blue",
+          "label": "Hand Shader2 Blue",
+          "type": "float"
+        },
+        {
+          "field": "HandShader2Green",
+          "label": "Hand Shader2 Green",
+          "type": "float"
+        },
+        {
+          "field": "ConeEffect",
+          "label": "Cone Effect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "StartSound",
+          "label": "Start Sound",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "LoopSound",
+          "label": "Loop Sound",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "HitSound",
+          "label": "Hit Sound",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "gripDamage",
+          "label": "Grip Damage",
+          "type": "int"
+        }
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "title": "Identity",
+      "fields": [
+        "name",
+        "MBClass",
+        "classNumberLimit",
+        "description"
+      ]
+    },
+    {
+      "title": "Appearance",
+      "fields": [
+        "model",
+        "skin",
+        "customred",
+        "customgreen",
+        "customblue",
+        "uiglobal",
+        "uishader",
+        "uioverlay",
+        "uioverlay_l",
+        "uioverlay_c",
+        "uioverlay_r",
+        "headSwapModel",
+        "headSwapSkin",
+        "headSwapOffset",
+        "headSwapScale"
+      ]
+    },
+    {
+      "title": "Stats & Balance",
+      "fields": [
+        "maxhealth",
+        "starthealth",
+        "maxarmor",
+        "startarmor",
+        "forcepool",
+        "forceregen",
+        "speed",
+        "baseSpeed",
+        "APmultiplier",
+        "BPmultiplier",
+        "CSmultiplier",
+        "ASmultiplier",
+        "FPmultiplier",
+        "damageTaken",
+        "damageGiven",
+        "rateOfFire",
+        "rateOfFire_Melee",
+        "knockbackTaken",
+        "knockbackGiven",
+        "skillTimerMod",
+        "hackRate",
+        "saberDamage",
+        "saberThrowDamage",
+        "saberSpecialDamage",
+        "saberMaxChain",
+        "modelscale",
+        "extralives",
+        "disableGunBash",
+        "healthRegenAmount",
+        "healthRegenRate",
+        "healthRegenCap",
+        "armourRegenAmount",
+        "armourRegenRate",
+        "armourRegenCap",
+        "resourceRegenRate",
+        "resourceRegenAmount",
+        "resourceRegenCap",
+        "blockRegenRate",
+        "blockRegenAmount",
+        "blockRegenCap"
+      ]
+    },
+    {
+      "title": "Loadout",
+      "fields": [
+        "weapons",
+        "holdables",
+        "powerups"
+      ]
+    },
+    {
+      "title": "Force & Attributes",
+      "fields": [
+        "forcepowers",
+        "attributes",
+        "saberDamageStyle"
+      ]
+    },
+    {
+      "title": "Saber",
+      "fields": [
+        "saber1",
+        "saber2",
+        "sabercolor",
+        "saber2color",
+        "saberstyle"
+      ]
+    },
+    {
+      "title": "Specials & Rules",
+      "fields": [
+        "resource",
+        "special1",
+        "special2",
+        "special3",
+        "special4",
+        "meleeSpecial1",
+        "meleeSpecial2",
+        "meleeSpecial3",
+        "meleeSpecial4",
+        "special1HUD",
+        "special2HUD",
+        "special3HUD",
+        "special4HUD",
+        "classflags",
+        "respawnWait",
+        "respawnCustomTime",
+        "spawnerNPC",
+        "roundNPC",
+        "humanoidSkeleton",
+        "meleeMoves",
+        "meleeknockback",
+        "meleeknockback_flat",
+        "meleeknockback_mult",
+        "bargeSoundOverride",
+        "rageSoundOverride",
+        "customveh"
+      ]
+    },
+    {
+      "title": "Custom Build",
+      "fields": [
+        "isCustomBuild",
+        "mbPoints",
+        "hasCustomSpec",
+        "isOnlyOneSpec",
+        "defaultSpec",
+        "customSpecName_{i}",
+        "customSpecIcon_{i}",
+        "customSpecDesc_{i}",
+        "c_att_skill_{i}",
+        "c_att_names_{i}",
+        "c_att_ranks_{i}"
+      ]
+    },
+    {
+      "title": "Animations",
+      "fields": [
+        "runForward",
+        "runBackward",
+        "runLeft",
+        "runRight",
+        "walkForward",
+        "walkBackward",
+        "walkLeft",
+        "walkRight",
+        "deathAnim",
+        "tauntAnim",
+        "bowAnim",
+        "meditateAnim",
+        "flourishAnim",
+        "gloatAnim",
+        "saberStanceAnim",
+        "gunbashAnim",
+        "blockAnim",
+        "kickAnim",
+        "punchAnim",
+        "altFireAnim",
+        "jumpAnim",
+        "landAnim",
+        "crouchAnim",
+        "painAnim",
+        "getupAnim",
+        "getupAnimFront",
+        "getupAnimBack",
+        "getupAnimCrouch",
+        "throwAnim",
+        "throwAnimReleaseFrame"
+      ]
+    },
+    {
+      "title": "Weapon Overrides",
+      "fields": [
+        "WeaponInfo"
+      ]
+    },
+    {
+      "title": "Force Overrides",
+      "fields": [
+        "ForceInfo"
+      ]
+    }
+  ],
+  "dynamicFields": [
+    {
+      "pattern": "^(WP|AB)_[A-Za-z0-9_]+Flags$",
+      "field": {
+        "field": "WP_*Flags",
+        "label": "Weapon / ability flags",
+        "type": "enumFlags",
+        "enumRef": "weapon_flags",
+        "multi": true
+      }
+    }
+  ],
+  "grid": {
+    "columns": [
+      {
+        "field": "name",
+        "header": "Name",
+        "format": "plain"
+      },
+      {
+        "field": "MBClass",
+        "header": "Class",
+        "format": "enum"
+      },
+      {
+        "field": "maxhealth",
+        "header": "HP",
+        "format": "number"
+      },
+      {
+        "field": "maxarmor",
+        "header": "Armor",
+        "format": "number"
+      },
+      {
+        "field": "forcepool",
+        "header": "Force Pool",
+        "format": "number"
+      },
+      {
+        "field": "weapons",
+        "header": "Weapons",
+        "format": "count"
+      }
+    ]
+  }
+}

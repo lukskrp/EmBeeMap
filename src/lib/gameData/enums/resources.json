@@ -1,0 +1,50 @@
+{
+  "id": "resources",
+  "source": "Moviebattles-III-main/source/game/bg_public.h: enum resource_t",
+  "values": [
+    {
+      "value": "RESOURCE_NONE",
+      "label": "None"
+    },
+    {
+      "value": "RESOURCE_FORCE",
+      "label": "Force"
+    },
+    {
+      "value": "RESOURCE_ENERGY",
+      "label": "Energy"
+    },
+    {
+      "value": "RESOURCE_BATTERY",
+      "label": "Battery"
+    },
+    {
+      "value": "RESOURCE_RAGE",
+      "label": "Rage"
+    },
+    {
+      "value": "RESOURCE_STAMINA",
+      "label": "Stamina"
+    },
+    {
+      "value": "RESOURCE_FUEL",
+      "label": "Fuel"
+    },
+    {
+      "value": "RESOURCE_SUPPLY",
+      "label": "Supply"
+    },
+    {
+      "value": "RESOURCE_DEKASHIELD",
+      "label": "Dekashield"
+    },
+    {
+      "value": "RESOURCE_DURABILITY",
+      "label": "Durability"
+    },
+    {
+      "value": "RESOURCE_AGILITY",
+      "label": "Agility"
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+{
+  "id": "powerups",
+  "source": "Moviebattles-III-main/source/game/bg_public.h: enum powerup_t",
+  "values": [
+    {
+      "value": "PW_NONE",
+      "label": "None"
+    },
+    {
+      "value": "PW_QUAD",
+      "label": "Quad"
+    },
+    {
+      "value": "PW_BATTLESUIT",
+      "label": "Battlesuit"
+    },
+    {
+      "value": "PW_PULL",
+      "label": "Pull"
+    },
+    {
+      "value": "PW_INVIS",
+      "label": "Invis"
+    },
+    {
+      "value": "PW_REGEN",
+      "label": "Regen"
+    },
+    {
+      "value": "PW_FLIGHT",
+      "label": "Flight"
+    },
+    {
+      "value": "PW_REDFLAG",
+      "label": "Redflag"
+    },
+    {
+      "value": "PW_BLUEFLAG",
+      "label": "Blueflag"
+    },
+    {
+      "value": "PW_NEUTRALFLAG",
+      "label": "Neutralflag"
+    },
+    {
+      "value": "PW_SHIELDHIT",
+      "label": "Shieldhit"
+    },
+    {
+      "value": "PW_SCOUT",
+      "label": "Scout"
+    },
+    {
+      "value": "PW_GUARD",
+      "label": "Guard"
+    },
+    {
+      "value": "PW_DOUBLER",
+      "label": "Doubler"
+    },
+    {
+      "value": "PW_AMMOREGEN",
+      "label": "Ammoregen"
+    },
+    {
+      "value": "PW_SPEEDBURST",
+      "label": "Speedburst"
+    },
+    {
+      "value": "PW_DISINT_4",
+      "label": "Disint 4"
+    },
+    {
+      "value": "PW_SPEED",
+      "label": "Speed"
+    },
+    {
+      "value": "PW_CLOAKED",
+      "label": "Cloaked"
+    },
+    {
+      "value": "PW_FORCE_ENLIGHTENED_LIGHT",
+      "label": "Force enlightened light"
+    },
+    {
+      "value": "PW_FORCE_ENLIGHTENED_DARK",
+      "label": "Force enlightened dark"
+    },
+    {
+      "value": "PW_FORCE_BOON",
+      "label": "Force boon"
+    },
+    {
+      "value": "PW_YSALAMIRI",
+      "label": "Ysalamiri"
+    },
+    {
+      "value": "PW_POISON",
+      "label": "Poison"
+    },
+    {
+      "value": "PW_TRACKED_R",
+      "label": "Tracked r"
+    },
+    {
+      "value": "PW_TRACKED_B",
+      "label": "Tracked b"
+    },
+    {
+      "value": "PW_ELECTRIFY",
+      "label": "Electrify"
+    },
+    {
+      "value": "PW_SHOCKED",
+      "label": "Shocked"
+    },
+    {
+      "value": "PW_FREEZE",
+      "label": "Freeze"
+    },
+    {
+      "value": "PW_GALAKMECHSHIELD",
+      "label": "Galakmechshield"
+    }
+  ]
+}

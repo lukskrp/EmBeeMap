@@ -1,0 +1,42 @@
+{
+  "id": "saber_styles",
+  "source": "Moviebattles-III-main/source/game/q_shared.h: enum saber_styles_t",
+  "values": [
+    {
+      "value": "SS_NONE",
+      "label": "Ss none"
+    },
+    {
+      "value": "SS_FAST",
+      "label": "Ss fast"
+    },
+    {
+      "value": "SS_MEDIUM",
+      "label": "Ss medium"
+    },
+    {
+      "value": "SS_STRONG",
+      "label": "Ss strong"
+    },
+    {
+      "value": "SS_DESANN",
+      "label": "Ss desann"
+    },
+    {
+      "value": "SS_TAVION",
+      "label": "Ss tavion"
+    },
+    {
+      "value": "SS_DUAL",
+      "label": "Ss dual"
+    },
+    {
+      "value": "SS_STAFF",
+      "label": "Ss staff"
+    },
+    {
+      "value": "SS_SINGLE",
+      "label": "Ss single"
+    }
+  ]
+}

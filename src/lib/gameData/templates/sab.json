@@ -1,0 +1,227 @@
+{
+  "format": "sab",
+  "source": "Moviebattles-III-main/source/game/bg_saberLoad.c; OpenJK saber loader",
+  "games": [
+    "mb2",
+    "ja"
+  ],
+  "extensions": [
+    ".sab"
+  ],
+  "entryType": "block",
+  "header": {
+    "topLevel": true
+  },
+  "fields": [
+    {
+      "field": "name",
+      "label": "Name",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "saberType",
+      "label": "Saber Type",
+      "type": "string"
+    },
+    {
+      "field": "saberModel",
+      "label": "Saber Model",
+      "type": "modelRef",
+      "refKind": "model",
+      "quoted": true
+    },
+    {
+      "field": "customSkin",
+      "label": "Custom Skin",
+      "type": "skinRef",
+      "refKind": "skin",
+      "quoted": true
+    },
+    {
+      "field": "saberStyle",
+      "label": "Saber Style",
+      "type": "enumFlags",
+      "enumRef": "saber_styles",
+      "multi": true
+    },
+    {
+      "field": "singleBladeStyle",
+      "label": "Single Blade Style",
+      "type": "enum",
+      "enumRef": "saber_styles"
+    },
+    {
+      "field": "saberStyleLearned",
+      "label": "Saber Style Learned",
+      "type": "enumFlags",
+      "enumRef": "saber_styles",
+      "multi": true
+    },
+    {
+      "field": "saberStyleForbidden",
+      "label": "Saber Style Forbidden",
+      "type": "enumFlags",
+      "enumRef": "saber_styles",
+      "multi": true
+    },
+    {
+      "field": "saberLength1",
+      "label": "Saber Length1",
+      "type": "float"
+    },
+    {
+      "field": "saberLength2",
+      "label": "Saber Length2",
+      "type": "float"
+    },
+    {
+      "field": "saberLength3",
+      "label": "Saber Length3",
+      "type": "float"
+    },
+    {
+      "field": "saberLength4",
+      "label": "Saber Length4",
+      "type": "float"
+    },
+    {
+      "field": "saberLength5",
+      "label": "Saber Length5",
+      "type": "float"
+    },
+    {
+      "field": "saberLength6",
+      "label": "Saber Length6",
+      "type": "float"
+    },
+    {
+      "field": "saberLength7",
+      "label": "Saber Length7",
+      "type": "float"
+    },
+    {
+      "field": "saberLength8",
+      "label": "Saber Length8",
+      "type": "float"
+    },
+    {
+      "field": "saberColor1",
+      "label": "Saber Color1",
+      "type": "enum",
+      "enumRef": "saber_colors"
+    },
+    {
+      "field": "saberColor2",
+      "label": "Saber Color2",
+      "type": "enum",
+      "enumRef": "saber_colors"
+    },
+    {
+      "field": "saberColor3",
+      "label": "Saber Color3",
+      "type": "enum",
+      "enumRef": "saber_colors"
+    },
+    {
+      "field": "saberColor4",
+      "label": "Saber Color4",
+      "type": "enum",
+      "enumRef": "saber_colors"
+    },
+    {
+      "field": "saberColor5",
+      "label": "Saber Color5",
+      "type": "enum",
+      "enumRef": "saber_colors"
+    },
+    {
+      "field": "saberColor6",
+      "label": "Saber Color6",
+      "type": "enum",
+      "enumRef": "saber_colors"
+    },
+    {
+      "field": "saberColor7",
+      "label": "Saber Color7",
+      "type": "enum",
+      "enumRef": "saber_colors"
+    },
+    {
+      "field": "saberColor8",
+      "label": "Saber Color8",
+      "type": "enum",
+      "enumRef": "saber_colors"
+    },
+    {
+      "field": "soundOn",
+      "label": "Sound On",
+      "type": "soundRef",
+      "refKind": "sound",
+      "quoted": true
+    },
+    {
+      "field": "soundLoop",
+      "label": "Sound Loop",
+      "type": "soundRef",
+      "refKind": "sound",
+      "quoted": true
+    },
+    {
+      "field": "soundOff",
+      "label": "Sound Off",
+      "type": "soundRef",
+      "refKind": "sound",
+      "quoted": true
+    }
+  ],
+  "sections": [
+    {
+      "title": "Identity",
+      "fields": [
+        "name",
+        "saberType",
+        "saberModel",
+        "customSkin"
+      ]
+    },
+    {
+      "title": "Combat",
+      "fields": [
+        "saberStyle",
+        "singleBladeStyle",
+        "saberStyleLearned",
+        "saberStyleForbidden"
+      ]
+    },
+    {
+      "title": "Blades",
+      "fields": [
+        "saberLength1",
+        "saberLength2",
+        "saberLength3",
+        "saberLength4",
+        "saberLength5",
+        "saberLength6",
+        "saberLength7",
+        "saberLength8",
+        "saberColor1",
+        "saberColor2",
+        "saberColor3",
+        "saberColor4",
+        "saberColor5",
+        "saberColor6",
+        "saberColor7",
+        "saberColor8"
+      ]
+    },
+    {
+      "title": "Sounds",
+      "fields": [
+        "soundOn",
+        "soundLoop",
+        "soundOff"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "format": "efx",
+  "source": "Moviebattles-III-main/source/game/effects; EFX files are preserved as raw text",
+  "games": [
+    "mb2",
+    "ja"
+  ],
+  "extensions": [
+    ".efx"
+  ],
+  "entryType": "file",
+  "header": {
+    "topLevel": true
+  },
+  "fields": [],
+  "rawOnly": true
+}

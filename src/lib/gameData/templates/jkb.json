@@ -1,0 +1,95 @@
+{
+  "format": "jkb",
+  "source": "OpenJK ai_util.c bot personality files; Moviebattles-III-main/source/game/ai_util.c",
+  "games": [
+    "ja"
+  ],
+  "extensions": [
+    ".jkb"
+  ],
+  "entryType": "file",
+  "header": {
+    "block": "GeneralBotInfo"
+  },
+  "fields": [
+    {
+      "field": "reflex",
+      "label": "Reflex",
+      "type": "int"
+    },
+    {
+      "field": "accuracy",
+      "label": "Accuracy",
+      "type": "int"
+    },
+    {
+      "field": "turnspeed",
+      "label": "Turnspeed",
+      "type": "int"
+    },
+    {
+      "field": "turnspeed_combat",
+      "label": "Turnspeed combat",
+      "type": "int"
+    },
+    {
+      "field": "maxturn",
+      "label": "Maxturn",
+      "type": "int"
+    },
+    {
+      "field": "perfectaim",
+      "label": "Perfectaim",
+      "type": "int"
+    },
+    {
+      "field": "chatability",
+      "label": "Chatability",
+      "type": "int"
+    },
+    {
+      "field": "chatfrequency",
+      "label": "Chatfrequency",
+      "type": "int"
+    },
+    {
+      "field": "hatelevel",
+      "label": "Hatelevel",
+      "type": "int"
+    },
+    {
+      "field": "camper",
+      "label": "Camper",
+      "type": "bool"
+    },
+    {
+      "field": "saberspecialist",
+      "label": "Saberspecialist",
+      "type": "int"
+    },
+    {
+      "field": "forceinfo",
+      "label": "Forceinfo",
+      "type": "string"
+    }
+  ],
+  "sections": [
+    {
+      "title": "General",
+      "fields": [
+        "reflex",
+        "accuracy",
+        "turnspeed",
+        "turnspeed_combat",
+        "maxturn",
+        "perfectaim",
+        "chatability",
+        "chatfrequency",
+        "hatelevel",
+        "camper",
+        "saberspecialist",
+        "forceinfo"
+      ]
+    }
+  ]
+}

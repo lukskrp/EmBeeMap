@@ -1,0 +1,110 @@
+{
+  "id": "classes",
+  "source": "Moviebattles-III-main/source/game/bg_public.h: enum classes_t",
+  "values": [
+    {
+      "value": "MB_CLASS_NOCLASS",
+      "label": "Noclass"
+    },
+    {
+      "value": "MB_CLASS_SOLDIER",
+      "label": "Soldier"
+    },
+    {
+      "value": "MB_CLASS_TROOPER",
+      "label": "Trooper"
+    },
+    {
+      "value": "MB_CLASS_COMMANDER",
+      "label": "Commander"
+    },
+    {
+      "value": "MB_CLASS_ELITETROOPER",
+      "label": "Elitetrooper"
+    },
+    {
+      "value": "MB_CLASS_SITH",
+      "label": "Sith"
+    },
+    {
+      "value": "MB_CLASS_JEDI",
+      "label": "Jedi"
+    },
+    {
+      "value": "MB_CLASS_BOUNTY_HUNTER",
+      "label": "Bounty hunter"
+    },
+    {
+      "value": "MB_CLASS_HERO",
+      "label": "Hero"
+    },
+    {
+      "value": "MB_CLASS_SBD",
+      "label": "Sbd"
+    },
+    {
+      "value": "MB_CLASS_WOOKIE",
+      "label": "Wookie"
+    },
+    {
+      "value": "MB_CLASS_DROIDEKA",
+      "label": "Droideka"
+    },
+    {
+      "value": "MB_CLASS_CLONETROOPER",
+      "label": "Clonetrooper"
+    },
+    {
+      "value": "MB_CLASS_MANDALORIAN",
+      "label": "Mandalorian"
+    },
+    {
+      "value": "MB_CLASS_ARCTROOPER",
+      "label": "Arctrooper"
+    },
+    {
+      "value": "MB_CLASS_ENFORCER",
+      "label": "Enforcer"
+    },
+    {
+      "value": "MB_CLASS_SPY",
+      "label": "Spy"
+    },
+    {
+      "value": "MB_CLASS_ASTRODROID",
+      "label": "Astrodroid"
+    },
+    {
+      "value": "MB_CLASS_ASTROMECH",
+      "label": "Astromech"
+    },
+    {
+      "value": "MB_CLASS_BATTLEDROID",
+      "label": "Battledroid"
+    },
+    {
+      "value": "MB_CLASS_JETTROOPER",
+      "label": "Jettrooper"
+    },
+    {
+      "value": "MB_CLASS_ASSASSINDROID",
+      "label": "Assassindroid"
+    },
+    {
+      "value": "MB_CLASS_PATROLIAN",
+      "label": "Patrolian"
+    },
+    {
+      "value": "MB_CLASS_IMPMEDIC",
+      "label": "Impmedic"
+    },
+    {
+      "value": "MB_CLASS_REBMEDIC",
+      "label": "Rebmedic"
+    },
+    {
+      "value": "MB_CLASS_OBSERVER",
+      "label": "Observer"
+    }
+  ]
+}

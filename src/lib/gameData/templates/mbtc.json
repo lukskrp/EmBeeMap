@@ -1,0 +1,141 @@
+{
+  "format": "mbtc",
+  "source": "Moviebattles-III-main/source/game/bg_saga.c: BG_SiegeParseTeamFile; bg_saga.h: MAX_SIEGE_CLASSES_PER_TEAM=6, MAX_SIEGE_SUBCLASSES=42",
+  "games": [
+    "mb2"
+  ],
+  "extensions": [
+    ".mbtc"
+  ],
+  "entryType": "file",
+  "entryNameField": "name",
+  "header": {
+    "topLevel": true
+  },
+  "fields": [
+    {
+      "field": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true,
+      "quoted": true
+    },
+    {
+      "field": "TimePeriod",
+      "label": "Time Period",
+      "type": "enum",
+      "enumRef": "time_periods"
+    },
+    {
+      "field": "EUAllowed",
+      "label": "EUAllowed",
+      "type": "bool"
+    },
+    {
+      "field": "ClassesAllowed",
+      "label": "Classes Allowed",
+      "type": "int",
+      "min": 0,
+      "max": 255,
+      "description": "Legacy shipped bitmask; current MB2 team parser does not read it."
+    },
+    {
+      "field": "FriendlyShader",
+      "label": "Friendly Shader",
+      "type": "shaderRef",
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "Classes",
+      "label": "Classes",
+      "type": "classList",
+      "blockName": "Classes",
+      "subclassesField": "SubclassesForClass",
+      "fields": [
+        {
+          "field": "class1",
+          "label": "Class1",
+          "type": "fileRef",
+          "refKind": "mbch",
+          "quoted": true,
+          "required": true
+        },
+        {
+          "field": "class{i}",
+          "label": "Class{i}",
+          "type": "fileRef",
+          "refKind": "mbch",
+          "quoted": true,
+          "repeat": {
+            "from": 2,
+            "to": 6
+          }
+        }
+      ]
+    },
+    {
+      "field": "SubclassesForClass",
+      "label": "Subclasses For Class",
+      "type": "blockList",
+      "blockName": "SubclassesForClass",
+      "hideInForm": true,
+      "fields": [
+        {
+          "field": "Subclass{i}",
+          "label": "Subclass{i}",
+          "type": "fileRef",
+          "refKind": "mbch",
+          "quoted": true,
+          "repeat": {
+            "from": 1,
+            "to": 41
+          }
+        }
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "title": "Team",
+      "fields": [
+        "name",
+        "TimePeriod",
+        "EUAllowed",
+        "ClassesAllowed",
+        "FriendlyShader"
+      ]
+    },
+    {
+      "title": "Classes",
+      "fields": [
+        "Classes",
+        "SubclassesForClass"
+      ]
+    }
+  ],
+  "grid": {
+    "columns": [
+      {
+        "field": "name",
+        "header": "Team",
+        "format": "plain"
+      },
+      {
+        "field": "ClassesAllowed",
+        "header": "Classes Allowed",
+        "format": "number"
+      },
+      {
+        "field": "TimePeriod",
+        "header": "Time Period",
+        "format": "enum"
+      },
+      {
+        "field": "EUAllowed",
+        "header": "EU Allowed",
+        "format": "plain"
+      }
+    ]
+  }
+}

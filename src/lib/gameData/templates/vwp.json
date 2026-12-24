@@ -1,0 +1,123 @@
+{
+  "format": "vwp",
+  "source": "Moviebattles-III-main/source/game/bg_vehicleLoad.c: vehicle weapon loader",
+  "games": [
+    "mb2",
+    "ja"
+  ],
+  "extensions": [
+    ".vwp"
+  ],
+  "entryType": "block",
+  "header": {
+    "topLevel": true
+  },
+  "fields": [
+    {
+      "field": "name",
+      "label": "Name",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "projectile",
+      "label": "Projectile",
+      "type": "string"
+    },
+    {
+      "field": "model",
+      "label": "Model",
+      "type": "modelRef",
+      "refKind": "model",
+      "quoted": true
+    },
+    {
+      "field": "damage",
+      "label": "Damage",
+      "type": "int"
+    },
+    {
+      "field": "speed",
+      "label": "Speed",
+      "type": "float"
+    },
+    {
+      "field": "ammoPerShot",
+      "label": "Ammo Per Shot",
+      "type": "int"
+    },
+    {
+      "field": "clipSize",
+      "label": "Clip Size",
+      "type": "int"
+    },
+    {
+      "field": "splashDamage",
+      "label": "Splash Damage",
+      "type": "int"
+    },
+    {
+      "field": "splashRadius",
+      "label": "Splash Radius",
+      "type": "int"
+    },
+    {
+      "field": "muzzleFX",
+      "label": "Muzzle FX",
+      "type": "effectRef",
+      "refKind": "effect",
+      "quoted": true
+    },
+    {
+      "field": "shotFX",
+      "label": "Shot FX",
+      "type": "effectRef",
+      "refKind": "effect",
+      "quoted": true
+    },
+    {
+      "field": "impactFX",
+      "label": "Impact FX",
+      "type": "effectRef",
+      "refKind": "effect",
+      "quoted": true
+    },
+    {
+      "field": "loopSound",
+      "label": "Loop Sound",
+      "type": "soundRef",
+      "refKind": "sound",
+      "quoted": true
+    }
+  ],
+  "sections": [
+    {
+      "title": "Identity",
+      "fields": [
+        "name",
+        "projectile",
+        "model"
+      ]
+    },
+    {
+      "title": "Damage",
+      "fields": [
+        "damage",
+        "speed",
+        "ammoPerShot",
+        "clipSize",
+        "splashDamage",
+        "splashRadius"
+      ]
+    },
+    {
+      "title": "Effects",
+      "fields": [
+        "muzzleFX",
+        "shotFX",
+        "impactFX",
+        "loopSound"
+      ]
+    }
+  ]
+}

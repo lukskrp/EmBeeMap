@@ -1,0 +1,402 @@
+{
+  "format": "siege",
+  "source": "Moviebattles-III-main/source/game/bg_saga.c: BG_SiegeLoadMap; EmBeeMap specs/siege-schema.json",
+  "games": [
+    "mb2",
+    "ja"
+  ],
+  "extensions": [
+    ".siege"
+  ],
+  "entryType": "file",
+  "entryNameField": "missionname",
+  "header": {
+    "topLevel": true
+  },
+  "fields": [
+    {
+      "field": "Teams",
+      "label": "Teams",
+      "type": "block",
+      "blockName": "Teams",
+      "fields": [
+        {
+          "field": "team1",
+          "label": "Team1",
+          "type": "string"
+        },
+        {
+          "field": "team2",
+          "label": "Team2",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "field": "missionname",
+      "label": "Missionname",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "mapgraphic",
+      "label": "Mapgraphic",
+      "type": "shaderRef",
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "radartopleft",
+      "label": "Radartopleft",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "radarbottomright",
+      "label": "Radarbottomright",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "roundbegin_target",
+      "label": "Roundbegin target",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "MBModeOverride",
+      "label": "MBMode Override",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "MBModesAllowed",
+      "label": "MBModes Allowed",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "preround_state",
+      "label": "Preround state",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "TeamBlocks",
+      "label": "Team Blocks",
+      "type": "blockList",
+      "blockName": "",
+      "blockNamesFrom": "Teams",
+      "fields": [
+        {
+          "field": "RequiredObjectives",
+          "label": "Required Objectives",
+          "type": "int",
+          "min": 1,
+          "max": 32
+        },
+        {
+          "field": "Timed",
+          "label": "Timed",
+          "type": "int",
+          "min": 1
+        },
+        {
+          "field": "UseTeam",
+          "label": "Use Team",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "TeamIcon",
+          "label": "Team Icon",
+          "type": "shaderRef",
+          "refKind": "shader",
+          "quoted": true
+        },
+        {
+          "field": "TeamColorOn",
+          "label": "Team Color On",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "TeamColorOff",
+          "label": "Team Color Off",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "attackers",
+          "label": "Attackers",
+          "type": "bool"
+        },
+        {
+          "field": "briefing",
+          "label": "Briefing",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "wonround",
+          "label": "Wonround",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "lostround",
+          "label": "Lostround",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "roundover_sound_wewon",
+          "label": "Roundover sound wewon",
+          "type": "soundRef",
+          "refKind": "sound",
+          "quoted": true
+        },
+        {
+          "field": "roundover_sound_welost",
+          "label": "Roundover sound welost",
+          "type": "soundRef",
+          "refKind": "sound",
+          "quoted": true
+        },
+        {
+          "field": "roundover_target",
+          "label": "Roundover target",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "Objective{i}",
+          "label": "Objective{i}",
+          "type": "block",
+          "blockName": "Objective",
+          "repeat": {
+            "from": 1,
+            "to": 32
+          },
+          "fields": [
+            {
+              "field": "goalname",
+              "label": "Goalname",
+              "type": "string",
+              "quoted": true
+            },
+            {
+              "field": "final",
+              "label": "Final",
+              "type": "int",
+              "min": -1,
+              "max": 1
+            },
+            {
+              "field": "message_team1",
+              "label": "Message team1",
+              "type": "string",
+              "quoted": true
+            },
+            {
+              "field": "message_team2",
+              "label": "Message team2",
+              "type": "string",
+              "quoted": true
+            },
+            {
+              "field": "objdesc",
+              "label": "Objdesc",
+              "type": "string",
+              "quoted": true
+            },
+            {
+              "field": "objgfx",
+              "label": "Objgfx",
+              "type": "shaderRef",
+              "refKind": "shader",
+              "quoted": true
+            },
+            {
+              "field": "target",
+              "label": "Target",
+              "type": "string",
+              "quoted": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "field": "AutoMap",
+      "label": "Auto Map",
+      "type": "blockList",
+      "blockName": "AutoMap",
+      "fields": [
+        {
+          "field": "radargraphic",
+          "label": "Radargraphic",
+          "type": "shaderRef",
+          "refKind": "shader",
+          "quoted": true
+        },
+        {
+          "field": "radargraphicfull",
+          "label": "Radargraphicfull",
+          "type": "shaderRef",
+          "refKind": "shader",
+          "quoted": true
+        },
+        {
+          "field": "height",
+          "label": "Height",
+          "type": "int"
+        },
+        {
+          "field": "Node{i}",
+          "label": "Node{i}",
+          "type": "block",
+          "repeat": {
+            "from": 1,
+            "to": 32
+          },
+          "fields": [
+            {
+              "field": "name",
+              "label": "Name",
+              "type": "string",
+              "quoted": true
+            },
+            {
+              "field": "letter",
+              "label": "Letter",
+              "type": "string",
+              "quoted": true
+            },
+            {
+              "field": "iconN",
+              "label": "Icon N",
+              "type": "shaderRef",
+              "quoted": true
+            },
+            {
+              "field": "iconR",
+              "label": "Icon R",
+              "type": "shaderRef",
+              "quoted": true
+            },
+            {
+              "field": "iconB",
+              "label": "Icon B",
+              "type": "shaderRef",
+              "quoted": true
+            },
+            {
+              "field": "rect",
+              "label": "Rect",
+              "type": "string",
+              "quoted": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "field": "HelpIcons",
+      "label": "Help Icons",
+      "type": "blockList",
+      "blockName": "HelpIcon",
+      "fields": [
+        {
+          "field": "origin",
+          "label": "Origin",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "start",
+          "label": "Start",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "end",
+          "label": "End",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "dynamic",
+          "label": "Dynamic",
+          "type": "string",
+          "quoted": true
+        }
+      ]
+    },
+    {
+      "field": "LevelshotDesc",
+      "label": "Levelshot Desc",
+      "type": "blockList",
+      "blockName": "LevelshotDesc",
+      "fields": [
+        {
+          "field": "text",
+          "label": "Text",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "rect",
+          "label": "Rect",
+          "type": "string",
+          "quoted": true
+        },
+        {
+          "field": "scale",
+          "label": "Scale",
+          "type": "float"
+        }
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "title": "Map",
+      "fields": [
+        "Teams",
+        "missionname",
+        "mapgraphic",
+        "radartopleft",
+        "radarbottomright",
+        "roundbegin_target",
+        "MBModeOverride",
+        "MBModesAllowed",
+        "preround_state"
+      ]
+    },
+    {
+      "title": "Teams & Objectives",
+      "fields": [
+        "TeamBlocks"
+      ]
+    },
+    {
+      "title": "AutoMap",
+      "fields": [
+        "AutoMap"
+      ]
+    },
+    {
+      "title": "Help Icons",
+      "fields": [
+        "HelpIcons"
+      ]
+    },
+    {
+      "title": "Levelshot",
+      "fields": [
+        "LevelshotDesc"
+      ]
+    }
+  ]
+}

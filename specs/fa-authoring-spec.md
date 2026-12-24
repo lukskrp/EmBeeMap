@@ -511,3 +511,65 @@ Acceptance evidence:
   (25,847,638 bytes) extracted from the MBII and `base` PK3s in
   `D:\Programfiles\StarWarsJediKnight-JediAcademy\GameData` reported
   **0 round-trip failures**. No file in the game install was modified.
+
+## 18. Phase 2 delivery record
+
+Implemented in `src/lib/gameData/`:
+
+- `enums.ts` + `enums/*.json` — case-insensitive `EnumRegistry`,
+  validation, label lookup and nearest-token suggestions. 13 enum files
+  generated from the local Movie Battles III source: classes, attributes,
+  force powers, weapons, holdables, powerups, class flags, class specials,
+  resources, weapon flags, time periods, saber colours and saber styles.
+  Every enum records its source. Attributes and specials are extracted from
+  the game's string tables (`bgSiegeClassAttributes`,
+  `gEntityActionSkillTable`); classes come from `classes_t`; weapons from
+  `bg_weapons.h`; force powers from `q_shared.h`; class flags from
+  `bg_saga.h`.
+- `template.ts` — template schema validation and repeat expansion:
+  - `FIELD_TYPES` includes all scalar, enum, asset-ref, block, block-list,
+    class-list, raw-block-list and anonymous-block types.
+  - Unknown template options, invalid regex patterns, missing sources,
+    invalid extensions, unresolved enum refs, duplicate expanded field names,
+    and repeat spans over 10,000 slots are reported.
+  - Repeat expansion substitutes `{i}` through field names, labels,
+    descriptions, defaults and nested block fields.
+  - Malformed templates are skipped without preventing other formats from
+    loading.
+- `registry.ts` — `buildTemplateRegistry()` and the built-in
+  `BUILTIN_TEMPLATE_REGISTRY`, mapping formats and extensions. 18 formats are
+  registered, one per in-scope extension: `mbch`, `mbtc`, `siege`, `scl`,
+  `team`, `npc`, `sab`, `veh`, `vwp`, `jkb`, `shader`, `wpn`, `itm`, `efx`,
+  `ent`, `dat`, `cfg`, `txt`.
+- `templates/mbch.json` — 184 top-level field definitions plus expanded
+  numbered families (models/skins/colours/sabers 1–20, custom specs 1–3,
+  `c_att_*` 0–44), `WeaponInfo` (87 fields), `ForceInfo` (16 fields),
+  dynamic `WP_*Flags` / `AB_*Flags` fields, and sections. All 166 literal keys
+  read by `BG_SiegeParseClassFile`, all literal `ParseWeaponOverrides` keys and
+  all literal `ParseForceOverrides` keys are represented.
+- `templates/mbtc.json` — team fields, `Classes` (`class1`..`class6`) and
+  `SubclassesForClassN` (`Subclass1`..`Subclass41`), including legacy
+  `ClassesAllowed` preservation.
+- `templates/siege.json`, `scl.json`, `team.json`, `npc.json`, `sab.json`,
+  `veh.json`, `vwp.json`, `jkb.json`, `shader.json`, `wpn.json`, `itm.json`,
+  plus raw-preservation templates for `efx`, `ent`, `dat`, `cfg`, `txt`.
+- `index.ts` — public exports.
+
+Acceptance evidence:
+- 8 new tests passed in `faTemplates.test.ts`: 18 built-in templates load with
+  zero registry errors, every enum source is cited, MBCH/MBTC expanded field
+  counts are verified, all 21 fixture extensions resolve to the expected
+  template and preserve their top-level blocks, malformed templates are
+  isolated, and repeat expansion/duplicate detection/enum-ref validation are
+  covered.
+- The MBCH template has no missing keys compared to direct extraction from
+  `BG_SiegeParseClassFile`, `ParseWeaponOverrides` and `ParseForceOverrides`.
+- No JediEdit JSON data or C# code was copied; enum values and field names
+  come from the local MBII source.
+
+Phase 5 note: `Moviebattles-III-main/source/game/bg_saga.h` defines
+`SIEGE_CLASS_DESC_LEN 8192`, while real installed MB2 character files were
+observed up to 15,584 bytes and existing EmBeeMap/community contracts use a
+16,384-byte cap. Phase 5 must re-verify the `.mbch` limit against the
+installed build before enforcing it; current `FA_LIMITS.MBCH_FILE` remains
+16,384 per the approved contract.

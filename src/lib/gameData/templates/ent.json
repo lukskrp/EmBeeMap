@@ -1,0 +1,17 @@
+{
+  "format": "ent",
+  "source": "OpenJK/Radiant sidecar entity files; preserved as raw text",
+  "games": [
+    "mb2",
+    "ja"
+  ],
+  "extensions": [
+    ".ent"
+  ],
+  "entryType": "file",
+  "header": {
+    "topLevel": true
+  },
+  "fields": [],
+  "rawOnly": true
+}

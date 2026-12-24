@@ -1,0 +1,354 @@
+{
+  "id": "class_specials",
+  "source": "Moviebattles-III-main/source/game/bg_saga.c: gEntityActionSkillTable",
+  "values": [
+    {
+      "value": "EAS_NONE",
+      "label": "None"
+    },
+    {
+      "value": "EAS_FP_HEAL",
+      "label": "Fp heal"
+    },
+    {
+      "value": "EAS_FP_LEVITATION",
+      "label": "Fp levitation"
+    },
+    {
+      "value": "EAS_FP_SPEED",
+      "label": "Fp speed"
+    },
+    {
+      "value": "EAS_FP_PUSH",
+      "label": "Fp push"
+    },
+    {
+      "value": "EAS_FP_PULL",
+      "label": "Fp pull"
+    },
+    {
+      "value": "EAS_FP_TELEPATHY",
+      "label": "Fp telepathy"
+    },
+    {
+      "value": "EAS_FP_GRIP",
+      "label": "Fp grip"
+    },
+    {
+      "value": "EAS_FP_LIGHTNING",
+      "label": "Fp lightning"
+    },
+    {
+      "value": "EAS_FP_RAGE",
+      "label": "Fp rage"
+    },
+    {
+      "value": "EAS_FP_PROTECT",
+      "label": "Fp protect"
+    },
+    {
+      "value": "EAS_FP_ABSORB",
+      "label": "Fp absorb"
+    },
+    {
+      "value": "EAS_FP_TEAM_HEAL",
+      "label": "Fp team heal"
+    },
+    {
+      "value": "EAS_FP_TEAM_FORCE",
+      "label": "Fp team force"
+    },
+    {
+      "value": "EAS_FP_DRAIN",
+      "label": "Fp drain"
+    },
+    {
+      "value": "EAS_FP_SEE",
+      "label": "Fp see"
+    },
+    {
+      "value": "EAS_FP_SABER_OFFENSE",
+      "label": "Fp saber offense"
+    },
+    {
+      "value": "EAS_FP_SABER_DEFENSE",
+      "label": "Fp saber defense"
+    },
+    {
+      "value": "EAS_FP_SABERTHROW",
+      "label": "Fp saberthrow"
+    },
+    {
+      "value": "EAS_FP_BLIND",
+      "label": "Fp blind"
+    },
+    {
+      "value": "EAS_FP_DESTRUCTION",
+      "label": "Fp destruction"
+    },
+    {
+      "value": "EAS_FP_PROJECTION",
+      "label": "Fp projection"
+    },
+    {
+      "value": "EAS_FP_DEADLYSIGHT",
+      "label": "Fp deadlysight"
+    },
+    {
+      "value": "EAS_FP_STASIS",
+      "label": "Fp stasis"
+    },
+    {
+      "value": "EAS_FP_BATTLEMED",
+      "label": "Fp battlemed"
+    },
+    {
+      "value": "EAS_FP_DOMINATION",
+      "label": "Fp domination"
+    },
+    {
+      "value": "EAS_FP_REPULSE",
+      "label": "Fp repulse"
+    },
+    {
+      "value": "EAS_FP_MANIPULATE",
+      "label": "Fp manipulate"
+    },
+    {
+      "value": "EAS_FP_KINETIC",
+      "label": "Fp kinetic"
+    },
+    {
+      "value": "EAS_FP_MIRALUKA",
+      "label": "Fp miraluka"
+    },
+    {
+      "value": "EAS_FP_SLAM",
+      "label": "Fp slam"
+    },
+    {
+      "value": "EAS_FP_SLOW",
+      "label": "Fp slow"
+    },
+    {
+      "value": "EAS_FP_CHOKE",
+      "label": "Fp choke"
+    },
+    {
+      "value": "EAS_FP_ARCLIGHTNING",
+      "label": "Fp arclightning"
+    },
+    {
+      "value": "EAS_FP_ARCDRAIN",
+      "label": "Fp arcdrain"
+    },
+    {
+      "value": "EAS_FP_SCREAM",
+      "label": "Fp scream"
+    },
+    {
+      "value": "EAS_FP_SERENITY",
+      "label": "Fp serenity"
+    },
+    {
+      "value": "EAS_FP_REVITALIZE",
+      "label": "Fp revitalize"
+    },
+    {
+      "value": "EAS_FP_ARMOR",
+      "label": "Fp armor"
+    },
+    {
+      "value": "EAS_FP_LIFT",
+      "label": "Fp lift"
+    },
+    {
+      "value": "EAS_FP_EMERALDLIGHTNING",
+      "label": "Fp emeraldlightning"
+    },
+    {
+      "value": "EAS_HI_SEEKER",
+      "label": "Hi seeker"
+    },
+    {
+      "value": "EAS_HI_SHIELD",
+      "label": "Hi shield"
+    },
+    {
+      "value": "EAS_HI_MEDPAC",
+      "label": "Hi medpac"
+    },
+    {
+      "value": "EAS_HI_MEDPAC_BIG",
+      "label": "Hi medpac big"
+    },
+    {
+      "value": "EAS_HI_BINOCULARS",
+      "label": "Hi binoculars"
+    },
+    {
+      "value": "EAS_HI_SENTRY_GUN",
+      "label": "Hi sentry gun"
+    },
+    {
+      "value": "EAS_HI_JETPACK",
+      "label": "Hi jetpack"
+    },
+    {
+      "value": "EAS_HI_HEALTHDISP",
+      "label": "Hi healthdisp"
+    },
+    {
+      "value": "EAS_HI_AMMODISP",
+      "label": "Hi ammodisp"
+    },
+    {
+      "value": "EAS_HI_ARMORDISP",
+      "label": "Hi armordisp"
+    },
+    {
+      "value": "EAS_HI_FORCEDISP",
+      "label": "Hi forcedisp"
+    },
+    {
+      "value": "EAS_HI_EWEB",
+      "label": "Hi eweb"
+    },
+    {
+      "value": "EAS_HI_CLOAK",
+      "label": "Hi cloak"
+    },
+    {
+      "value": "EAS_HI_SPAWNER",
+      "label": "Hi spawner"
+    },
+    {
+      "value": "EAS_HI_STIMPACK",
+      "label": "Hi stimpack"
+    },
+    {
+      "value": "EAS_HI_BASESEEKER",
+      "label": "Hi baseseeker"
+    },
+    {
+      "value": "EAS_HI_SHOCKFIELD",
+      "label": "Hi shockfield"
+    },
+    {
+      "value": "EAS_HI_DASH",
+      "label": "Hi dash"
+    },
+    {
+      "value": "EAS_HI_SPRINT",
+      "label": "Hi sprint"
+    },
+    {
+      "value": "EAS_HI_DEX",
+      "label": "Hi dex"
+    },
+    {
+      "value": "EAS_HI_FURY",
+      "label": "Hi fury"
+    },
+    {
+      "value": "EAS_HI_QUICKTHROW",
+      "label": "Hi quickthrow"
+    },
+    {
+      "value": "EAS_HI_QUICKTOSS",
+      "label": "Hi quicktoss"
+    },
+    {
+      "value": "EAS_HI_RECHARGE",
+      "label": "Hi recharge"
+    },
+    {
+      "value": "EAS_HI_SBD_PM",
+      "label": "Hi sbd pm"
+    },
+    {
+      "value": "EAS_HI_SBD_ZOOM",
+      "label": "Hi sbd zoom"
+    },
+    {
+      "value": "EAS_HI_SHOCKWAVE",
+      "label": "Hi shockwave"
+    },
+    {
+      "value": "EAS_HI_ROCKET",
+      "label": "Hi rocket"
+    },
+    {
+      "value": "EAS_HI_WRIST",
+      "label": "Hi wrist"
+    },
+    {
+      "value": "EAS_HI_FLAME",
+      "label": "Hi flame"
+    },
+    {
+      "value": "EAS_HI_PLASMA",
+      "label": "Hi plasma"
+    },
+    {
+      "value": "EAS_HI_POISONTHROWER",
+      "label": "Hi poisonthrower"
+    },
+    {
+      "value": "EAS_HI_ICE",
+      "label": "Hi ice"
+    },
+    {
+      "value": "EAS_HI_POISON",
+      "label": "Hi poison"
+    },
+    {
+      "value": "EAS_HI_TRACKER",
+      "label": "Hi tracker"
+    },
+    {
+      "value": "EAS_HI_KICK",
+      "label": "Hi kick"
+    },
+    {
+      "value": "EAS_HI_BARGE",
+      "label": "Hi barge"
+    },
+    {
+      "value": "EAS_HI_DODGE",
+      "label": "Hi dodge"
+    },
+    {
+      "value": "EAS_HI_HEATDUMP",
+      "label": "Hi heatdump"
+    },
+    {
+      "value": "EAS_HI_EXTINGUISHER",
+      "label": "Hi extinguisher"
+    },
+    {
+      "value": "EAS_HI_WRIST_ROCKET",
+      "label": "Hi wrist rocket"
+    },
+    {
+      "value": "EAS_HI_WRIST_REPULSOR",
+      "label": "Hi wrist repulsor"
+    },
+    {
+      "value": "EAS_HI_WHISTLING_BIRDS",
+      "label": "Hi whistling birds"
+    },
+    {
+      "value": "EAS_HI_FIBROCORD",
+      "label": "Hi fibrocord"
+    },
+    {
+      "value": "EAS_HI_GRAPPLEHOOK",
+      "label": "Hi grapplehook"
+    },
+    {
+      "value": "EAS_MELEE",
+      "label": "Melee"
+    }
+  ]
+}

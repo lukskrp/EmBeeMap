@@ -1,0 +1,210 @@
+{
+  "format": "scl",
+  "source": "Moviebattles-III-main/source/game/bg_saga.c: BG_SiegeParseClassFile; JA .scl parser rules",
+  "games": [
+    "ja"
+  ],
+  "extensions": [
+    ".scl"
+  ],
+  "entryType": "file",
+  "entryNameField": "name",
+  "header": {
+    "block": "ClassInfo"
+  },
+  "fields": [
+    {
+      "field": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true,
+      "quoted": true
+    },
+    {
+      "field": "model",
+      "label": "Model",
+      "type": "modelRef",
+      "refKind": "model",
+      "quoted": true
+    },
+    {
+      "field": "skin",
+      "label": "Skin",
+      "type": "skinRef",
+      "refKind": "skin",
+      "quoted": true
+    },
+    {
+      "field": "uishader",
+      "label": "Uishader",
+      "type": "shaderRef",
+      "required": true,
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "class_shader",
+      "label": "Class shader",
+      "type": "shaderRef",
+      "refKind": "shader",
+      "quoted": true
+    },
+    {
+      "field": "maxhealth",
+      "label": "Maxhealth",
+      "type": "int"
+    },
+    {
+      "field": "starthealth",
+      "label": "Starthealth",
+      "type": "int"
+    },
+    {
+      "field": "maxarmor",
+      "label": "Maxarmor",
+      "type": "int"
+    },
+    {
+      "field": "startarmor",
+      "label": "Startarmor",
+      "type": "int"
+    },
+    {
+      "field": "speed",
+      "label": "Speed",
+      "type": "float"
+    },
+    {
+      "field": "weapons",
+      "label": "Weapons",
+      "type": "enumFlags",
+      "enumRef": "weapons",
+      "multi": true
+    },
+    {
+      "field": "holdables",
+      "label": "Holdables",
+      "type": "enumFlags",
+      "enumRef": "holdables",
+      "multi": true
+    },
+    {
+      "field": "powerups",
+      "label": "Powerups",
+      "type": "enumFlags",
+      "enumRef": "powerups",
+      "multi": true
+    },
+    {
+      "field": "forcepowers",
+      "label": "Forcepowers",
+      "type": "enumLevels",
+      "enumRef": "force_powers",
+      "minLevel": 0,
+      "maxLevel": 5,
+      "multi": true
+    },
+    {
+      "field": "forcealignment",
+      "label": "Forcealignment",
+      "type": "string"
+    },
+    {
+      "field": "saber1",
+      "label": "Saber1",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "saber2",
+      "label": "Saber2",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "sabercolor",
+      "label": "Sabercolor",
+      "type": "enum",
+      "enumRef": "saber_colors"
+    },
+    {
+      "field": "saber2color",
+      "label": "Saber2color",
+      "type": "enum",
+      "enumRef": "saber_colors"
+    },
+    {
+      "field": "saberstyle",
+      "label": "Saberstyle",
+      "type": "enum",
+      "enumRef": "saber_styles"
+    },
+    {
+      "field": "classflags",
+      "label": "Classflags",
+      "type": "enumFlags",
+      "enumRef": "class_flags",
+      "multi": true
+    },
+    {
+      "field": "description",
+      "label": "Description",
+      "type": "multilineString",
+      "quoted": true
+    }
+  ],
+  "sections": [
+    {
+      "title": "Identity",
+      "fields": [
+        "name",
+        "model",
+        "skin",
+        "uishader",
+        "class_shader",
+        "description"
+      ]
+    },
+    {
+      "title": "Stats & Balance",
+      "fields": [
+        "maxhealth",
+        "starthealth",
+        "maxarmor",
+        "startarmor",
+        "speed"
+      ]
+    },
+    {
+      "title": "Loadout",
+      "fields": [
+        "weapons",
+        "holdables",
+        "powerups"
+      ]
+    },
+    {
+      "title": "Force Powers",
+      "fields": [
+        "forcepowers",
+        "forcealignment"
+      ]
+    },
+    {
+      "title": "Saber",
+      "fields": [
+        "saber1",
+        "saber2",
+        "sabercolor",
+        "saber2color",
+        "saberstyle"
+      ]
+    },
+    {
+      "title": "Class Flags",
+      "fields": [
+        "classflags"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "format": "wpn",
+  "source": "Moviebattles-III-main/source/game/bg_weaponLoad.c (SWGL .wpn loader)",
+  "games": [
+    "swgl"
+  ],
+  "extensions": [
+    ".wpn"
+  ],
+  "entryType": "block",
+  "header": {
+    "topLevel": true
+  },
+  "fields": [
+    {
+      "field": "name",
+      "label": "Name",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "projectile",
+      "label": "Projectile",
+      "type": "string"
+    },
+    {
+      "field": "damage",
+      "label": "Damage",
+      "type": "int"
+    },
+    {
+      "field": "speed",
+      "label": "Speed",
+      "type": "float"
+    },
+    {
+      "field": "ammoPerShot",
+      "label": "Ammo Per Shot",
+      "type": "int"
+    },
+    {
+      "field": "clipSize",
+      "label": "Clip Size",
+      "type": "int"
+    },
+    {
+      "field": "model",
+      "label": "Model",
+      "type": "modelRef",
+      "refKind": "model",
+      "quoted": true
+    },
+    {
+      "field": "muzzleFX",
+      "label": "Muzzle FX",
+      "type": "effectRef",
+      "refKind": "effect",
+      "quoted": true
+    },
+    {
+      "field": "shotFX",
+      "label": "Shot FX",
+      "type": "effectRef",
+      "refKind": "effect",
+      "quoted": true
+    },
+    {
+      "field": "impactFX",
+      "label": "Impact FX",
+      "type": "effectRef",
+      "refKind": "effect",
+      "quoted": true
+    },
+    {
+      "field": "loopSound",
+      "label": "Loop Sound",
+      "type": "soundRef",
+      "refKind": "sound",
+      "quoted": true
+    }
+  ]
+}

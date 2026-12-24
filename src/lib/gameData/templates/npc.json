@@ -1,0 +1,229 @@
+{
+  "format": "npc",
+  "source": "Moviebattles-III-main/source/game/NPC_stats.c; OpenJK NPC key table",
+  "games": [
+    "mb2",
+    "ja"
+  ],
+  "extensions": [
+    ".npc"
+  ],
+  "entryType": "block",
+  "header": {
+    "topLevel": true
+  },
+  "fields": [
+    {
+      "field": "playerModel",
+      "label": "Player Model",
+      "type": "modelRef",
+      "refKind": "model",
+      "quoted": true
+    },
+    {
+      "field": "customSkin",
+      "label": "Custom Skin",
+      "type": "skinRef",
+      "refKind": "skin",
+      "quoted": true
+    },
+    {
+      "field": "FullName",
+      "label": "Full Name",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "class",
+      "label": "Class",
+      "type": "string"
+    },
+    {
+      "field": "rank",
+      "label": "Rank",
+      "type": "string"
+    },
+    {
+      "field": "sex",
+      "label": "Sex",
+      "type": "string"
+    },
+    {
+      "field": "MBClass",
+      "label": "MBClass",
+      "type": "enum",
+      "enumRef": "classes"
+    },
+    {
+      "field": "playerTeam",
+      "label": "Player Team",
+      "type": "string"
+    },
+    {
+      "field": "enemyTeam",
+      "label": "Enemy Team",
+      "type": "string"
+    },
+    {
+      "field": "weapon",
+      "label": "Weapon",
+      "type": "enumFlags",
+      "enumRef": "weapons",
+      "repeated": true,
+      "multi": true
+    },
+    {
+      "field": "saber",
+      "label": "Saber",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "saberStyle",
+      "label": "Saber Style",
+      "type": "enumFlags",
+      "enumRef": "saber_styles",
+      "repeated": true,
+      "multi": true
+    },
+    {
+      "field": "health",
+      "label": "Health",
+      "type": "int"
+    },
+    {
+      "field": "maxhealth",
+      "label": "Maxhealth",
+      "type": "int"
+    },
+    {
+      "field": "width",
+      "label": "Width",
+      "type": "int"
+    },
+    {
+      "field": "height",
+      "label": "Height",
+      "type": "int"
+    },
+    {
+      "field": "reactions",
+      "label": "Reactions",
+      "type": "int"
+    },
+    {
+      "field": "aim",
+      "label": "Aim",
+      "type": "int"
+    },
+    {
+      "field": "move",
+      "label": "Move",
+      "type": "int"
+    },
+    {
+      "field": "aggression",
+      "label": "Aggression",
+      "type": "int"
+    },
+    {
+      "field": "evasion",
+      "label": "Evasion",
+      "type": "int"
+    },
+    {
+      "field": "intelligence",
+      "label": "Intelligence",
+      "type": "int"
+    },
+    {
+      "field": "FP_HEAL",
+      "label": "FP HEAL",
+      "type": "int",
+      "min": 0,
+      "max": 5
+    },
+    {
+      "field": "FP_LEVITATION",
+      "label": "FP LEVITATION",
+      "type": "int",
+      "min": 0,
+      "max": 5
+    },
+    {
+      "field": "FP_SPEED",
+      "label": "FP SPEED",
+      "type": "int",
+      "min": 0,
+      "max": 5
+    },
+    {
+      "field": "FP_PUSH",
+      "label": "FP PUSH",
+      "type": "int",
+      "min": 0,
+      "max": 5
+    },
+    {
+      "field": "FP_PULL",
+      "label": "FP PULL",
+      "type": "int",
+      "min": 0,
+      "max": 5
+    },
+    {
+      "field": "FP_LIGHTNING",
+      "label": "FP LIGHTNING",
+      "type": "int",
+      "min": 0,
+      "max": 5
+    },
+    {
+      "field": "FP_BLOCK",
+      "label": "FP BLOCK",
+      "type": "int",
+      "min": 0,
+      "max": 5
+    }
+  ],
+  "sections": [
+    {
+      "title": "Identity",
+      "fields": [
+        "playerModel",
+        "customSkin",
+        "FullName",
+        "class",
+        "rank",
+        "sex",
+        "MBClass",
+        "playerTeam",
+        "enemyTeam"
+      ]
+    },
+    {
+      "title": "Combat",
+      "fields": [
+        "weapon",
+        "saber",
+        "saberStyle",
+        "health",
+        "maxhealth",
+        "width",
+        "height"
+      ]
+    },
+    {
+      "title": "Force Powers",
+      "fields": [
+        "FP_HEAL",
+        "FP_LEVITATION",
+        "FP_SPEED",
+        "FP_PUSH",
+        "FP_PULL",
+        "FP_LIGHTNING",
+        "FP_BLOCK"
+      ]
+    }
+  ]
+}
