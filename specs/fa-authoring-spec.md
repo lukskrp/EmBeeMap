@@ -66,7 +66,7 @@ Checked-in fixtures:
 
 - Directory: `mcp/testdata/gamedata/fixtures/`
 - Manifest: `mcp/testdata/gamedata/MANIFEST.json`
-- 21 synthetic, redistributable fixtures, total 3,397 bytes, covering every
+- 26 synthetic, redistributable fixtures, total 3,631 bytes, covering every
   text format in scope plus non-canonical edge cases (including an unclosed
   quoted key at EOF, observed in stock JA `.scl` files).
 - Each manifest entry records `path`, `format`, `encoding`, `bom`, `bytes`,
@@ -474,7 +474,7 @@ Phase 0 is complete when:
 - [x] Decisions recorded in the plan.
 - [x] Synthetic fixture corpus created under `mcp/testdata/gamedata/fixtures/`.
 - [x] `MANIFEST.json` records byte length, SHA-256, encoding, BOM and expected
-      behavior for all 21 fixtures.
+      behavior for all 26 fixtures.
 - [x] Local corpus and game-install paths recorded as optional read-only test
       sources.
 - [x] No GPL code or third-party fixture content included.
@@ -638,3 +638,74 @@ Asset entries indexed by scans are limited to model/skin files under
   read construction, asset classification, duplicate/override ranking,
   exact-copy grouping, new-PK3 merge, and map/team/class linkage.
 - Locked q3map2 binary was not touched by Phase 3.
+
+## 20. Phase 4 delivery record
+
+### Implemented modules
+
+- `src/lib/gameData/format.ts`
+  - `templateForFile()` resolves an explicit file template or the registry by extension.
+  - `listEntries()` projects file formats to one entry and block-entry formats
+    (`.npc`, `.sab`, `.veh`, `.vwp`, `.shader`) to one entry per top-level
+    named block.
+  - `findFieldDescriptor()` resolves concrete fields and regex dynamic fields
+    (`WP_*Flags`, `AB_*Flags`).
+  - `getScalarValue` / `getScalarValues` read from the entry scope and fall back
+    to top-level tokens for header-scoped files (needed for stock `.mbch`/
+    `.scl` top-level `description`).
+  - `setScalarValue` / `setScalarValues` / `setScalarValueInTokens` update
+    existing tokens without rewriting unrelated bytes, create missing fields in
+    the entry scope with the template’s quoting, and synchronize repeated
+    fields by removing excess occurrences.
+  - `getFieldBlocks()` resolves `block`, `blockList`, `classList`,
+    `rawBlockList`, `anonymousBlocks` and `blockNamesFrom` (siege team blocks).
+  - `getBlockScalarValues` / `setBlockScalarValue` edit raw child block fields
+    (e.g. `WeaponInfo0.NewWorldModel`).
+  - `formatCoverage()` returns the 18-row coverage matrix.
+
+### Format coverage matrix
+
+| Format | Entry type | Typed fields | Mode |
+|---|---|---:|---|
+| `.mbch` | file | 184 + expanded | Typed FA class |
+| `.mbtc` | file | 7 | Typed team/class roster |
+| `.siege` | file | 13 | Typed siege/objectives |
+| `.scl` | file | 22 | Typed JA siege class |
+| `.team` | file | 3 | Typed JA siege team |
+| `.npc` | block | 29 | Typed block entries |
+| `.sab` | block | 27 | Typed block entries |
+| `.veh` | block | 15 | Typed block entries |
+| `.vwp` | block | 13 | Typed block entries |
+| `.jkb` | file | 12 | Typed bot personality |
+| `.shader` | block | 13 | Typed material + anonymous stages |
+| `.wpn` | block | 11 | Typed SWGL weapon |
+| `.itm` | block | 5 | Typed SWGL item |
+| `.efx` | file | 0 | Raw-preserved |
+| `.ent` | file | 0 | Raw-preserved |
+| `.dat` | file | 0 | Raw-preserved text (binary never edited) |
+| `.cfg` | file | 0 | Raw-preserved |
+| `.txt` | file | 0 | Raw-preserved |
+
+### Corpus evidence
+
+- Fixture corpus expanded to 26 synthetic fixtures (3,631 bytes) by adding
+  `.wpn`, `.itm`, `.efx`, `.ent` and `.dat` fixtures.
+- `faFormats.test.ts`: 13 tests passed, covering:
+  - every fixture projects to at least one entry and round-trips bytes;
+  - every format appears in the coverage matrix and every recognized extension
+    maps to a template;
+  - typed `.mbch` reads/writes, creation, dynamic flags, `WeaponInfo`/`ForceInfo`
+    blocks, header-to-root `description` fallback, raw/form synchronization and
+    revert;
+  - `.mbtc` team fields and class/subclass blocks;
+  - repeated `.npc` values, anonymous shader stages, shader field creation,
+    block entries for `.sab`, `.veh`, `.vwp`, and siege team blocks;
+  - JA `.scl`/`.team` bindings;
+  - raw-only formats refuse typed writes and preserve bytes;
+  - every `FIELD_TYPES` kind is exercised through a synthetic template.
+- Optional real-corpus projection against
+  `Example_PK3\zzzzz_MOO_Clone_Wars_v1-1.pk3`: **85 recognized text files,
+  198 entries, 0 failures** (`.mbch` 38, `.mbtc` 4, `.siege` 2, `.npc` 2,
+  `.sab` 2, `.jkb` 1, `.shader` 16, `.cfg` 19, `.txt` 1).
+- The earlier raw-corpus scan of 10,052 MBII/base text entries still round-trips
+  with 0 failures after the multi-token bare-value parser improvement.

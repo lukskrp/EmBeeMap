@@ -1,0 +1,7 @@
+TestEffect
+{
+	Emitter TestEmitter
+	{
+		count 1
+	}
+}

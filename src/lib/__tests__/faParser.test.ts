@@ -33,7 +33,7 @@ const corpusExtensions = /\.(mbch|mbtc|siege|team|scl|npc|sab|veh|vwp|jkb|shader
 
 describe("FA parser and serializer", () => {
   it("round-trips every committed fixture byte-for-byte", () => {
-    expect(manifest.fixtures.length).toBe(21);
+    expect(manifest.fixtures.length).toBe(26);
     for (const fixture of manifest.fixtures) {
       const bytes = readFixture(fixture);
       expect(bytes.length, fixture.path).toBe(fixture.bytes);

@@ -1,0 +1,6 @@
+TestWeapon
+{
+	name "TestWeapon"
+	damage 10
+	speed 900
+}

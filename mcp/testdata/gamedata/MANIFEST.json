@@ -372,6 +372,92 @@
       }
     },
     {
+      "path": "fixtures/wpn/minimal.wpn",
+      "format": "wpn",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 56,
+      "sha256": "e5fc4ac35aa62b4e1ec2b433cdbeb2408a0c2acfc35ae8e4ed35d90e43ad1cad",
+      "expect": {
+        "parse": "ok",
+        "entryName": "TestWeapon",
+        "blocks": [
+          "TestWeapon"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Minimal SWGL weapon block."
+      }
+    },
+    {
+      "path": "fixtures/itm/minimal.itm",
+      "format": "itm",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 48,
+      "sha256": "a345939abcd4e5127cbf10b5d6737a05cf9a5a418222cbe56268b498095dd1e9",
+      "expect": {
+        "parse": "ok",
+        "entryName": "TestItem",
+        "blocks": [
+          "TestItem"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Minimal SWGL item block."
+      }
+    },
+    {
+      "path": "fixtures/efx/minimal.efx",
+      "format": "efx",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 52,
+      "sha256": "0dedfb34efebf68c1fd9224ab07c515ec5a5683f58192157877f5020584f1b30",
+      "expect": {
+        "parse": "ok",
+        "entryName": "TestEffect",
+        "blocks": [
+          "TestEffect"
+        ],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Raw-preserved EFX fixture with nested blocks."
+      }
+    },
+    {
+      "path": "fixtures/ent/minimal.ent",
+      "format": "ent",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 41,
+      "sha256": "0297b64a3bd178a6ca8a11d6d9a34371a9000fa516aca2babcaa9661b450370f",
+      "expect": {
+        "parse": "ok",
+        "entryName": "minimal",
+        "blocks": [],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Raw-preserved sidecar entity key/value fixture."
+      }
+    },
+    {
+      "path": "fixtures/dat/minimal.dat",
+      "format": "dat",
+      "encoding": "utf-8",
+      "bom": false,
+      "bytes": 37,
+      "sha256": "89ab0a8fb3a918b2adb2667c656fb65b7867ca51b8af7365a73f5710ccd1378e",
+      "expect": {
+        "parse": "ok",
+        "entryName": "minimal",
+        "blocks": [],
+        "roundTrip": "byte-exact",
+        "diagnostics": [],
+        "notes": "Raw-preserved text .dat fixture with CRLF."
+      }
+    },
+    {
       "path": "fixtures/shader/minimal.shader",
       "format": "shader",
       "encoding": "utf-8",

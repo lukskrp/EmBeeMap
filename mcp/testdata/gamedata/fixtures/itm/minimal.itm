@@ -1,0 +1,5 @@
+TestItem
+{
+	name "TestItem"
+	type ITEM_HEALTH
+}

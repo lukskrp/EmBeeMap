@@ -212,10 +212,19 @@ class FaParser {
           valueEnd = close + 1;
         }
       } else {
+        // Bare values may contain several whitespace-separated tokens
+        // (blendFunc, tcMod, deformVertexes, etc.). Stop at an inline brace,
+        // a whitespace-preceded `//` comment, or the end of the line.
         const valueStart = k;
-        while (valueEnd < this.text.length && !isHorizontalWhitespace(this.text[valueEnd])
-          && this.text[valueEnd] !== "\n" && this.text[valueEnd] !== "\r"
-          && this.text[valueEnd] !== "{" && this.text[valueEnd] !== "}") valueEnd++;
+        const contentEnd = this.lineEnd(k).contentEnd;
+        while (valueEnd < contentEnd) {
+          const ch = this.text[valueEnd];
+          if (ch === "{" || ch === "}") break;
+          if (ch === "/" && this.text[valueEnd + 1] === "/" && valueEnd > valueStart
+            && isHorizontalWhitespace(this.text[valueEnd - 1])) break;
+          valueEnd++;
+        }
+        while (valueEnd > valueStart && isHorizontalWhitespace(this.text[valueEnd - 1])) valueEnd--;
         value = this.text.slice(valueStart, valueEnd);
       }
 
@@ -232,8 +241,10 @@ class FaParser {
         continue;
       }
 
-      const suffix = this.text.slice(afterValue, this.endOfLine(afterValue));
-      this.advanceTo(afterValue + suffix.length);
+      // A closing brace on the same line belongs to the block, not this value.
+      const suffixEnd = this.text[t] === "}" ? t : this.endOfLine(afterValue);
+      const suffix = this.text.slice(afterValue, suffixEnd);
+      this.advanceTo(suffixEnd);
       const token: FaKeyValueToken = createKeyValueToken({
         line: startLine, leadingWhitespace, keyQuoted, key, keyHasClosingQuote, keySeparator,
         hasValue: true, valueQuoted, value, hasClosingQuote, suffix,
