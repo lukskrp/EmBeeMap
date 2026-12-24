@@ -7,6 +7,8 @@ import type { TeamConfig } from "../types/teamconfig";
 import type { IcarusScript } from "../types/icarus";
 import type { Preset } from "../types/presets";
 import type { GeneratedSky } from "../types/sky";
+import type { GameFilesMap } from "../types/gameData";
+import { normalizeAuthoredGameFiles } from "./gameData/persistence";
 import type { LayerId } from "./layers";
 
 export const PROJECT_FILE_VERSION = 1;
@@ -67,6 +69,8 @@ export interface ProjectFile {
   stamps?: Record<string, StampDef>;
   /** AI/procedural skybox recipes (bytes derived at pack time). Optional for back-compat. */
   generatedSkies?: GeneratedSky[];
+  /** Authored/imported game text documents (FA classes, teams, etc.). Optional for back-compat. */
+  gameFiles?: GameFilesMap;
   /** Editor-only state (never exported to game files). Optional for back-compat. */
   editor?: EditorState;
 }
@@ -85,6 +89,7 @@ export interface ProjectSnapshot {
   /** Saved stamps (Place tab library). Optional for back-compat. */
   stamps?: Record<string, StampDef>;
   generatedSkies?: GeneratedSky[];
+  gameFiles?: GameFilesMap;
   editor?: EditorState;
 }
 
@@ -156,6 +161,13 @@ export function parseProjectFile(text: string): ProjectFile {
       if (typeof g["name"] !== "string" || typeof g["description"] !== "string" || !g["palette"] || typeof g["seed"] !== "number") {
         throw new Error('project file has malformed "generatedSkies" entry');
       }
+    }
+  }
+  if (p["gameFiles"] !== undefined) {
+    try {
+      p["gameFiles"] = normalizeAuthoredGameFiles(p["gameFiles"]);
+    } catch (e) {
+      throw new Error(`project file has malformed "gameFiles": ${e instanceof Error ? e.message : String(e)}`);
     }
   }
   if (p["editor"] !== undefined) {

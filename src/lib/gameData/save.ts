@@ -6,6 +6,46 @@ import type { GameFile } from "./gameFile";
 import { writeGameTextFile } from "./native";
 import { normalizeGamePath, type GameTextWrite } from "./profile";
 
+export interface GameFileChangeSummary {
+  path: string;
+  changed: boolean;
+  originalBytes: number;
+  currentBytes: number;
+  byteDelta: number;
+}
+
+export interface GameFileChangeTotals {
+  changed: number;
+  unchanged: number;
+  originalBytes: number;
+  currentBytes: number;
+  items: GameFileChangeSummary[];
+}
+
+/** Compare a loaded file's original and current encoded sizes. */
+export function summarizeGameFileChange(file: GameFile): GameFileChangeSummary {
+  const currentBytes = file.toBytes().length;
+  return {
+    path: file.virtualPath,
+    changed: file.hasPendingEdits,
+    originalBytes: file.originalBytes.length,
+    currentBytes,
+    byteDelta: currentBytes - file.originalBytes.length,
+  };
+}
+
+/** Aggregate changed/unchanged byte counts for a save report. */
+export function summarizeGameFileChanges(files: GameFile[]): GameFileChangeTotals {
+  const items = files.map(summarizeGameFileChange);
+  return {
+    changed: items.filter(i => i.changed).length,
+    unchanged: items.filter(i => !i.changed).length,
+    originalBytes: items.reduce((n, i) => n + i.originalBytes, 0),
+    currentBytes: items.reduce((n, i) => n + i.currentBytes, 0),
+    items,
+  };
+}
+
 function samePath(a: string, b: string): boolean {
   const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   return norm(a) === norm(b);

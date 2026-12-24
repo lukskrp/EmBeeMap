@@ -21,6 +21,12 @@ import { skyPackFiles } from "./sky";
 import { icePackFiles, mapUsesIce } from "./ice";
 import { safeSkyName } from "../types/sky";
 import type { GeneratedSky } from "../types/sky";
+import type { AuthoredGameFile, GameFilesMap } from "../types/gameData";
+import { authoredToBytes } from "./gameData/persistence";
+import { extensionOf, RECOGNIZED_TEXT_EXTENSIONS, validateGamePath } from "./gameData/profile";
+import { GameFile } from "./gameData/gameFile";
+import { BUILTIN_TEMPLATE_REGISTRY } from "./gameData/registry";
+import { buildDependencyGraph, buildPackReadiness } from "./gameData/links";
 
 export interface PackExtra {
   /** GameData-relative path, e.g. "scripts/myscript.ibi" or "gfx/mp/mplevels/mymap/layout.jpg" */
@@ -45,6 +51,12 @@ export interface PackOptions {
   audioFiles?: PackExtra[];
   /** AI/procedural skies: shader + cubemap TGA are derived from their recipes. */
   generatedSkies?: GeneratedSky[];
+  /** Authored/imported game text documents stored in the project, keyed by virtual path. */
+  gameFiles?: GameFilesMap;
+  /** Class names known to be provided by the configured game install. When supplied, unresolved class refs become errors. */
+  gameInstallClasses?: string[];
+  /** Team names known to be provided by the configured game install. */
+  gameInstallTeams?: string[];
 }
 
 export interface PackManifestItem {
@@ -86,16 +98,59 @@ export function buildPack(
     entries[path] = bytes;
     manifest.push({ path, bytes: bytes.length, source, note });
   };
+  const generatedPaths = new Map<string, string>();
+  const putGenerated = (path: string, data: Uint8Array | string, note?: string) => {
+    put(path, data, "generated", note);
+    generatedPaths.set(path.toLowerCase(), path);
+  };
+
+  // Validate authored game text documents once and index them case-insensitively.
+  const authored = new Map<string, { path: string; record: AuthoredGameFile }>();
+  for (const [rawPath, record] of Object.entries(opts.gameFiles ?? {})) {
+    const pathCheck = validateGamePath(rawPath);
+    if (!pathCheck.ok) {
+      errors.push(`authored game file "${rawPath}": ${pathCheck.error}`);
+      continue;
+    }
+    const cleanPath = pathCheck.path!;
+    const recordCheck = validateGamePath(record.path);
+    if (!recordCheck.ok || recordCheck.path!.toLowerCase() !== cleanPath.toLowerCase()) {
+      errors.push(`authored game file "${cleanPath}": record path "${record.path}" does not match`);
+      continue;
+    }
+    const lower = cleanPath.toLowerCase();
+    if (authored.has(lower)) {
+      errors.push(`authored game file "${cleanPath}": duplicate path differing only by case`);
+      continue;
+    }
+    authored.set(lower, { path: cleanPath, record });
+  }
+  const consumedAuthored = new Set<string>();
 
   const siegeRes = exportSiege(siege);
   errors.push(...siegeRes.errors);
   warnings.push(...siegeRes.warnings);
-  put(`maps/${siege.mapName}.siege`, siegeRes.text, "generated");
+  putGenerated(`maps/${siege.mapName}.siege`, siegeRes.text);
 
-  put(`scripts/${siege.mapName}.arena`, arenaText(siege.mapName, opts.arenaLongName || siege.mapName, opts.arenaType || "MB", opts.arenaFraglimit), "generated");
+  putGenerated(`scripts/${siege.mapName}.arena`, arenaText(siege.mapName, opts.arenaLongName || siege.mapName, opts.arenaType || "MB", opts.arenaFraglimit));
 
   const useTeams = [siege.blocks[siege.teams.team1]?.UseTeam, siege.blocks[siege.teams.team2]?.UseTeam].filter(Boolean) as string[];
   for (const ut of new Set(useTeams)) {
+    const teamPath = `ext_data/mb2/teamconfig/${ut}.mbtc`;
+    const teamLower = teamPath.toLowerCase();
+    const authoredTeam = authored.get(teamLower);
+    if (authoredTeam) {
+      consumedAuthored.add(teamLower);
+      try {
+        put(teamPath, authoredToBytes(authoredTeam.record), "attached",
+          "authored .mbtc override (generated team config skipped)");
+      } catch (e) {
+        errors.push(`authored game file "${teamPath}": ${e instanceof Error ? e.message : String(e)}`);
+        continue;
+      }
+      warnings.push(`UseTeam "${ut}": using authored ${teamPath} instead of the generated team config`);
+      continue;
+    }
     const cfg = teamConfigs[ut];
     if (!cfg) {
       errors.push(`UseTeam "${ut}" has no team config (create it in the Teams tab)`);
@@ -104,7 +159,7 @@ export function buildPack(
     const res = serializeMbtc(cfg);
     errors.push(...res.errors);
     warnings.push(...res.warnings);
-    put(`ext_data/mb2/teamconfig/${ut}.mbtc`, res.text, "generated");
+    putGenerated(teamPath, res.text);
   }
 
   for (const sky of opts.generatedSkies ?? []) {
@@ -112,23 +167,23 @@ export function buildPack(
       errors.push(`generated sky "${sky.name}": bad shader name`);
       continue;
     }
-    for (const f of skyPackFiles(sky)) put(f.path, f.data, "generated", `AI sky: ${sky.description}`);
+    for (const f of skyPackFiles(sky)) putGenerated(f.path, f.data, `AI sky: ${sky.description}`);
   }
 
   // Ice surface: the slick shader + generated pixels ride the pack whenever a
   // face carries the surface (world or brush-entity). Engine reads `shaders/`.
   if (mapUsesIce(mapDoc)) {
-    for (const f of icePackFiles()) put(f.path, f.data, "generated", "ice surface: surfaceparm slick (slippery)");
+    for (const f of icePackFiles()) putGenerated(f.path, f.data, "ice surface: surfaceparm slick (slippery)");
   }
 
   for (const s of opts.icarus ?? []) {
     if (!/^[A-Za-z0-9_/-]+$/.test(s.name)) { errors.push(`script "${s.name}": bad name (use [A-Za-z0-9_/-])`); continue; }
-    put(`scripts/${s.name}.eib`, exportBlueprint(s), "generated", "ICARUS blueprint — compile via BehavEd/IBIze");
-    put(`scripts/${s.name}.txt`, exportGuide(s), "generated", "BehavEd recreation guide");
+    putGenerated(`scripts/${s.name}.eib`, exportBlueprint(s), "ICARUS blueprint — compile via BehavEd/IBIze");
+    putGenerated(`scripts/${s.name}.txt`, exportGuide(s), "BehavEd recreation guide");
   }
 
   if (opts.includeMapSource) {
-    put(`maps/${mapDoc.mapName}.map`, serializeMap(mapDoc), "generated", "source (optional; not needed by clients)");
+    putGenerated(`maps/${mapDoc.mapName}.map`, serializeMap(mapDoc), "source (optional; not needed by clients)");
   }
 
   // D4: bot routes ride along as a generated text sidecar (JKA .wnt format).
@@ -140,7 +195,7 @@ export function buildPack(
     if (bytes.length > WAYPOINT_EXPORT_LIMIT) {
       warnings.push(`botroutes/${siege.mapName}.wnt would exceed the 512KB game read limit — excluded from pack`);
     } else {
-      put(`botroutes/${siege.mapName}.wnt`, bytes, "generated", "bot routes (JKA .wnt; inert in MB2)");
+      putGenerated(`botroutes/${siege.mapName}.wnt`, bytes, "bot routes (JKA .wnt; inert in MB2)");
     }
   }
 
@@ -149,6 +204,25 @@ export function buildPack(
     put(`maps/${siege.mapName}.bsp`, opts.bsp.data, "attached", "compile output (required for clients)");
   } else {
     warnings.push("no .bsp attached — compile first, then attach the .bsp (clients cannot load the map without it)");
+  }
+
+  // Authored game documents: exact bytes, included once, never silently replacing
+  // generated content. Team-config overrides were already emitted above.
+  for (const [lower, item] of authored) {
+    if (consumedAuthored.has(lower)) continue;
+    if (generatedPaths.has(lower)) {
+      errors.push(`authored game file "${item.path}" collides with generated pack path "${generatedPaths.get(lower)}"`);
+      continue;
+    }
+    if (Object.keys(entries).some(k => k.toLowerCase() === lower)) {
+      errors.push(`authored game file "${item.path}": duplicate path in pack`);
+      continue;
+    }
+    try {
+      put(item.path, authoredToBytes(item.record), "attached", "authored game file");
+    } catch (e) {
+      errors.push(`authored game file "${item.path}": ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   const seen = new Set(Object.keys(entries).map((k) => k.toLowerCase()));
@@ -179,6 +253,38 @@ export function buildPack(
     if (seen.has(clean.toLowerCase())) continue; // same file referenced twice, or explicit extra wins
     seen.add(clean.toLowerCase());
     put(clean, ex.data, "attached", "auto from scenario audio");
+  }
+
+  // Check authored FA reference chains against the final pack contents.
+  // When game-install classes/teams are explicitly configured, missing
+  // references are errors; otherwise they stay visible warnings.
+  if (authored.size > 0 || opts.gameInstallClasses !== undefined || opts.gameInstallTeams !== undefined) {
+    const textFiles: GameFile[] = [];
+    for (const [path, data] of Object.entries(entries)) {
+      const ext = extensionOf(path);
+      if (!(RECOGNIZED_TEXT_EXTENSIONS as readonly string[]).includes(ext)) continue;
+      const template = BUILTIN_TEMPLATE_REGISTRY.getByExtension(ext);
+      if (!template) continue;
+      textFiles.push(new GameFile({
+        virtualPath: path,
+        source: { kind: "pk3", pk3: "pack", entry: path },
+        bytes: data,
+        template,
+      }));
+    }
+    const graph = buildDependencyGraph(textFiles);
+    const readiness = buildPackReadiness(graph, {
+      ...(opts.gameInstallClasses !== undefined ? { gameClasses: opts.gameInstallClasses } : {}),
+      ...(opts.gameInstallTeams !== undefined ? { gameTeams: opts.gameInstallTeams } : {}),
+    });
+    const strict = opts.gameInstallClasses !== undefined || opts.gameInstallTeams !== undefined;
+    for (const blocker of readiness.blockers) {
+      if (strict) errors.push(blocker.message);
+      else warnings.push(`${blocker.message} (not in pack; mark it as provided by the game install or include the file)`);
+    }
+    for (const warning of readiness.warnings) {
+      if (!warnings.includes(warning.message)) warnings.push(warning.message);
+    }
   }
   return { entries, manifest, errors, warnings };
 }

@@ -74,6 +74,7 @@ export function packProjectOp(proj: LoadedProject, a: PackProjectArgs): Envelope
     presetFiles: builtinPresetFiles(),
     modelFiles: [],
     generatedSkies: f.generatedSkies ?? [],
+    gameFiles: f.gameFiles ?? {},
   });
   if (build.errors.length) {
     return fail("VALIDATION", `pack blocked: ${build.errors.join("; ")}`, {

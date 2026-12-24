@@ -81,6 +81,8 @@ export interface SimState {
 }
 import { createDefaultTeamConfig } from "./lib/mbtc";
 import type { GeneratedSky } from "./types/sky";
+import type { AuthoredGameFile, GameFilesMap } from "./types/gameData";
+import { normalizeAuthoredGameFile, normalizeAuthoredGameFiles } from "./lib/gameData/persistence";
 import { buildSampleMap, buildSampleSiege } from "./lib/sample";
 
 /** Toolbox tab ids (aside panel). */
@@ -401,6 +403,11 @@ interface ProjectState {
   addScript: (name: string) => void;
   updateScript: (name: string, patch: Partial<IcarusScript>) => void;
   deleteScript: (name: string) => void;
+  /** Authored/imported game text documents, keyed by normalized game-relative path. */
+  gameFiles: GameFilesMap;
+  setGameFiles: (files: GameFilesMap) => void;
+  setGameFile: (file: AuthoredGameFile) => void;
+  removeGameFile: (path: string) => void;
   loadProject: (p: ProjectFile) => void;
   addEntity: (classname: string) => void;
   deleteEntity: (id: string) => void;
@@ -509,6 +516,7 @@ interface DocSnapshot {
   siege: SiegeDef;
   teamConfigs: Record<string, TeamConfig>;
   icarusScripts: IcarusScript[];
+  gameFiles: GameFilesMap;
   presets: Preset[];
   generatedSkies: GeneratedSky[];
   modelPack: Record<string, boolean>;
@@ -533,7 +541,7 @@ let bookmarkCycleIdx = -1;
 function docSnapshot(s: ProjectState): DocSnapshot {
   return {
     mapDoc: s.mapDoc, siege: s.siege, teamConfigs: s.teamConfigs,
-    icarusScripts: s.icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
+    icarusScripts: s.icarusScripts, gameFiles: s.gameFiles, presets: s.presets, generatedSkies: s.generatedSkies,
     modelPack: s.modelPack, audioPack: s.audioPack, stamps: s.stamps,
     groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc
   };
@@ -577,6 +585,7 @@ export const useProject = create<ProjectState>((set) => ({
     [initialSiege.blocks[initialSiege.teams.team2].UseTeam]:
       createDefaultTeamConfig(initialSiege.blocks[initialSiege.teams.team2].UseTeam, initialSiege.teams.team2, 2)
   },
+  gameFiles: {},
   assetRoots: [],
   assetVersion: 0,
   paintTexture: null,
@@ -1324,7 +1333,7 @@ export const useProject = create<ProjectState>((set) => ({
     const st = useProject.getState();
     const text = serializeProject({
       mapDoc: st.mapDoc, siege: st.siege, teamConfigs: st.teamConfigs,
-      icarusScripts: st.icarusScripts, presets: st.presets, generatedSkies: st.generatedSkies,
+      icarusScripts: st.icarusScripts, gameFiles: st.gameFiles, presets: st.presets, generatedSkies: st.generatedSkies,
       modelPack: st.modelPack, audioPack: st.audioPack, selections: st.selections, stamps: st.stamps,
       editor: { layers: st.layers, groups: st.groups, brushTint: st.brushTint, brushSrc: st.brushSrc, referenceImages: st.referenceNames },
     });
@@ -1538,6 +1547,7 @@ export const useProject = create<ProjectState>((set) => ({
       siege: p.siege,
       teamConfigs: p.teamConfigs,
       icarusScripts: p.icarusScripts,
+      gameFiles: p.gameFiles ? normalizeAuthoredGameFiles(p.gameFiles) : {},
       presets: Array.isArray(p.presets) && p.presets.length > 0 ? p.presets as Preset[] : [...kashyyykPresets(), ...embeemapPresets()],
       modelPack: (p.modelPack && typeof p.modelPack === "object" && !Array.isArray(p.modelPack))
         ? Object.fromEntries(Object.entries(p.modelPack).filter(([, v]) => typeof v === "boolean")) as Record<string, boolean>
@@ -1803,7 +1813,7 @@ export const useProject = create<ProjectState>((set) => ({
     const clean = (`playtest-${st.mapDoc.mapName}`.replace(/[^A-Za-z0-9_-]/g, "") || "playtest-map").slice(0, 48);
     const text = serializeProject({
       mapDoc: doc, siege: st.siege, teamConfigs: st.teamConfigs,
-      icarusScripts: st.icarusScripts, presets: st.presets, generatedSkies: st.generatedSkies,
+      icarusScripts: st.icarusScripts, gameFiles: st.gameFiles, presets: st.presets, generatedSkies: st.generatedSkies,
       modelPack: st.modelPack, audioPack: st.audioPack, selections: st.selections, stamps: st.stamps,
       editor: { layers: st.layers, groups: st.groups, brushTint: st.brushTint, brushSrc: st.brushSrc, referenceImages: st.referenceNames },
     });
@@ -2189,6 +2199,19 @@ export const useProject = create<ProjectState>((set) => ({
       : { teamConfigs: { ...st.teamConfigs, [fileName]: createDefaultTeamConfig(fileName, displayName, side) } }),
   updateTeamConfig: (fileName, cfg) =>
     set((st) => ({ teamConfigs: { ...st.teamConfigs, [fileName]: cfg } })),
+  setGameFiles: (files) => set(() => ({ gameFiles: normalizeAuthoredGameFiles(files) })),
+  setGameFile: (file) => set((st) => {
+    const clean = normalizeAuthoredGameFile(file);
+    return { gameFiles: { ...st.gameFiles, [clean.path]: clean } };
+  }),
+  removeGameFile: (path) => set((st) => {
+    const wanted = path.replace(/\\/g, "/").toLowerCase();
+    const key = Object.keys(st.gameFiles).find(k => k.toLowerCase() === wanted);
+    if (!key) return st;
+    const next = { ...st.gameFiles };
+    delete next[key];
+    return { gameFiles: next };
+  }),
   undoDepth: 0,
   redoDepth: 0,
   undo: () => {
@@ -2200,6 +2223,7 @@ export const useProject = create<ProjectState>((set) => ({
     set({
       mapDoc: entry.snapshot.mapDoc, siege: entry.snapshot.siege,
       teamConfigs: entry.snapshot.teamConfigs, icarusScripts: entry.snapshot.icarusScripts,
+      gameFiles: entry.snapshot.gameFiles ?? {},
       presets: entry.snapshot.presets, generatedSkies: entry.snapshot.generatedSkies, groups: entry.snapshot.groups,
       modelPack: entry.snapshot.modelPack ?? {}, audioPack: entry.snapshot.audioPack ?? {}, stamps: entry.snapshot.stamps ?? {},
       brushTint: entry.snapshot.brushTint, brushSrc: entry.snapshot.brushSrc,
@@ -2217,6 +2241,7 @@ export const useProject = create<ProjectState>((set) => ({
     set({
       mapDoc: entry.snapshot.mapDoc, siege: entry.snapshot.siege,
       teamConfigs: entry.snapshot.teamConfigs, icarusScripts: entry.snapshot.icarusScripts,
+      gameFiles: entry.snapshot.gameFiles ?? {},
       presets: entry.snapshot.presets, generatedSkies: entry.snapshot.generatedSkies, groups: entry.snapshot.groups,
       modelPack: entry.snapshot.modelPack ?? {}, audioPack: entry.snapshot.audioPack ?? {}, stamps: entry.snapshot.stamps ?? {},
       brushTint: entry.snapshot.brushTint, brushSrc: entry.snapshot.brushSrc,
@@ -2239,6 +2264,7 @@ useProject.subscribe((s, prev) => {
   if (historySuppressOnce) { historySuppressOnce = false; return; }
   const changed = s.mapDoc !== prev.mapDoc || s.siege !== prev.siege ||
     s.teamConfigs !== prev.teamConfigs || s.icarusScripts !== prev.icarusScripts ||
+    s.gameFiles !== prev.gameFiles ||
     s.presets !== prev.presets || s.stamps !== prev.stamps || s.groups !== prev.groups || s.brushTint !== prev.brushTint ||
     s.brushSrc !== prev.brushSrc;
   if (!changed) return;

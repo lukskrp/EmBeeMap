@@ -859,3 +859,72 @@ Implemented in `src/lib/gameData/links.ts`:
   - `cwbf_clone.mbtc` → map `by_tcw_swgeek`;
   - `buildPackReadiness` reported no blockers (`ready: true`) and recorded
     missing asset references as warnings only.
+
+## 23. Phase 7 delivery record
+
+### Persistence
+
+- `src/types/gameData.ts` — `AuthoredGameFile` and `GameFilesMap`.
+- `src/lib/projectFile.ts`:
+  - `ProjectFile.gameFiles` and `ProjectSnapshot.gameFiles` are optional; version
+    stays `1`, so legacy project files load unchanged.
+  - `parseProjectFile()` validates and normalizes `gameFiles` through
+    `normalizeAuthoredGameFiles()`.
+- `src/lib/gameData/persistence.ts`:
+  - `normalizeAuthoredGameFile()` / `normalizeAuthoredGameFiles()` validate
+    encoding, BOM, text, origin, path safety, key/path agreement and
+    case-insensitive duplicates.
+  - `authoredToBytes()` encodes with stored encoding/BOM.
+  - `authoredToGameFile()` / `authoredMapToGameFiles()` build runtime `GameFile`
+    objects with their templates.
+  - `gameFileToAuthored()` / `gameFilesToAuthored()` capture the current edited
+    text for project saving.
+- `src/store.ts`:
+  - new `gameFiles: GameFilesMap` slice and actions `setGameFiles`,
+    `setGameFile`, `removeGameFile`;
+  - `gameFiles` is included in `DocSnapshot`, undo/redo, the journal change
+    listener, `loadProject`, snapshots, playtest copies and autosave via
+    `projectSnapshot()` in `App.tsx`.
+
+### Pack integration
+
+- `src/lib/pack.ts`:
+  - `PackOptions.gameFiles` accepts authored records keyed by virtual path;
+    `gameInstallClasses` and `gameInstallTeams` optionally declare classes/teams
+    supplied by the game install.
+  - Generated paths are tracked. Generated `.mbtc` is emitted unless an authored
+    record exists at `ext_data/mb2/teamconfig/<UseTeam>.mbtc`; then the authored
+    bytes win and a warning is emitted (`using authored ... instead of the
+    generated team config`). A manifest note records
+    `authored .mbtc override (generated team config skipped)`.
+  - Authored `.mbch`, `.scl`, shader and other game text are included exactly
+    once with their exact encoded bytes.
+  - An authored path that collides with a generated path is an error; case-only
+    authored duplicates are errors; no generated content is silently overwritten.
+  - After assembling the pack, authored reference chains are checked with the
+    Phase 6 dependency graph. Missing class/team references are errors when
+    `gameInstallClasses`/`gameInstallTeams` are supplied; otherwise they are
+    warnings. Missing asset references and shadowing remain warnings.
+  - `usePackBuild.ts` and MCP `pack-project` pass the project's `gameFiles` into
+    `buildPack`.
+- `src/lib/gameData/save.ts`:
+  - `summarizeGameFileChange()` and `summarizeGameFileChanges()` report
+    changed/unchanged counts and original/current encoded byte counts;
+    `write_gametext_file` returns the written byte count and SHA-256.
+  - Existing `mergeIntoNewPk3()` and `savePk3EditsAsNewPk3()` keep source PK3
+    bytes untouched and refuse writing edited files into the source archive.
+
+### Acceptance evidence
+
+- `faPersistence.test.ts` (5 tests): project round-trip, legacy project
+  compatibility, malformed/escaping/mismatched/case-duplicate rejection,
+  GameFile ↔ record byte-exact conversion and change summaries, plus store
+  load/undo/redo/remove behavior.
+- `faPack.test.ts` (4 tests): authored team override + authored `.mbch`
+  inclusion, authored override without a generated TeamConfig, generated-path
+  collision and case-duplicate rejection, and missing-class warning versus
+  strict error versus game-install-provided acceptance.
+- Full suite: **113 files, 889 passed, 4 skipped**.
+- App and MCP TypeScript checks, production build, smoke test and
+  `npx tauri build --debug`: passed.
+- Locked q3map2 SHA-256 unchanged.

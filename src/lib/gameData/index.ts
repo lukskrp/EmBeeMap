@@ -18,3 +18,4 @@ export * from "./power";
 export * from "./resources";
 export * from "./description";
 export * from "./validation";
+export * from "./persistence";

@@ -222,7 +222,7 @@ export default function App() {
   const projectSnapshot = () => {
     const s = useProject.getState();
     return {
-      mapDoc, siege, teamConfigs, icarusScripts, presets: s.presets, generatedSkies: s.generatedSkies,
+      mapDoc, siege, teamConfigs, icarusScripts, gameFiles: s.gameFiles, presets: s.presets, generatedSkies: s.generatedSkies,
       modelPack: s.modelPack, audioPack: s.audioPack, selections: s.selections, stamps: s.stamps,
       editor: { layers, groups: s.groups, brushTint: s.brushTint, brushSrc: s.brushSrc, referenceImages: s.referenceNames }
     };
