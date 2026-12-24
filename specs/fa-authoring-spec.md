@@ -541,9 +541,10 @@ Implemented in `src/lib/gameData/`:
   registered, one per in-scope extension: `mbch`, `mbtc`, `siege`, `scl`,
   `team`, `npc`, `sab`, `veh`, `vwp`, `jkb`, `shader`, `wpn`, `itm`, `efx`,
   `ent`, `dat`, `cfg`, `txt`.
-- `templates/mbch.json` — 184 top-level field definitions plus expanded
-  numbered families (models/skins/colours/sabers 1–20, custom specs 1–3,
-  `c_att_*` 0–44), `WeaponInfo` (87 fields), `ForceInfo` (16 fields),
+- `templates/mbch.json` — 191 top-level field definitions (184 at Phase 2
+  plus seven Phase 5 additions) plus expanded numbered families
+  (models/skins/colours/sabers 1–20, custom specs 1–3, `c_att_*` 0–44),
+  `WeaponInfo` (87 fields), `ForceInfo` (16 fields),
   dynamic `WP_*Flags` / `AB_*Flags` fields, and sections. All 166 literal keys
   read by `BG_SiegeParseClassFile`, all literal `ParseWeaponOverrides` keys and
   all literal `ParseForceOverrides` keys are represented.
@@ -667,13 +668,13 @@ Asset entries indexed by scans are limited to model/skin files under
 
 | Format | Entry type | Typed fields | Mode |
 |---|---|---:|---|
-| `.mbch` | file | 184 + expanded | Typed FA class |
+| `.mbch` | file | 191 + expanded | Typed FA class |
 | `.mbtc` | file | 7 | Typed team/class roster |
 | `.siege` | file | 13 | Typed siege/objectives |
 | `.scl` | file | 22 | Typed JA siege class |
 | `.team` | file | 3 | Typed JA siege team |
-| `.npc` | block | 29 | Typed block entries |
-| `.sab` | block | 27 | Typed block entries |
+| `.npc` | block | 45 | Typed block entries |
+| `.sab` | block | 37 | Typed block entries |
 | `.veh` | block | 15 | Typed block entries |
 | `.vwp` | block | 13 | Typed block entries |
 | `.jkb` | file | 12 | Typed bot personality |
@@ -709,3 +710,89 @@ Asset entries indexed by scans are limited to model/skin files under
   `.sab` 2, `.jkb` 1, `.shader` 16, `.cfg` 19, `.txt` 1).
 - The earlier raw-corpus scan of 10,052 MBII/base text entries still round-trips
   with 0 failures after the multi-token bare-value parser improvement.
+
+## 21. Phase 5 delivery record
+
+### Implemented modules
+
+- `src/lib/gameData/diagnostics.ts` — `GameDataDiagnostic` shape, severity,
+  stable sorting, summary counts, formatting and blocking-error helper.
+- `src/lib/gameData/validation.ts` — `validateGameFile()` and
+  `validateGameFiles()`:
+  - emits parser syntax codes `FA001`, `FA002`, `FA003`, plus `FA004` for a
+    known key with no value at the end of a scope;
+  - validates every scalar template field for `FD001`–`FD012`: integer, float,
+    boolean, enum, enum flags, enum levels, bitmask, vector3, duplicate keys,
+    duplicate blocks, required values, double quotes, min/max bounds;
+  - validates engine byte limits `FL001`–`FL004` (file, block, value and
+    near-limit warnings), required `WeaponInfo`/`ForceInfo` children, required
+    team/subclass slots and required JA `.scl` fields;
+  - checks `FG001` custom-build name/rank pairs, `FG002` unbound class specials,
+    `FG003` over-budget point-buy, `FG004` unknown explicit resource and
+    optional `FG010` description comparison;
+  - skips template/type diagnostics for `rawOnly` formats while still reporting
+    syntax diagnostics and preserving bytes.
+- `src/lib/gameData/specials.ts`:
+  - `ATTRIBUTE_SPECIAL_BINDINGS`: reverse of `attributeForSpecial[]` from
+    `g_client.c` (61 bindings across 58 attributes);
+  - `DEFAULT_CLASS_SPECIALS`: the four special slots per `MBClass` from
+    `classData[]` in `bg_misc.c`;
+  - `grantedAttributeMap()`, `resolveBoundSpecials()`, `findUnboundSpecials()`.
+- `src/lib/gameData/power.ts`:
+  - `computePointBuy()`: `mbPoints`, 45 custom slots, `hasCustomSpec` archetype
+    count, max spend from `c_att_ranks_N`, remaining points, slots used and
+    `overBudget`;
+  - `computeHeuristicPower()` / `computePowerEstimate()`: twelve weighted
+    components with `DEFAULT_POWER_PROFILE` (tunable caps/weights/default levels)
+    returning the rounded score and per-component breakdown.
+- `src/lib/gameData/resources.ts`:
+  - `DEFAULT_CLASS_RESOURCES` from `bg_misc.c classData[]`;
+  - `calculateResourceRegeneration()`: resource resolution order (class default
+    → attribute overrides → explicit `resource` key), `resourceLevel` from
+    recharge/fury/stamina attributes, and state rates for resting,
+    firing-resting, firing-running, low power, meditating and out of combat:
+    - Force: `1000 / (150 / forceregen)` per second, meditation 3× after 6 s;
+    - Energy: 5/s (200 ms interval);
+    - Battery: `boost = level + 1`, firing drain 2 at level 3 else 3, running
+      drain 3, low-power recharge 2× boost;
+    - Rage: 0 resting, −1/s out of combat (raging drain is −8/s in game);
+    - Stamina: `2*level+3` resting, `level+2` running;
+    - Fuel: `level`/s; Supply: 6/s; Deka Shield/Durability/Agility: 0;
+  - extra `resourceRegenAmount / resourceRegenRate` (and ranked variants)
+    reported as `customRegenPerSecond`.
+- `src/lib/gameData/description.ts`:
+  - `extractExistingLore()` reads the text after the last `Details:` line;
+  - `generateClassDescription()` deterministically builds name, Weapons,
+    Force Attributes, Attributes, Balance, Inventory, Abilities and preserved
+    Details sections; replaces double quotes with single quotes.
+- Template corrections made against real MB2/JA assets:
+  - `.mbch`: `forceregen` float; `sabercolor`/`saber2color` float 0..6;
+    `saberstyle` enumFlags; added `skin_` and jetpack fields; `forcepowers`
+    accepts standalone `FP_ALL`;
+  - `.scl`: `weapons` required; `FP_ALL` accepted; saber fields corrected;
+  - `.mbtc`: `TimePeriod` is a bitmask;
+  - `.sab`: `saberColor*` strings, extra real fields (`numBlades`, `maxChain`,
+    etc.);
+  - `.npc`: `saberStyle` string, added sound/speed/dismember/force fields plus
+    dynamic `FP_*` fields;
+  - `.shader`: added dynamic `q3map_*` / `qer_*` directives;
+  - `.jkb`: `turnspeed` / `turnspeed_combat` floats;
+  - enum `attributes`: added `MB_RES_ENERGY`, `MB_RES_STAMINA`, `MB_RES_RAGE`,
+    `MB_RES_BATTERY` from `bg_public.h MBAttribute_t`.
+
+### Acceptance evidence
+
+- `faValidation.test.ts`: 18 tests passed, including exact manifest diagnostics
+  for all 26 fixtures, field-type codes, limits, required children, custom
+  build/specials/resource diagnostics, diagnostic summaries.
+- `faCalculations.test.ts`: 13 tests passed for point-buy, heuristic power,
+  all resource profiles, granted attributes, special bindings and description
+  generation.
+- Full suite: **110 files, 870 passed, 4 skipped**.
+- Optional Example_PK3 validation (read-only, 85 recognized files / 198 entries)
+  reports 17 errors and 16 warnings: strictly flagged legacy/current-source
+  mismatches (`WP_BLASTER_PISTOL`, `WP_CLONERIFLE`, `WP_PISTOL`, `CFL_MIRALUKA`,
+  `CFL_ICETHROWER`, `EAS_HI_MELEE`, `SS_LIGHT`, attribute levels outside 1..5)
+  plus `FG002` special binding warnings. This demonstrates validation is active
+  on real assets rather than silently accepting them; no files were modified.
+- Locked q3map2 SHA-256 unchanged.

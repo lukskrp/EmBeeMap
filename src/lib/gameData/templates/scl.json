@@ -79,7 +79,8 @@
       "label": "Weapons",
       "type": "enumFlags",
       "enumRef": "weapons",
-      "multi": true
+      "multi": true,
+      "required": true
     },
     {
       "field": "holdables",
@@ -102,7 +103,10 @@
       "enumRef": "force_powers",
       "minLevel": 0,
       "maxLevel": 5,
-      "multi": true
+      "multi": true,
+      "standaloneValues": [
+        "FP_ALL"
+      ]
     },
     {
       "field": "forcealignment",
@@ -124,20 +128,25 @@
     {
       "field": "sabercolor",
       "label": "Sabercolor",
-      "type": "enum",
-      "enumRef": "saber_colors"
+      "type": "float",
+      "enumRef": "saber_colors",
+      "min": 0,
+      "max": 6
     },
     {
       "field": "saber2color",
       "label": "Saber2color",
-      "type": "enum",
-      "enumRef": "saber_colors"
+      "type": "float",
+      "enumRef": "saber_colors",
+      "min": 0,
+      "max": 6
     },
     {
       "field": "saberstyle",
       "label": "Saberstyle",
-      "type": "enum",
-      "enumRef": "saber_styles"
+      "type": "enumFlags",
+      "enumRef": "saber_styles",
+      "multi": true
     },
     {
       "field": "classflags",

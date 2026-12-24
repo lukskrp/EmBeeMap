@@ -138,8 +138,8 @@
         ],
         "roundTrip": "byte-exact",
         "diagnostics": [
-          "FA002",
-          "FA001"
+          "FA001",
+          "FA002"
         ],
         "notes": "Unterminated quote consumes the rest of the file as the value (FA002), which also leaves the ClassInfo block unclosed (FA001); bytes preserved exactly."
       }

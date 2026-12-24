@@ -137,20 +137,25 @@
     {
       "field": "sabercolor",
       "label": "Sabercolor",
-      "type": "enum",
-      "enumRef": "saber_colors"
+      "type": "float",
+      "enumRef": "saber_colors",
+      "min": 0,
+      "max": 6
     },
     {
       "field": "saber2color",
       "label": "Saber2color",
-      "type": "enum",
-      "enumRef": "saber_colors"
+      "type": "float",
+      "enumRef": "saber_colors",
+      "min": 0,
+      "max": 6
     },
     {
       "field": "saberstyle",
       "label": "Saberstyle",
-      "type": "enum",
-      "enumRef": "saber_styles"
+      "type": "enumFlags",
+      "enumRef": "saber_styles",
+      "multi": true
     },
     {
       "field": "weapons",
@@ -179,7 +184,10 @@
       "type": "enumLevels",
       "enumRef": "force_powers",
       "maxLevel": 3,
-      "multi": true
+      "multi": true,
+      "standaloneValues": [
+        "FP_ALL"
+      ]
     },
     {
       "field": "attributes",
@@ -234,7 +242,7 @@
     {
       "field": "forceregen",
       "label": "Forceregen",
-      "type": "int"
+      "type": "float"
     },
     {
       "field": "forcepool",
@@ -981,32 +989,37 @@
     {
       "field": "sabercolor_{i}",
       "label": "Sabercolor {i}",
-      "type": "enum",
+      "type": "float",
       "repeat": {
         "from": 1,
         "to": 20
       },
-      "enumRef": "saber_colors"
+      "enumRef": "saber_colors",
+      "min": 0,
+      "max": 6
     },
     {
       "field": "saber2color_{i}",
       "label": "Saber2color {i}",
-      "type": "enum",
+      "type": "float",
       "repeat": {
         "from": 1,
         "to": 20
       },
-      "enumRef": "saber_colors"
+      "enumRef": "saber_colors",
+      "min": 0,
+      "max": 6
     },
     {
       "field": "saberstyle_{i}",
       "label": "Saberstyle {i}",
-      "type": "enum",
+      "type": "enumFlags",
       "repeat": {
         "from": 1,
         "to": 20
       },
-      "enumRef": "saber_styles"
+      "enumRef": "saber_styles",
+      "multi": true
     },
     {
       "field": "customSpecName_{i}",
@@ -1670,6 +1683,49 @@
           "type": "int"
         }
       ]
+    },
+    {
+      "field": "skin_",
+      "label": "Skin (legacy alias)",
+      "type": "skinRef",
+      "refKind": "skin",
+      "quoted": true
+    },
+    {
+      "field": "JetpackIdleEffect",
+      "label": "Jetpack Idle Effect",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "JetpackThrustEffect",
+      "label": "Jetpack Thrust Effect",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "JetpackStartSound",
+      "label": "Jetpack Start Sound",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "JetpackFinishSound",
+      "label": "Jetpack Finish Sound",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "JetpackThrustSound",
+      "label": "Jetpack Thrust Sound",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "JetpackIdleSound",
+      "label": "Jetpack Idle Sound",
+      "type": "string",
+      "quoted": true
     }
   ],
   "sections": [

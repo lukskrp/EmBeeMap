@@ -25,12 +25,12 @@
     {
       "field": "turnspeed",
       "label": "Turnspeed",
-      "type": "int"
+      "type": "float"
     },
     {
       "field": "turnspeed_combat",
       "label": "Turnspeed combat",
-      "type": "int"
+      "type": "float"
     },
     {
       "field": "maxturn",

@@ -1,6 +1,6 @@
 {
   "id": "attributes",
-  "source": "Moviebattles-III-main/source/game/bg_saga.c: bgSiegeClassAttributes",
+  "source": "Moviebattles-III-main/source/game/bg_saga.c: bgSiegeClassAttributes; bg_public.h MBAttribute_t also defines MB_RES_ENERGY/STAMINA/RAGE/BATTERY",
   "values": [
     {
       "value": "MB_ATT_FP_HEAL",
@@ -997,6 +997,22 @@
     {
       "value": "MB_ATT_WRIST_AMMO",
       "label": "Wrist ammo"
+    },
+    {
+      "value": "MB_RES_ENERGY",
+      "label": "Res Energy"
+    },
+    {
+      "value": "MB_RES_STAMINA",
+      "label": "Res Stamina"
+    },
+    {
+      "value": "MB_RES_RAGE",
+      "label": "Res Rage"
+    },
+    {
+      "value": "MB_RES_BATTERY",
+      "label": "Res Battery"
     },
     {
       "value": "MB_ATT_INAIR_FORCE_REGEN",

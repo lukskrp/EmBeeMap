@@ -147,5 +147,15 @@
         "Stages"
       ]
     }
+  ],
+  "dynamicFields": [
+    {
+      "pattern": "^(q3map|qer)_[A-Za-z0-9_]+$",
+      "field": {
+        "field": "q3map_*",
+        "label": "Shader directive",
+        "type": "string"
+      }
+    }
   ]
 }

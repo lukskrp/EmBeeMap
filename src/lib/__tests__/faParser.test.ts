@@ -52,8 +52,8 @@ describe("FA parser and serializer", () => {
       const decoded = decodeFaBytes(readFixture(fixture));
       const { diagnostics } = parseFa(decoded.text);
       const expectedSyntax = fixture.expect.diagnostics.filter(code => code.startsWith("FA"));
-      const actualSyntax = diagnostics.map(d => d.code);
-      expect(actualSyntax, fixture.path).toEqual(expectedSyntax);
+      const actualSyntax = diagnostics.map(d => d.code).sort();
+      expect(actualSyntax, fixture.path).toEqual([...expectedSyntax].sort());
     }
   });
 

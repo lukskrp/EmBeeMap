@@ -39,11 +39,19 @@
       "quoted": true
     },
     {
+      "field": "saberLength",
+      "label": "Saber Length",
+      "type": "float"
+    },
+    {
+      "field": "saberColor",
+      "label": "Saber Color",
+      "type": "string"
+    },
+    {
       "field": "saberStyle",
       "label": "Saber Style",
-      "type": "enumFlags",
-      "enumRef": "saber_styles",
-      "multi": true
+      "type": "string"
     },
     {
       "field": "singleBladeStyle",
@@ -108,50 +116,42 @@
     {
       "field": "saberColor1",
       "label": "Saber Color1",
-      "type": "enum",
-      "enumRef": "saber_colors"
+      "type": "string"
     },
     {
       "field": "saberColor2",
       "label": "Saber Color2",
-      "type": "enum",
-      "enumRef": "saber_colors"
+      "type": "string"
     },
     {
       "field": "saberColor3",
       "label": "Saber Color3",
-      "type": "enum",
-      "enumRef": "saber_colors"
+      "type": "string"
     },
     {
       "field": "saberColor4",
       "label": "Saber Color4",
-      "type": "enum",
-      "enumRef": "saber_colors"
+      "type": "string"
     },
     {
       "field": "saberColor5",
       "label": "Saber Color5",
-      "type": "enum",
-      "enumRef": "saber_colors"
+      "type": "string"
     },
     {
       "field": "saberColor6",
       "label": "Saber Color6",
-      "type": "enum",
-      "enumRef": "saber_colors"
+      "type": "string"
     },
     {
       "field": "saberColor7",
       "label": "Saber Color7",
-      "type": "enum",
-      "enumRef": "saber_colors"
+      "type": "string"
     },
     {
       "field": "saberColor8",
       "label": "Saber Color8",
-      "type": "enum",
-      "enumRef": "saber_colors"
+      "type": "string"
     },
     {
       "field": "soundOn",
@@ -173,6 +173,46 @@
       "type": "soundRef",
       "refKind": "sound",
       "quoted": true
+    },
+    {
+      "field": "numBlades",
+      "label": "Num Blades",
+      "type": "int"
+    },
+    {
+      "field": "maxChain",
+      "label": "Max Chain",
+      "type": "int"
+    },
+    {
+      "field": "disarmable",
+      "label": "Disarmable",
+      "type": "bool"
+    },
+    {
+      "field": "disarmBonus",
+      "label": "Disarm Bonus",
+      "type": "float"
+    },
+    {
+      "field": "lockBonus",
+      "label": "Lock Bonus",
+      "type": "float"
+    },
+    {
+      "field": "breakParryBonus",
+      "label": "Break Parry Bonus",
+      "type": "float"
+    },
+    {
+      "field": "tauntAnim",
+      "label": "Taunt Anim",
+      "type": "string"
+    },
+    {
+      "field": "throwable",
+      "label": "Throwable",
+      "type": "bool"
     }
   ],
   "sections": [

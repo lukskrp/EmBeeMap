@@ -23,7 +23,7 @@
     {
       "field": "TimePeriod",
       "label": "Time Period",
-      "type": "enum",
+      "type": "bitmask",
       "enumRef": "time_periods"
     },
     {

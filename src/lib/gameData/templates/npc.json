@@ -81,10 +81,8 @@
     {
       "field": "saberStyle",
       "label": "Saber Style",
-      "type": "enumFlags",
-      "enumRef": "saber_styles",
-      "repeated": true,
-      "multi": true
+      "type": "string",
+      "repeated": true
     },
     {
       "field": "health",
@@ -184,6 +182,90 @@
       "type": "int",
       "min": 0,
       "max": 5
+    },
+    {
+      "field": "snd",
+      "label": "Snd",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "sndcombat",
+      "label": "Sndcombat",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "sndextra",
+      "label": "Sndextra",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "sndjedi",
+      "label": "Sndjedi",
+      "type": "string",
+      "quoted": true
+    },
+    {
+      "field": "walkSpeed",
+      "label": "Walk Speed",
+      "type": "float"
+    },
+    {
+      "field": "runSpeed",
+      "label": "Run Speed",
+      "type": "float"
+    },
+    {
+      "field": "crouchheight",
+      "label": "Crouch Height",
+      "type": "int"
+    },
+    {
+      "field": "yawspeed",
+      "label": "Yaw Speed",
+      "type": "float"
+    },
+    {
+      "field": "headPitchRangeDown",
+      "label": "Head Pitch Range Down",
+      "type": "float"
+    },
+    {
+      "field": "dismemberProbHead",
+      "label": "Dismember Prob Head",
+      "type": "int"
+    },
+    {
+      "field": "dismemberProbArms",
+      "label": "Dismember Prob Arms",
+      "type": "int"
+    },
+    {
+      "field": "dismemberProbLegs",
+      "label": "Dismember Prob Legs",
+      "type": "int"
+    },
+    {
+      "field": "dismemberProbHands",
+      "label": "Dismember Prob Hands",
+      "type": "int"
+    },
+    {
+      "field": "dismemberProbWaist",
+      "label": "Dismember Prob Waist",
+      "type": "int"
+    },
+    {
+      "field": "saberColor",
+      "label": "Saber Color",
+      "type": "string"
+    },
+    {
+      "field": "saberColor2",
+      "label": "Saber Color 2",
+      "type": "string"
     }
   ],
   "sections": [
@@ -224,6 +306,18 @@
         "FP_LIGHTNING",
         "FP_BLOCK"
       ]
+    }
+  ],
+  "dynamicFields": [
+    {
+      "pattern": "^FP_[A-Za-z0-9_]+$",
+      "field": {
+        "field": "FP_*",
+        "label": "Force power level",
+        "type": "int",
+        "min": 0,
+        "max": 5
+      }
     }
   ]
 }
