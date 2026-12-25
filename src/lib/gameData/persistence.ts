@@ -50,6 +50,9 @@ export function normalizeAuthoredGameFile(input: unknown, key?: string): Authore
   if (input.originalSha256 !== undefined && typeof input.originalSha256 !== "string") {
     throw new Error(`gameFiles "${path}": originalSha256 must be a string`);
   }
+  if (input.originalText !== undefined && typeof input.originalText !== "string") {
+    throw new Error(`gameFiles "${path}": originalText must be a string`);
+  }
   return {
     path,
     format: input.format.trim(),
@@ -59,6 +62,7 @@ export function normalizeAuthoredGameFile(input: unknown, key?: string): Authore
     origin: input.origin,
     ...(typeof input.source === "string" ? { source: input.source } : {}),
     ...(typeof input.originalSha256 === "string" ? { originalSha256: input.originalSha256 } : {}),
+    ...(typeof input.originalText === "string" ? { originalText: input.originalText } : {}),
   };
 }
 

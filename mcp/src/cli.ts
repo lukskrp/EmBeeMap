@@ -50,6 +50,13 @@ import { buildAssetIndex } from "./ops/uv-resolver";
 import { playtestCopyOp, playtestScoreOp } from "./ops/playtest";
 import { parseRecipe, runRecipeSteps, RecipeStepError, type RecipeStepResult } from "./ops/recipe";
 import { architecturePlaceOp, generateMapOp, layoutScanOp } from "./ops/generation";
+import {
+  enumListOp, gameDataDiffOp, gameDataImportOp, gameDataListOp, gameDataReadOp,
+  gameDataRemoveOp, gameDataRosterClassAddOp, gameDataRosterClassRemoveOp,
+  gameDataRosterClassSetOp, gameDataRosterListOp, gameDataRosterSubclassAddOp,
+  gameDataRosterSubclassMoveOp, gameDataRosterSubclassRemoveOp,
+  gameDataRosterSubclassSetOp, gameDataSetOp, gameDataValidateOp, templateListOp,
+} from "./ops/gameData";
 import { presetNames } from "./ops/layout-options";
 import { DETAIL_CHOICES } from "./ops/detail-options";
 import { ARCHITECTURE_PARAMS } from "./ops/architecture";
@@ -166,6 +173,23 @@ usage: embee [--json] <command> [options]
   teamconfig-seed --project F --team team1|team2 (--out F | --in-place | --stdout)
   teamconfig-class-add --project F --team team1|team2 --class NAME [--subclass NAME ...] (--out F | --in-place | --stdout)
   teamconfig-class-remove --project F --team team1|team2 --class NAME (--out F | --in-place | --stdout)
+  game-data-list --project F
+  game-data-read --project F --path V [--raw]
+  game-data-import --project F --path V --in FILE [--force] (--out F | --in-place | --stdout)
+  game-data-set --project F --path V --field K [--value V | --delete] [--block B] [--entry E] [--occurrence N] [--quoted] (--out F | --in-place | --stdout)
+  game-data-remove --project F --path V (--out F | --in-place | --stdout)
+  game-data-validate --project F [--path V]
+  game-data-diff --project F --path V [--against FILE]
+  game-data-roster-list --project F --path V
+  game-data-roster-class-add --project F --path V [--class NAME] (--out F | --in-place | --stdout)
+  game-data-roster-class-remove --project F --path V --slot N (--out F | --in-place | --stdout)
+  game-data-roster-class-set --project F --path V --slot N --class NAME (--out F | --in-place | --stdout)
+  game-data-roster-subclass-add --project F --path V --slot N [--class NAME] (--out F | --in-place | --stdout)
+  game-data-roster-subclass-remove --project F --path V --slot N --key K (--out F | --in-place | --stdout)
+  game-data-roster-subclass-set --project F --path V --slot N --key K --class NAME (--out F | --in-place | --stdout)
+  game-data-roster-subclass-move --project F --path V --from N --key K --to M (--out F | --in-place | --stdout)
+  template-list
+  enum-list
   pack-project --project F --out F.pk3 [--bsp F.bsp] [--long-name T] [--arena-type MB] [--fraglimit N] [--include-map-source]
   skybox-place --project F --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)
   brush-box --project F --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)
@@ -249,6 +273,23 @@ Elevator, shaft, water and death also require length. Shaft anchor is the top.`,
   "teamconfig-seed": "usage: embee [--json] teamconfig-seed --project <file> --team team1|team2 (--out F | --in-place | --stdout)",
   "teamconfig-class-add": "usage: embee [--json] teamconfig-class-add --project <file> --team team1|team2 --class NAME [--subclass NAME ...] (--out F | --in-place | --stdout)",
   "teamconfig-class-remove": "usage: embee [--json] teamconfig-class-remove --project <file> --team team1|team2 --class NAME (--out F | --in-place | --stdout)",
+  "game-data-list": "usage: embee [--json] game-data-list --project <file>",
+  "game-data-read": "usage: embee [--json] game-data-read --project <file> --path <virtual-path> [--raw]",
+  "game-data-import": "usage: embee [--json] game-data-import --project <file> --path <virtual-path> --in <file> [--force] (--out F | --in-place | --stdout)",
+  "game-data-set": "usage: embee [--json] game-data-set --project <file> --path <virtual-path> --field <key> [--value <v> | --delete] [--block <block>] [--entry <name|N>] [--occurrence N] [--quoted] (--out F | --in-place | --stdout)",
+  "game-data-remove": "usage: embee [--json] game-data-remove --project <file> --path <virtual-path> (--out F | --in-place | --stdout)",
+  "game-data-validate": "usage: embee [--json] game-data-validate --project <file> [--path <virtual-path>]",
+  "game-data-diff": "usage: embee [--json] game-data-diff --project <file> --path <virtual-path> [--against <file>]",
+  "game-data-roster-list": "usage: embee [--json] game-data-roster-list --project <file> --path <virtual-path>",
+  "game-data-roster-class-add": "usage: embee [--json] game-data-roster-class-add --project <file> --path <virtual-path> [--class NAME] (--out F | --in-place | --stdout)",
+  "game-data-roster-class-remove": "usage: embee [--json] game-data-roster-class-remove --project <file> --path <virtual-path> --slot N (--out F | --in-place | --stdout)",
+  "game-data-roster-class-set": "usage: embee [--json] game-data-roster-class-set --project <file> --path <virtual-path> --slot N --class NAME (--out F | --in-place | --stdout)",
+  "game-data-roster-subclass-add": "usage: embee [--json] game-data-roster-subclass-add --project <file> --path <virtual-path> --slot N [--class NAME] (--out F | --in-place | --stdout)",
+  "game-data-roster-subclass-remove": "usage: embee [--json] game-data-roster-subclass-remove --project <file> --path <virtual-path> --slot N --key K (--out F | --in-place | --stdout)",
+  "game-data-roster-subclass-set": "usage: embee [--json] game-data-roster-subclass-set --project <file> --path <virtual-path> --slot N --key K --class NAME (--out F | --in-place | --stdout)",
+  "game-data-roster-subclass-move": "usage: embee [--json] game-data-roster-subclass-move --project <file> --path <virtual-path> --from N --key K --to M (--out F | --in-place | --stdout)",
+  "template-list": "usage: embee [--json] template-list",
+  "enum-list": "usage: embee [--json] enum-list",
   "pack-project": "usage: embee [--json] pack-project --project <file> --out <file.pk3> [--bsp <file.bsp>] [--long-name T] [--arena-type MB] [--fraglimit N] [--include-map-source]",
   "skybox-place": "usage: embee [--json] skybox-place --project <file> --min x,y,z --max x,y,z --lid N [--sky S] (--out F | --in-place | --stdout)",
   "brush-box": "usage: embee [--json] brush-box --project <file> --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N] [--allow-overlaps] (--out F | --in-place | --stdout)",
@@ -329,6 +370,79 @@ function noteText(v: unknown): string {
     if (msg) return msg;
   }
   return JSON.stringify(v);
+}
+
+function printGameDataHuman(cmd: string, env: Envelope<unknown>, rawMode = false): void {
+  if (!env.ok && env.data === null) {
+    console.log(env.error ?? "failed");
+    for (const l of humanIssues(env)) console.log(l);
+    return;
+  }
+  const d = asRecord(env.data) ?? {};
+  if (cmd === "template-list") {
+    const templates = Array.isArray(d.templates) ? d.templates.map(asRecord).filter(Boolean) as Record<string, unknown>[] : [];
+    console.log(`${templates.length} template(s)`);
+    for (const t of templates) {
+      const exts = Array.isArray(t.extensions) ? t.extensions.join(",") : "";
+      console.log(`  ${t.format} ${exts} (${t.entryType}) fields=${t.fieldCount}${t.rawOnly ? " rawOnly" : ""}`);
+    }
+    return;
+  }
+  if (cmd === "enum-list") {
+    const enums = Array.isArray(d.enums) ? d.enums.map(asRecord).filter(Boolean) as Record<string, unknown>[] : [];
+    console.log(`${enums.length} enum(s)`);
+    for (const e of enums) console.log(`  ${e.id} (${e.valueCount} values)`);
+    return;
+  }
+  if (cmd === "game-data-list") {
+    const files = Array.isArray(d.files) ? d.files.map(asRecord).filter(Boolean) as Record<string, unknown>[] : [];
+    console.log(`${files.length} game file(s)`);
+    for (const f of files) {
+      const codes = Array.isArray(f.diagnosticCodes) ? f.diagnosticCodes.join(",") : "";
+      console.log(`  ${f.path} [${f.format}] ${f.bytes} bytes ${f.encoding}${f.bom ? " +BOM" : ""} origin=${f.origin} entries=${f.entries} errors=${f.errors} warnings=${f.warnings}${codes ? ` codes=${codes}` : ""}`);
+    }
+    return;
+  }
+  if (cmd === "game-data-read") {
+    const text = typeof d.text === "string" ? d.text : "";
+    if (rawMode) {
+      process.stdout.write(text);
+      return;
+    }
+    console.log(`${d.path} [${d.format}] ${d.bytes} bytes ${d.encoding}${d.bom ? " +BOM" : ""}`);
+    const diagnostics = Array.isArray(d.diagnostics) ? d.diagnostics.map(asRecord).filter(Boolean) as Record<string, unknown>[] : [];
+    for (const diag of diagnostics) console.log(`  ${diag.severity} ${diag.code}${diag.key ? ` (${diag.key})` : ""}: ${diag.message}`);
+    if (text) {
+      console.log("---");
+      process.stdout.write(text.endsWith("\n") ? text : text + "\n");
+    }
+    return;
+  }
+  if (cmd === "game-data-validate") {
+    console.log(`game-data-validate: ${env.ok ? "ok" : "errors"} — ${d.fileCount} file(s), ${d.errors} error(s), ${d.warnings} warning(s)`);
+    const diagnostics = Array.isArray(d.diagnostics) ? d.diagnostics.map(asRecord).filter(Boolean) as Record<string, unknown>[] : [];
+    for (const diag of diagnostics) {
+      console.log(`  ${String(diag.severity).toUpperCase()} ${diag.code} [${diag.file}]${diag.key ? ` (${diag.key})` : ""}: ${diag.message}`);
+    }
+    return;
+  }
+  if (cmd === "game-data-diff") {
+    console.log(`${d.path} vs ${d.baseline} — ${d.identical ? "identical" : `+${d.added} -${d.removed}`}`);
+    const unified = Array.isArray(d.unified) ? d.unified : [];
+    for (const line of unified) console.log(String(line));
+    return;
+  }
+  if (cmd === "game-data-roster-list") {
+    console.log(`${d.path} [${d.format}]`);
+    const classes = Array.isArray(d.classes) ? d.classes.map(asRecord).filter(Boolean) as Record<string, unknown>[] : [];
+    if (classes.length === 0) console.log("  (no classes)");
+    for (const cls of classes) {
+      const subs = Array.isArray(cls.subclasses) ? cls.subclasses.map(asRecord).filter(Boolean) as Record<string, unknown>[] : [];
+      console.log(`  ${cls.key} ${cls.className}${subs.length ? ` :: ${subs.map(s => `${s.key}=${s.className}`).join(", ")}` : ""}`);
+    }
+    return;
+  }
+  console.log(JSON.stringify(env.data));
 }
 
 function countFrom(records: (Record<string, unknown> | null)[], keys: string[]): number | null {
@@ -437,6 +551,14 @@ function parseTeam(raw: string | undefined): "team1" | "team2" {
   return raw;
 }
 
+function parseIntFlag(opts: Record<string, unknown>, name: string): number {
+  const raw = optString(opts, name);
+  if (raw === undefined) throw new CodedError("USAGE", `missing --${name} N`);
+  const n = parseNumber(raw, `--${name}`);
+  if (!Number.isInteger(n)) throw new CodedError("USAGE", `--${name} must be an integer`);
+  return n;
+}
+
 function checkOpts(opts: Record<string, unknown>, cmd: string, allowed: string[]): void {
   // --format is a global output switch honored by the list/scan commands.
   const allow = new Set([...allowed, "format"]);
@@ -542,7 +664,7 @@ export function suggestCommand(cmd: string, candidates: string[]): string | null
 /** Shell completion scripts generated from the live command list. */
 export function completionScript(shell: string, commands: string[]): string {
   const list = commands.filter((c) => c && c !== "help").sort();
-  const flags = "--project --out --in-place --stdout --dry-run --format --sel --region --at --limit --help --json --bsp --map --assets --pk3 --q3map2 --verify-compile --verify-workdir --source-bsp --source-map --layout --preset --name --seed --size --floors --rooms --routes --crates --barrels --part --" + Object.keys(detailFlags).join(" --");
+  const flags = "--project --out --in-place --stdout --dry-run --format --sel --region --at --limit --help --json --bsp --map --assets --pk3 --q3map2 --verify-compile --verify-workdir --source-bsp --source-map --layout --preset --name --seed --size --floors --rooms --routes --crates --barrels --part --path --in --field --value --delete --block --entry --occurrence --quoted --force --against --raw --slot --from --to --key --class --" + Object.keys(detailFlags).join(" --");
   if (shell === "bash") {
     return `# embee bash completion: source this file or drop it in /etc/bash_completion.d/\n_embee() {\n  local cur cmds="${list.join(" ")}"\n  COMPREPLY=()\n  cur="\${COMP_WORDS[COMP_CWORD]}"\n  if [ "$COMP_CWORD" -eq 1 ]; then\n    COMPREPLY=( $(compgen -W "$cmds" -- "$cur") )\n  else\n    COMPREPLY=( $(compgen -W "${flags}" -- "$cur") )\n  fi\n  return 0\n}\ncomplete -F _embee embee\n`;
   }
@@ -1576,6 +1698,218 @@ async function main(): Promise<number> {
         const { envelope } = runMutating(cmd, opts, (proj) => teamClassRemoveOp(proj, { team: parseTeam(optString(opts, "team")), className }));
         finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
         return envelope.ok ? 0 : 1;
+      }
+      case "template-list": {
+        checkOpts(opts, cmd, []);
+        const env: Envelope<unknown> = {
+          ok: true, data: templateListOp(), error: null, code: null,
+          validation: { errors: [], warnings: [] },
+        };
+        if (flags.json) console.log(JSON.stringify(env));
+        else printGameDataHuman(cmd, env);
+        return 0;
+      }
+      case "enum-list": {
+        checkOpts(opts, cmd, []);
+        const env: Envelope<unknown> = {
+          ok: true, data: enumListOp(), error: null, code: null,
+          validation: { errors: [], warnings: [] },
+        };
+        if (flags.json) console.log(JSON.stringify(env));
+        else printGameDataHuman(cmd, env);
+        return 0;
+      }
+      case "game-data-list": {
+        checkOpts(opts, cmd, ["project"]);
+        const project = optString(opts, "project");
+        if (!project) throw new CodedError("USAGE", "missing --project <file> (game-data-list --project F)");
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true, data: gameDataListOp(proj), error: null, code: null,
+          validation: validateNow(proj.file),
+        };
+        if (flags.json) console.log(JSON.stringify(env));
+        else printGameDataHuman(cmd, env);
+        return 0;
+      }
+      case "game-data-read": {
+        checkOpts(opts, cmd, ["project", "path", "raw"]);
+        const project = optString(opts, "project");
+        if (!project) throw new CodedError("USAGE", "missing --project <file> (game-data-read --project F --path V)");
+        const path = optString(opts, "path");
+        if (!path) throw new CodedError("USAGE", "missing --path <virtual-path>");
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true,
+          data: gameDataReadOp(proj, { path, raw: optFlag(opts, "raw") === true }),
+          error: null, code: null, validation: validateNow(proj.file),
+        };
+        if (flags.json) console.log(JSON.stringify(env));
+        else printGameDataHuman(cmd, env, optFlag(opts, "raw") === true);
+        return 0;
+      }
+      case "game-data-import": {
+        checkOpts(opts, cmd, ["project", "path", "in", "force", "out", "stdout", "in-place"]);
+        const path = optString(opts, "path");
+        if (!path) throw new CodedError("USAGE", "missing --path <virtual-path>");
+        const input = optString(opts, "in");
+        if (!input) throw new CodedError("USAGE", "missing --in <file>");
+        const { code, envelope } = runMutating(cmd, opts, (proj) => gameDataImportOp(proj, {
+          path, input, force: optFlag(opts, "force") === true,
+        }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return code;
+      }
+      case "game-data-set": {
+        checkOpts(opts, cmd, [
+          "project", "path", "field", "value", "delete", "block", "entry", "occurrence",
+          "quoted", "out", "stdout", "in-place",
+        ]);
+        const path = optString(opts, "path");
+        if (!path) throw new CodedError("USAGE", "missing --path <virtual-path>");
+        const field = optString(opts, "field");
+        if (!field) throw new CodedError("USAGE", "missing --field <key>");
+        const occRaw = optString(opts, "occurrence");
+        const { code, envelope } = runMutating(cmd, opts, (proj) => gameDataSetOp(proj, {
+          path, field,
+          value: optString(opts, "value"),
+          block: optString(opts, "block"),
+          entry: optString(opts, "entry"),
+          occurrence: occRaw === undefined ? undefined : parseNumber(occRaw, "--occurrence"),
+          delete: optFlag(opts, "delete") === true,
+          quoted: optFlag(opts, "quoted"),
+        }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return code;
+      }
+      case "game-data-remove": {
+        checkOpts(opts, cmd, ["project", "path", "out", "stdout", "in-place"]);
+        const path = optString(opts, "path");
+        if (!path) throw new CodedError("USAGE", "missing --path <virtual-path>");
+        const { code, envelope } = runMutating(cmd, opts, (proj) => gameDataRemoveOp(proj, { path }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return code;
+      }
+      case "game-data-validate": {
+        checkOpts(opts, cmd, ["project", "path"]);
+        const project = optString(opts, "project");
+        if (!project) throw new CodedError("USAGE", "missing --project <file> (game-data-validate --project F)");
+        const proj = loadProjectFile(project);
+        const env = gameDataValidateOp(proj, { path: optString(opts, "path") });
+        if (flags.json) console.log(JSON.stringify(env));
+        else printGameDataHuman(cmd, env);
+        return env.ok ? 0 : 1;
+      }
+      case "game-data-diff": {
+        checkOpts(opts, cmd, ["project", "path", "against"]);
+        const project = optString(opts, "project");
+        if (!project) throw new CodedError("USAGE", "missing --project <file> (game-data-diff --project F --path V)");
+        const path = optString(opts, "path");
+        if (!path) throw new CodedError("USAGE", "missing --path <virtual-path>");
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true,
+          data: gameDataDiffOp(proj, { path, against: optString(opts, "against") }),
+          error: null, code: null, validation: validateNow(proj.file),
+        };
+        if (flags.json) console.log(JSON.stringify(env));
+        else printGameDataHuman(cmd, env);
+        return 0;
+      }
+      case "game-data-roster-list": {
+        checkOpts(opts, cmd, ["project", "path"]);
+        const project = optString(opts, "project");
+        if (!project) throw new CodedError("USAGE", "missing --project <file>");
+        const path = optString(opts, "path");
+        if (!path) throw new CodedError("USAGE", "missing --path <virtual-path>");
+        const proj = loadProjectFile(project);
+        const env: Envelope<unknown> = {
+          ok: true, data: gameDataRosterListOp(proj, { path }), error: null, code: null,
+          validation: validateNow(proj.file),
+        };
+        if (flags.json) console.log(JSON.stringify(env));
+        else printGameDataHuman(cmd, env);
+        return 0;
+      }
+      case "game-data-roster-class-add": {
+        checkOpts(opts, cmd, ["project", "path", "class", "out", "stdout", "in-place"]);
+        const path = optString(opts, "path");
+        if (!path) throw new CodedError("USAGE", "missing --path <virtual-path>");
+        const { code, envelope } = runMutating(cmd, opts, (proj) =>
+          gameDataRosterClassAddOp(proj, { path, className: optString(opts, "class") }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return code;
+      }
+      case "game-data-roster-class-remove": {
+        checkOpts(opts, cmd, ["project", "path", "slot", "out", "stdout", "in-place"]);
+        const path = optString(opts, "path");
+        if (!path) throw new CodedError("USAGE", "missing --path <virtual-path>");
+        const slot = parseIntFlag(opts, "slot");
+        const { code, envelope } = runMutating(cmd, opts, (proj) =>
+          gameDataRosterClassRemoveOp(proj, { path, slot }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return code;
+      }
+      case "game-data-roster-class-set": {
+        checkOpts(opts, cmd, ["project", "path", "slot", "class", "out", "stdout", "in-place"]);
+        const path = optString(opts, "path");
+        if (!path) throw new CodedError("USAGE", "missing --path <virtual-path>");
+        const slot = parseIntFlag(opts, "slot");
+        const className = optString(opts, "class");
+        if (className === undefined) throw new CodedError("USAGE", "missing --class <NAME>");
+        const { code, envelope } = runMutating(cmd, opts, (proj) =>
+          gameDataRosterClassSetOp(proj, { path, slot, className }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return code;
+      }
+      case "game-data-roster-subclass-add": {
+        checkOpts(opts, cmd, ["project", "path", "slot", "class", "out", "stdout", "in-place"]);
+        const path = optString(opts, "path");
+        if (!path) throw new CodedError("USAGE", "missing --path <virtual-path>");
+        const classSlot = parseIntFlag(opts, "slot");
+        const { code, envelope } = runMutating(cmd, opts, (proj) =>
+          gameDataRosterSubclassAddOp(proj, { path, classSlot, className: optString(opts, "class") }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return code;
+      }
+      case "game-data-roster-subclass-remove": {
+        checkOpts(opts, cmd, ["project", "path", "slot", "key", "out", "stdout", "in-place"]);
+        const path = optString(opts, "path");
+        if (!path) throw new CodedError("USAGE", "missing --path <virtual-path>");
+        const classSlot = parseIntFlag(opts, "slot");
+        const key = optString(opts, "key");
+        if (!key) throw new CodedError("USAGE", "missing --key <SubclassN>");
+        const { code, envelope } = runMutating(cmd, opts, (proj) =>
+          gameDataRosterSubclassRemoveOp(proj, { path, classSlot, key }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return code;
+      }
+      case "game-data-roster-subclass-set": {
+        checkOpts(opts, cmd, ["project", "path", "slot", "key", "class", "out", "stdout", "in-place"]);
+        const path = optString(opts, "path");
+        if (!path) throw new CodedError("USAGE", "missing --path <virtual-path>");
+        const classSlot = parseIntFlag(opts, "slot");
+        const key = optString(opts, "key");
+        if (!key) throw new CodedError("USAGE", "missing --key <SubclassN>");
+        const className = optString(opts, "class");
+        if (className === undefined) throw new CodedError("USAGE", "missing --class <NAME>");
+        const { code, envelope } = runMutating(cmd, opts, (proj) =>
+          gameDataRosterSubclassSetOp(proj, { path, classSlot, key, className }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return code;
+      }
+      case "game-data-roster-subclass-move": {
+        checkOpts(opts, cmd, ["project", "path", "from", "key", "to", "out", "stdout", "in-place"]);
+        const path = optString(opts, "path");
+        if (!path) throw new CodedError("USAGE", "missing --path <virtual-path>");
+        const from = parseIntFlag(opts, "from");
+        const to = parseIntFlag(opts, "to");
+        const key = optString(opts, "key");
+        if (!key) throw new CodedError("USAGE", "missing --key <SubclassN>");
+        const { code, envelope } = runMutating(cmd, opts, (proj) =>
+          gameDataRosterSubclassMoveOp(proj, { path, from, key, to }));
+        finishMutating(envelope, flags.json, optFlag(opts, "stdout") === true);
+        return code;
       }
       case "skybox-place": {
         checkOpts(opts, cmd, ["project", "min", "max", "lid", "sky", "out", "stdout", "in-place"]);

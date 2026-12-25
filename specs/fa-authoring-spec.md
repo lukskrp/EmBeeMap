@@ -148,6 +148,7 @@ interface AuthoredGameFile {
   origin: "authored" | "imported";
   source?: string;              // descriptive only; never used to load at runtime
   originalSha256?: string;
+  originalText?: string;       // baseline before edits (diff/revert); optional
 }
 
 interface ProjectFile {
@@ -992,3 +993,86 @@ Implemented in `src/lib/gameData/links.ts`:
 - Full suite, production build, smoke test and `npx tauri build --debug`
   passed after the UI changes.
 - Locked q3map2 SHA-256 unchanged.
+
+## 25. Phase 9 delivery record
+
+### Ops module
+
+`mcp/src/ops/gameData.ts` implements the headless equivalents over the same
+templates, FA parser, validator and roster helpers:
+
+- Read-only:
+  - `game-data-list` / `game_data_list` — list project `gameFiles` with
+    format, encoding/BOM, bytes, origin, entry count, first-entry summary and
+    diagnostic counts/codes.
+  - `game-data-read` / `game_data_read` — return text, entry list, summary and
+    diagnostics for one path.
+  - `game-data-validate` / `game_data_validate` — run the shared validator
+    across all project game files or one path; envelope errors are game-data
+    errors, exit 1 when any exist.
+  - `game-data-diff` / `game_data_diff` — LCS line diff against stored
+    `originalText` or an explicit `--against` file; returns `added`, `removed`,
+    `identical`, structured lines and unified strings.
+  - `game-data-roster-list` / `game_data_roster_list`.
+  - `template-list` / `template_list`, `enum-list` / `enum_list`.
+- Mutating (all use the shared validate-delta + copies-first write pipeline):
+  - `game-data-import` / `game_data_import` — reads a loose file, detects
+    encoding/BOM, records `originalText` and `originalSha256`, refuses existing
+    paths without `--force`.
+  - `game-data-set` / `game_data_set` — set/delete a scalar field; supports
+    `--block`, `--entry`, `--occurrence`, `--quoted`; validates field against
+    the template or dynamic-field patterns; updates the in-memory FA document
+    and preserves all untouched bytes.
+  - `game-data-remove` / `game_data_remove`.
+  - `game-data-roster-class-add/remove/set` and
+    `game-data-roster-subclass-add/remove/set/move`.
+  - Mutation summaries use `gamePath` for the virtual path so the standard
+    envelope `path` remains the written project file path.
+- `src/lib/gameData/textDiff.ts` — deterministic LCS line diff and unified
+  formatting shared by the CLI operation.
+
+### CLI wiring
+
+New CLI cases in `mcp/src/cli.ts`:
+
+- All new commands are listed in `HELP`, per-command help, and shell completion
+  flags/command names.
+- `game-data-read --raw` prints exact raw text; normal mode prints metadata,
+  diagnostics and text.
+- Mutation exit codes use the `runMutating` code (0 ok, 1 validation, 2 usage/IO).
+- `--json` returns the standard envelope for every command.
+
+### MCP wiring
+
+17 new tools added to `mcp/src/tools.ts` (67 → 84 total), each with an input
+schema and dispatch to the same ops functions. Tool names are the snake_case
+equivalents of the CLI commands.
+
+### Recipe wiring
+
+`mcp/src/ops/recipe.ts` adds these mutating steps to `RECIPE_OPS` and
+`runRecipeStep`:
+
+- `game-data-import`
+- `game-data-set`
+- `game-data-remove`
+- `game-data-roster-class-add`, `class-remove`, `class-set`
+- `game-data-roster-subclass-add`, `subclass-remove`, `subclass-set`,
+  `subclass-move`
+
+### Acceptance evidence
+
+- `mcp/__tests__/gameData.test.ts`: 7 integration tests passed, covering:
+  - CLI/MCP equality for template-list, enum-list, game-data-list,
+    game-data-read, game-data-validate and roster-list;
+  - complete CLI lifecycle: import, duplicate refusal/`--force`, list, read,
+    raw read, set, create, delete, validate, diff, remove;
+  - copies-first MCP writes and block-scoped field editing;
+  - diagnostics for malformed fixtures (`FD008`, `FA001`);
+  - block-entry `--entry` editing and missing-entry refusal;
+  - roster class/subclass add/set/move/remove through the CLI and MCP;
+  - recipe execution of game-data and roster steps with one final write,
+    original project untouched, and failed-step no-write behavior.
+- `mcp/__tests__/mcp.test.ts` updated for 84 tools.
+- Full suite, production build, smoke and debug Tauri build pass; locked q3map2
+  hash unchanged.

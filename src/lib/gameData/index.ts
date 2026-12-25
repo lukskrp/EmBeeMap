@@ -11,6 +11,7 @@ export * from "./mapLink";
 export * from "./loader";
 export * from "./save";
 export * from "./format";
+export * from "./textDiff";
 export * from "./diagnostics";
 export * from "./links";
 export * from "./specials";

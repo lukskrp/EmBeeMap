@@ -46,6 +46,23 @@ teamconfig-seed --project F --team team1|team2
 teamconfig-set --project F --team team1|team2 [--name N] [--class NAME ...]
 teamconfig-class-add --project F --team team1|team2 --class NAME [--subclass NAME ...]
 teamconfig-class-remove --project F --team team1|team2 --class NAME
+game-data-list --project F
+game-data-read --project F --path V [--raw]
+game-data-import --project F --path V --in FILE [--force] (--out F | --in-place | --stdout)
+game-data-set --project F --path V --field K [--value V | --delete] [--block B] [--entry E] [--occurrence N] [--quoted] (--out F | --in-place | --stdout)
+game-data-remove --project F --path V (--out F | --in-place | --stdout)
+game-data-validate --project F [--path V]
+game-data-diff --project F --path V [--against FILE]
+game-data-roster-list --project F --path V
+game-data-roster-class-add --project F --path V [--class NAME] (--out F | --in-place | --stdout)
+game-data-roster-class-remove --project F --path V --slot N (--out F | --in-place | --stdout)
+game-data-roster-class-set --project F --path V --slot N --class NAME (--out F | --in-place | --stdout)
+game-data-roster-subclass-add --project F --path V --slot N [--class NAME] (--out F | --in-place | --stdout)
+game-data-roster-subclass-remove --project F --path V --slot N --key K (--out F | --in-place | --stdout)
+game-data-roster-subclass-set --project F --path V --slot N --key K --class NAME (--out F | --in-place | --stdout)
+game-data-roster-subclass-move --project F --path V --from N --key K --to M (--out F | --in-place | --stdout)
+template-list
+enum-list
 skybox-place --project F --min x,y,z --max x,y,z --lid N [--sky S]
 brush-box --project F --min x,y,z --max x,y,z --texture T [--face AXIS=T ...] [--yaw N] [--entity C] [--set k=v ...] [--targetname N]
 worldspawn-set --project F --key K [--value V | --delete]
@@ -105,6 +122,40 @@ enclosure- and light-scan); unknown commands suggest the closest match
 (`brush-bx` → did you mean `brush-box`?). `completion --shell
 bash|powershell|zsh` prints a shell completion script generated from the live
 command list.
+
+## Game data (FA classes, teams and rosters)
+
+Author or import game text assets (`.mbch`, `.mbtc`, `.siege`, `.team`, `.scl`, `.npc`, `.sab`, `.veh`, `.vwp`, `.jkb`, `.shader`, `.wpn`, `.itm`, and raw `.efx`/`.ent`/`.dat`/`.cfg`/`.txt`) into the project's `gameFiles` map. The same templates, byte-exact parser, validator and roster helpers are used by the UI, CLI and MCP.
+
+```sh
+# import an MB2 class and team roster into a project
+node mcp/dist/cli.js game-data-import --project map.embeemap.json --path ext_data/mb2/character/Siege_Medic.mbch --in Siege_Medic.mbch --in-place
+node mcp/dist/cli.js game-data-import --project map.embeemap.json --path ext_data/mb2/teamconfig/MyTeam.mbtc --in MyTeam.mbtc --in-place
+
+# inspect and edit typed fields
+node mcp/dist/cli.js game-data-list --project map.embeemap.json --json
+node mcp/dist/cli.js game-data-read --project map.embeemap.json --path ext_data/mb2/character/Siege_Medic.mbch
+node mcp/dist/cli.js game-data-set --project map.embeemap.json --path ext_data/mb2/character/Siege_Medic.mbch --field maxhealth --value 150 --in-place
+node mcp/dist/cli.js game-data-set --project map.embeemap.json --path ext_data/mb2/character/Siege_Medic.mbch --block WeaponInfo0 --field NewWorldModel --value "models/weapons2/test/shotgun.glm" --in-place
+
+# validate, diff and inspect the roster graph
+node mcp/dist/cli.js game-data-validate --project map.embeemap.json
+node mcp/dist/cli.js game-data-diff --project map.embeemap.json --path ext_data/mb2/character/Siege_Medic.mbch
+node mcp/dist/cli.js game-data-roster-list --project map.embeemap.json --path ext_data/mb2/teamconfig/MyTeam.mbtc
+node mcp/dist/cli.js game-data-roster-class-add --project map.embeemap.json --path ext_data/mb2/teamconfig/MyTeam.mbtc --class Siege_Medic --in-place
+node mcp/dist/cli.js game-data-roster-subclass-add --project map.embeemap.json --path ext_data/mb2/teamconfig/MyTeam.mbtc --slot 1 --class Siege_Medic_Alt --in-place
+
+# catalog metadata
+node mcp/dist/cli.js template-list
+node mcp/dist/cli.js enum-list --json
+```
+
+Notes:
+- Authored files live inside `.embeemap.json` under `gameFiles`; loose files are import/export only.
+- `game-data-import` records `originalText` and `originalSha256`; `game-data-diff` compares against that baseline unless `--against FILE` is given.
+- `--block` scopes a field edit to a block (for example `WeaponInfo0`, `ForceInfo0`, `Classes`); `--entry` selects a block entry for block-entry formats such as `.npc`.
+- Mutations use copies-first writes and refuse to introduce new map validation errors; `--out`, `--in-place` or `--stdout` is required.
+- All commands accept `--json` and return the standard envelope. Validation exit code is 1, usage/IO is 2.
 
 ## Recipes (multi-op jobs, one gate)
 
@@ -393,13 +444,14 @@ node mcp/dist/cli.js place-brick --project mymap.embeemap.json --brick floor --a
 node mcp/dist/cli.js cut-brush --project mymap.embeemap.json --at 600,600,24 --plane xy --rect 576,576,768,768 --mode out --out draft.embeemap.json
 ```
 
-## MCP tools (67)
+## MCP tools (84)
 
 Read: `project_validate`, `project_inspect`, `project_read`, `map_export`,
 `siege_export`, `palette_list`, `registry_list`, `sky_list`, `faces_query`,
 `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`,
 `pack_readiness`, `project_diff`, `capture_zone`, `selection_list`, `snapshot_list`,
-`bsp_scan`, `layout_scan`.
+`bsp_scan`, `layout_scan`, `template_list`, `enum_list`, `game_data_list`,
+`game_data_read`, `game_data_validate`, `game_data_diff`, `game_data_roster_list`.
 Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `kit_place`, `entity_place`, `brush_cut`, `field_set`, `brush_move`,
 `brush_delete`, `entity_delete`, `siege_objective_add`, `sky_set`,
@@ -409,7 +461,11 @@ Write (all auto-validating, copies-first): `brick_place`, `glass_place`,
 `align_brushes`, `distribute_brushes`, `array_place`, `run_recipe`,
 `selection_save`, `selection_delete`, `stamp_place`, `mirror_brushes`,
 `snapshot_save`, `snapshot_restore`, `snapshot_delete`, `bsp_import`,
-`generate_map`, `architecture_place`
+`generate_map`, `architecture_place`, `game_data_import`, `game_data_set`,
+`game_data_remove`, `game_data_roster_class_add`,
+`game_data_roster_class_remove`, `game_data_roster_class_set`,
+`game_data_roster_subclass_add`, `game_data_roster_subclass_remove`,
+`game_data_roster_subclass_set`, `game_data_roster_subclass_move`
 (`run_recipe` also accepts `sourceBsp`/`sourceMap` seed args).
 
 Every tool result is `{ content: [{ type: "text", text: "<envelope JSON>" }], isError }`

@@ -26,6 +26,12 @@ import { siegeObjectiveAddOp } from "./siege";
 import { selectionSaveOp, selectionDeleteOp, selectionSaveArgs } from "./selections";
 import { stampPlaceOp, mirrorBrushesOp } from "./stamp";
 import { waypointAddOp, waypointDeleteOp, waypointLinkOp } from "./waypoints";
+import {
+  gameDataImportOp, gameDataRemoveOp, gameDataRosterClassAddOp,
+  gameDataRosterClassRemoveOp, gameDataRosterClassSetOp,
+  gameDataRosterSubclassAddOp, gameDataRosterSubclassMoveOp,
+  gameDataRosterSubclassRemoveOp, gameDataRosterSubclassSetOp, gameDataSetOp,
+} from "./gameData";
 
 export interface RecipeStep {
   op: string;
@@ -67,6 +73,11 @@ export const RECIPE_OPS = [
   "align-brushes", "distribute-brushes", "array-place", "overlap-resolve",
   "selection-save", "selection-delete", "stamp-place", "mirror-brushes",
   "waypoint-add", "waypoint-link", "waypoint-delete",
+  "game-data-import", "game-data-set", "game-data-remove",
+  "game-data-roster-class-add", "game-data-roster-class-remove",
+  "game-data-roster-class-set", "game-data-roster-subclass-add",
+  "game-data-roster-subclass-remove", "game-data-roster-subclass-set",
+  "game-data-roster-subclass-move",
   "validate", "inspect",
 ] as const;
 
@@ -468,6 +479,76 @@ export function runRecipeStep(proj: LoadedProject, op: string, args: Record<stri
       const axis = args["axis"];
       if (axis !== "x" && axis !== "y") throw usg(step, op, `"axis" must be x or y`);
       return mirrorBrushesOp(proj, { region: args["region"], sel: args["sel"], axis });
+    }
+    case "game-data-import": {
+      const file = optStr(args, "input") ?? optStr(args, "file");
+      if (!file) throw usg(step, op, '"input" is required');
+      return gameDataImportOp(proj, {
+        path: reqStr(args, "path", op, step), input: file, force: args["force"] === true,
+      });
+    }
+    case "game-data-set": {
+      const value = args["value"];
+      if (value !== undefined && typeof value !== "string") throw usg(step, op, '"value" must be a string');
+      return gameDataSetOp(proj, {
+        path: reqStr(args, "path", op, step),
+        field: reqStr(args, "field", op, step),
+        value,
+        block: optStr(args, "block"),
+        entry: optStr(args, "entry"),
+        occurrence: optNum(args, "occurrence", op, step),
+        delete: args["delete"] === true,
+        quoted: typeof args["quoted"] === "boolean" ? args["quoted"] : undefined,
+      });
+    }
+    case "game-data-remove": {
+      return gameDataRemoveOp(proj, { path: reqStr(args, "path", op, step) });
+    }
+    case "game-data-roster-class-add": return gameDataRosterClassAddOp(proj, {
+      path: reqStr(args, "path", op, step), className: optStr(args, "className"),
+    });
+    case "game-data-roster-class-remove": {
+      const slot = args["slot"];
+      if (typeof slot !== "number" || !Number.isInteger(slot)) throw usg(step, op, '"slot" must be an integer');
+      return gameDataRosterClassRemoveOp(proj, { path: reqStr(args, "path", op, step), slot });
+    }
+    case "game-data-roster-class-set": {
+      const slot = args["slot"];
+      if (typeof slot !== "number" || !Number.isInteger(slot)) throw usg(step, op, '"slot" must be an integer');
+      return gameDataRosterClassSetOp(proj, {
+        path: reqStr(args, "path", op, step), slot, className: reqStr(args, "className", op, step),
+      });
+    }
+    case "game-data-roster-subclass-add": {
+      const classSlot = args["classSlot"];
+      if (typeof classSlot !== "number" || !Number.isInteger(classSlot)) throw usg(step, op, '"classSlot" must be an integer');
+      return gameDataRosterSubclassAddOp(proj, {
+        path: reqStr(args, "path", op, step), classSlot, className: optStr(args, "className"),
+      });
+    }
+    case "game-data-roster-subclass-remove": {
+      const classSlot = args["classSlot"];
+      if (typeof classSlot !== "number" || !Number.isInteger(classSlot)) throw usg(step, op, '"classSlot" must be an integer');
+      return gameDataRosterSubclassRemoveOp(proj, {
+        path: reqStr(args, "path", op, step), classSlot, key: reqStr(args, "key", op, step),
+      });
+    }
+    case "game-data-roster-subclass-set": {
+      const classSlot = args["classSlot"];
+      if (typeof classSlot !== "number" || !Number.isInteger(classSlot)) throw usg(step, op, '"classSlot" must be an integer');
+      return gameDataRosterSubclassSetOp(proj, {
+        path: reqStr(args, "path", op, step), classSlot, key: reqStr(args, "key", op, step),
+        className: reqStr(args, "className", op, step),
+      });
+    }
+    case "game-data-roster-subclass-move": {
+      const from = args["from"], to = args["to"];
+      if (typeof from !== "number" || !Number.isInteger(from) || typeof to !== "number" || !Number.isInteger(to)) {
+        throw usg(step, op, '"from" and "to" must be integers');
+      }
+      return gameDataRosterSubclassMoveOp(proj, {
+        path: reqStr(args, "path", op, step), from, key: reqStr(args, "key", op, step), to,
+      });
     }
     case "validate": {
       const env = validateOp(proj);

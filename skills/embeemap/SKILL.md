@@ -323,6 +323,22 @@ movers. Re-run `layout_scan` and `project_validate` after edits. Use the
 matching compiled BSP in `project_pack`; playtest movement and objectives
 in MBII. Static path checks assume functioning movers.
 
+## FA and game-data authoring
+
+Game text files (`.mbch`, `.mbtc`, `.siege`, `.team`, `.scl`, `.npc`, `.sab`, `.veh`, `.vwp`, `.jkb`, `.shader`, `.wpn`, `.itm`, and raw `.efx`/`.ent`/`.dat`/`.cfg`/`.txt`) live in the project under `gameFiles` as authored/imported `AuthoredGameFile` records. Use the same operations in the desktop Game Data workspace, CLI and MCP:
+
+- `template-list` / `template_list`, `enum-list` / `enum_list` — inspect the 18 templates and 13 source-cited enum sets.
+- `game-data-import` / `game_data_import` — copy a loose file into the project (`--path V --in FILE`, `--force` to replace). Keep `originalText` for diff/revert.
+- `game-data-list` / `game_data_list`, `game-data-read` / `game_data_read` (`--raw` for exact text).
+- `game-data-set` / `game_data_set` — set or delete a field (`--field`, `--value` or `--delete`, optional `--block`, `--entry`, `--occurrence`, `--quoted`). It only rewrites the touched tokens.
+- `game-data-remove` / `game_data_remove`.
+- `game-data-validate` / `game_data_validate` — syntax, field types, engine byte limits, required values, special bindings and point-buy.
+- `game-data-diff` / `game_data_diff` — LCS line diff against stored `originalText` or `--against`.
+- `game-data-roster-list` and `game-data-roster-class-add/remove/set`, `game-data-roster-subclass-add/remove/set/move` — edit `.mbtc`/`.team` class and subclass slots.
+- Recipes accept `game-data-import`, `game-data-set`, `game-data-remove` and the roster mutation ops alongside map ops.
+
+Rules: never edit `ext_data/` game files by hand and assume the project knows; import them so `gameFiles` is authoritative. Packing uses an authored `.mbtc` override instead of regenerating it, includes authored `.mbch` files, and errors on authored/generated path collisions. Mutations are copies-first: pass `--out`, `--in-place` or `--stdout`; `--json` returns the standard envelope.
+
 ## Automation (CLI/MCP — Phase 1+, extends this doc)
 
 Planned machine surface, same rules as above: `validate`, `inspect`,
@@ -335,7 +351,7 @@ then `place-brick|glass|kit|entity`, `cut-brush`, `set-field`, `move`,
 `teamconfig_seed`, `teamconfig-class-add`, `teamconfig-class-remove`,
 `pack-project`, `skybox-place`, `brush-box`, `worldspawn-set`, `paint-faces`, `faces-query`, `brush-query`, `entity-query`, `support-scan`, `enclosure-scan`, `light-scan`, `dressing-follow`, `align-brushes`, `distribute-brushes`, `array-place`, `pack-readiness`, `project-diff`, `capture-zone` (MCP: `sky_set`, `sky_generate`, `sky_list`, `siege_block_set`,
 `teamconfig_*`, `project_pack`, `skybox_place`, `brush_box`, `worldspawn_set`, `overlap_resolve`, `paint_faces`, `faces_query`, `brush_query`, `entity_query`, `support_scan`, `enclosure_scan`, `light_scan`, `dressing_follow`, `align_brushes`, `distribute_brushes`, `array_place`, `pack_readiness`, `project_diff`, `capture_zone`, `bsp_import`, `bsp_scan`).
-67 tools total. Headless import + agent loop: `bsp_scan` (census) →
+84 tools total (including the 17 `game_data_*` / `template_list` / `enum_list` tools). Headless import + agent loop: `bsp_scan` (census) →
 `bsp_import` / `run --source-bsp` (hash-verified convert, UV/origin/canonical
 stages, validation in the envelope) → `project_validate` → edit tools →
 `map_export` / `siege_export` → `--verify-compile` → `project_pack`.

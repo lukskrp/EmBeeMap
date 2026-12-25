@@ -12,6 +12,8 @@ export interface AuthoredGameFile {
   /** Descriptive only; never used to load at runtime. */
   source?: string;
   originalSha256?: string;
+  /** Baseline text before edits, used by headless diff and revert. Optional. */
+  originalText?: string;
 }
 
 /** Map keyed by normalized game-relative path. */

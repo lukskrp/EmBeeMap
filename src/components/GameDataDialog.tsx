@@ -28,6 +28,7 @@ import {
   GameAssetIndex,
 } from "../lib/gameData/gameAssetIndex";
 import type { GameDataDiagnostic } from "../lib/gameData/diagnostics";
+import type { AuthoredGameFile } from "../types/gameData";
 
 interface WorkspaceSource {
   id: string;
@@ -402,9 +403,14 @@ export default function GameDataDialog({ onClose }: { onClose: () => void }) {
     const lower = file.virtualPath.toLowerCase();
     const existing = Object.values(useProject.getState().gameFiles)
       .find(r => r.path.toLowerCase() === lower);
-    const record = gameFileToAuthored(file,
-      existing?.origin ?? "imported",
-      existing?.source ?? source?.sourceLabel ?? "authored");
+    const baseline = existing?.originalText ?? baselineRef.current.get(lower);
+    const record: AuthoredGameFile = {
+      ...gameFileToAuthored(file,
+        existing?.origin ?? "imported",
+        existing?.source ?? source?.sourceLabel ?? "authored"),
+      ...(baseline !== undefined ? { originalText: baseline } : {}),
+      ...(existing?.originalSha256 ? { originalSha256: existing.originalSha256 } : {}),
+    };
     useProject.getState().setGameFile(record);
     setStatus(`project updated: ${record.path} · ${record.encoding}${record.bom ? " + BOM" : ""}`);
   }

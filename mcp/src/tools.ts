@@ -52,6 +52,13 @@ import { bspImportOp, buildImportedProject } from "./ops/bsp-import";
 import { verifyCompile } from "./ops/compile-verify";
 import { buildAssetIndex } from "./ops/uv-resolver";
 import { playtestCopyOp, playtestScoreOp } from "./ops/playtest";
+import {
+  enumListOp, gameDataDiffOp, gameDataImportOp, gameDataListOp, gameDataReadOp,
+  gameDataRemoveOp, gameDataRosterClassAddOp, gameDataRosterClassRemoveOp,
+  gameDataRosterClassSetOp, gameDataRosterListOp, gameDataRosterSubclassAddOp,
+  gameDataRosterSubclassMoveOp, gameDataRosterSubclassRemoveOp,
+  gameDataRosterSubclassSetOp, gameDataSetOp, gameDataValidateOp, templateListOp,
+} from "./ops/gameData";
 import { serializeProject } from "../../src/lib/projectFile";
 import { presetNames } from "./ops/layout-options";
 import { DETAIL_CHOICES } from "./ops/detail-options";
@@ -771,6 +778,108 @@ export const TOOLS: ToolDef[] = [
       verifyWorkdir: s("scratch dir for verify-compile staging (default: ephemeral tmpdir)"),
     }, required: [] },
   },
+  {
+    name: "template_list",
+    description: "List built-in MB2/JA game-data templates: format, extensions, entry type, field count, raw-only mode and source citation. Read-only.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "enum_list",
+    description: "List built-in game-data enum registries with values, labels and source citations. Read-only.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "game_data_list",
+    description: "List authored/imported game text documents stored in a project's gameFiles map with bytes, origin, entries, summary and diagnostics. Read-only.",
+    inputSchema: { type: "object", properties: { project: PROJECT }, required: ["project"] },
+  },
+  {
+    name: "game_data_read",
+    description: "Read one authored/imported game text document from the project, with parsed entries and diagnostics. Read-only.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, path: s("game-relative virtual path, e.g. ext_data/mb2/character/Foo.mbch"),
+      raw: b("mark result as raw-text view"),
+    }, required: ["project", "path"] },
+  },
+  {
+    name: "game_data_import",
+    description: "Import a loose text file into the project as an authored game file (detects encoding/BOM, validates path, records originalText for diff). Writes through out or inPlace.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE, path: s("game-relative virtual path"),
+      input: s("local file to import"), force: b("replace an existing project path"),
+    }, required: ["project", "path", "input"] },
+  },
+  {
+    name: "game_data_set",
+    description: "Set or delete a scalar field in one authored game document (optionally scoped to an entry or block). Writes through out or inPlace.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE, path: s("game-relative virtual path"),
+      field: s("FA field key, e.g. maxhealth or NewWorldModel"),
+      value: s("new value; omit with delete: true"),
+      block: s("optional block key to scope the field, e.g. WeaponInfo0"),
+      entry: s("optional entry name or 1-based index for block-entry formats"),
+      occurrence: { type: "integer", description: "0-based occurrence (default 0)" },
+      delete: b("delete every matching field instead of setting a value"),
+      quoted: b("force quoted/unquoted output for the written value"),
+    }, required: ["project", "path", "field"] },
+  },
+  {
+    name: "game_data_remove",
+    description: "Remove an authored/imported game file from the project. Writes through out or inPlace.",
+    inputSchema: { type: "object", properties: {
+      project: PROJECT, ...WRITE, path: s("game-relative virtual path"),
+    }, required: ["project", "path"] },
+  },
+  {
+    name: "game_data_validate",
+    description: "Run the shared FA validator over all project gameFiles (or one path): syntax, field types, engine limits, required values, specials, point-buy. Read-only.",
+    inputSchema: { type: "object", properties: { project: PROJECT, path: s("optional game-relative path") }, required: ["project"] },
+  },
+  {
+    name: "game_data_diff",
+    description: "Show a line diff of an authored game file against its stored originalText or an explicit --against file. Read-only.",
+    inputSchema: { type: "object", properties: { project: PROJECT, path: s("game-relative path"), against: s("optional local baseline file") }, required: ["project", "path"] },
+  },
+  {
+    name: "game_data_roster_list",
+    description: "List class and subclass slots from an authored .mbtc/.team document. Read-only.",
+    inputSchema: { type: "object", properties: { project: PROJECT, path: s("game-relative .mbtc/.team path") }, required: ["project", "path"] },
+  },
+  {
+    name: "game_data_roster_class_add",
+    description: "Add the next free class slot to an authored .mbtc/.team document. Writes through out or inPlace.",
+    inputSchema: { type: "object", properties: { project: PROJECT, ...WRITE, path: s("game-relative .mbtc/.team path"), className: s("optional initial .mbch/.scl class name") }, required: ["project", "path"] },
+  },
+  {
+    name: "game_data_roster_class_remove",
+    description: "Remove a class slot (and its subclasses) from an authored .mbtc/.team document. Writes through out or inPlace.",
+    inputSchema: { type: "object", properties: { project: PROJECT, ...WRITE, path: s("game-relative .mbtc/.team path"), slot: { type: "integer", description: "class slot number (1..6 or 1..16)" } }, required: ["project", "path", "slot"] },
+  },
+  {
+    name: "game_data_roster_class_set",
+    description: "Rename a class slot in an authored .mbtc/.team document. Writes through out or inPlace.",
+    inputSchema: { type: "object", properties: { project: PROJECT, ...WRITE, path: s("game-relative .mbtc/.team path"), slot: { type: "integer" }, className: s("new class name") }, required: ["project", "path", "slot", "className"] },
+  },
+  {
+    name: "game_data_roster_subclass_add",
+    description: "Add the next free subclass slot to a class in an authored .mbtc/.team document. Writes through out or inPlace.",
+    inputSchema: { type: "object", properties: { project: PROJECT, ...WRITE, path: s("game-relative .mbtc/.team path"), classSlot: { type: "integer", description: "parent class slot number" }, className: s("optional initial subclass name") }, required: ["project", "path", "classSlot"] },
+  },
+  {
+    name: "game_data_roster_subclass_remove",
+    description: "Remove a subclass slot from an authored .mbtc/.team document. Writes through out or inPlace.",
+    inputSchema: { type: "object", properties: { project: PROJECT, ...WRITE, path: s("game-relative .mbtc/.team path"), classSlot: { type: "integer" }, key: s("subclass key, e.g. Subclass1") }, required: ["project", "path", "classSlot", "key"] },
+  },
+  {
+    name: "game_data_roster_subclass_set",
+    description: "Rename a subclass slot in an authored .mbtc/.team document. Writes through out or inPlace.",
+    inputSchema: { type: "object", properties: { project: PROJECT, ...WRITE, path: s("game-relative .mbtc/.team path"), classSlot: { type: "integer" }, key: s("subclass key"), className: s("new subclass class name") }, required: ["project", "path", "classSlot", "key", "className"] },
+  },
+  {
+    name: "game_data_roster_subclass_move",
+    description: "Move a subclass from one class slot to the next free slot of another class in an authored .mbtc/.team document. Writes through out or inPlace.",
+    inputSchema: { type: "object", properties: { project: PROJECT, ...WRITE, path: s("game-relative .mbtc/.team path"), from: { type: "integer" }, key: s("subclass key"), to: { type: "integer" } }, required: ["project", "path", "from", "key", "to"] },
+  },
 ];
 
 function str(v: unknown): string | undefined {
@@ -861,6 +970,111 @@ export function callTool(name: string, args: Record<string, unknown>): Envelope<
       return architecturePlaceOp(load(args), args.part, target);
     }
     case "layout_scan": return layoutScanOp(load(args));
+    case "template_list": {
+      return { ok: true, data: templateListOp(), error: null, code: null, validation: { errors: [], warnings: [] } };
+    }
+    case "enum_list": {
+      return { ok: true, data: enumListOp(), error: null, code: null, validation: { errors: [], warnings: [] } };
+    }
+    case "game_data_list": {
+      const proj = load(args);
+      return { ok: true, data: gameDataListOp(proj), error: null, code: null, validation: validateNow(proj.file) };
+    }
+    case "game_data_read": {
+      const proj = load(args);
+      return {
+        ok: true,
+        data: gameDataReadOp(proj, { path: str(args["path"]) ?? "", raw: args["raw"] === true }),
+        error: null, code: null, validation: validateNow(proj.file),
+      };
+    }
+    case "game_data_validate":
+      return gameDataValidateOp(load(args), { path: str(args["path"]) });
+    case "game_data_diff": {
+      const proj = load(args);
+      return {
+        ok: true,
+        data: gameDataDiffOp(proj, { path: str(args["path"]) ?? "", against: str(args["against"]) }),
+        error: null, code: null, validation: validateNow(proj.file),
+      };
+    }
+    case "game_data_import": return writeOp(args, name, (proj) => gameDataImportOp(proj, {
+      path: str(args["path"]) ?? "",
+      input: str(args["input"]) ?? "",
+      force: args["force"] === true,
+    }));
+    case "game_data_set": return writeOp(args, name, (proj) => {
+      const occurrence = args["occurrence"];
+      if (occurrence !== undefined && typeof occurrence !== "number") {
+        throw new CodedError("USAGE", "occurrence must be an integer");
+      }
+      return gameDataSetOp(proj, {
+        path: str(args["path"]) ?? "",
+        field: str(args["field"]) ?? "",
+        value: typeof args["value"] === "string" ? args["value"] : undefined,
+        block: str(args["block"]),
+        entry: str(args["entry"]),
+        occurrence: typeof occurrence === "number" ? occurrence : undefined,
+        delete: args["delete"] === true,
+        quoted: typeof args["quoted"] === "boolean" ? args["quoted"] : undefined,
+      });
+    });
+    case "game_data_remove": return writeOp(args, name, (proj) =>
+      gameDataRemoveOp(proj, { path: str(args["path"]) ?? "" }));
+    case "game_data_roster_list": {
+      const proj = load(args);
+      return {
+        ok: true,
+        data: gameDataRosterListOp(proj, { path: str(args["path"]) ?? "" }),
+        error: null, code: null, validation: validateNow(proj.file),
+      };
+    }
+    case "game_data_roster_class_add": return writeOp(args, name, (proj) =>
+      gameDataRosterClassAddOp(proj, { path: str(args["path"]) ?? "", className: str(args["className"]) }));
+    case "game_data_roster_class_remove": return writeOp(args, name, (proj) => {
+      const slot = args["slot"];
+      if (typeof slot !== "number" || !Number.isInteger(slot)) throw new CodedError("USAGE", "slot must be an integer");
+      return gameDataRosterClassRemoveOp(proj, { path: str(args["path"]) ?? "", slot });
+    });
+    case "game_data_roster_class_set": return writeOp(args, name, (proj) => {
+      const slot = args["slot"];
+      if (typeof slot !== "number" || !Number.isInteger(slot)) throw new CodedError("USAGE", "slot must be an integer");
+      return gameDataRosterClassSetOp(proj, {
+        path: str(args["path"]) ?? "", slot, className: str(args["className"]) ?? "",
+      });
+    });
+    case "game_data_roster_subclass_add": return writeOp(args, name, (proj) => {
+      const classSlot = args["classSlot"];
+      if (typeof classSlot !== "number" || !Number.isInteger(classSlot)) throw new CodedError("USAGE", "classSlot must be an integer");
+      return gameDataRosterSubclassAddOp(proj, {
+        path: str(args["path"]) ?? "", classSlot, className: str(args["className"]),
+      });
+    });
+    case "game_data_roster_subclass_remove": return writeOp(args, name, (proj) => {
+      const classSlot = args["classSlot"];
+      if (typeof classSlot !== "number" || !Number.isInteger(classSlot)) throw new CodedError("USAGE", "classSlot must be an integer");
+      return gameDataRosterSubclassRemoveOp(proj, {
+        path: str(args["path"]) ?? "", classSlot, key: str(args["key"]) ?? "",
+      });
+    });
+    case "game_data_roster_subclass_set": return writeOp(args, name, (proj) => {
+      const classSlot = args["classSlot"];
+      if (typeof classSlot !== "number" || !Number.isInteger(classSlot)) throw new CodedError("USAGE", "classSlot must be an integer");
+      return gameDataRosterSubclassSetOp(proj, {
+        path: str(args["path"]) ?? "", classSlot, key: str(args["key"]) ?? "",
+        className: str(args["className"]) ?? "",
+      });
+    });
+    case "game_data_roster_subclass_move": return writeOp(args, name, (proj) => {
+      const from = args["from"], to = args["to"];
+      if (typeof from !== "number" || !Number.isInteger(from)
+        || typeof to !== "number" || !Number.isInteger(to)) {
+        throw new CodedError("USAGE", "from and to must be integers");
+      }
+      return gameDataRosterSubclassMoveOp(proj, {
+        path: str(args["path"]) ?? "", from, key: str(args["key"]) ?? "", to,
+      });
+    });
     case "project_pack": {
       const out = str(args["out"]);
       if (!out) throw new CodedError("USAGE", "out is required");
