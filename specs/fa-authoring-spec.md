@@ -1117,3 +1117,88 @@ equivalents of the CLI commands.
   - `.shader` project workspace rendered `Shader preview`, shader metadata, both stages (`map=$lightmap` and `textures/test/minimal.tga`), `blendFunc=GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA`, Solo and Show all controls.
 - Full suite, type checks, production build and smoke test pass.
 - Locked q3map2 SHA-256 unchanged.
+
+## 27. Phase 11 delivery record
+
+Date: 2026-12-25. Baseline `main` before this record: `1f7e44f`
+(17 commits ahead of `origin/main`, not pushed).
+
+### Automated gates
+
+| Gate | Command | Result |
+|---|---|---|
+| Locked compiler hash | `Get-FileHash src-tauri\target\debug\q3map2.exe` | `C38475D0E691DCF6E2CA2C69145E6C3DFFF953192BB99145E0B578271D77C88B` (matches pin) |
+| App TypeScript | `npx tsc --noEmit` | pass |
+| MCP TypeScript | `npx tsc --noEmit -p mcp/tsconfig.json` | pass |
+| Full tests | `EMBEE_FA_CORPUS=Example_PK3 npx vitest run` | 116 files, 911 passed, 4 skipped |
+| Production build | `npm run build` | pass |
+| Browser smoke | `node scripts/smoke.mjs` | `SMOKE OK` |
+| MCP bundle | `node mcp/build.mjs` | `mcp/dist/cli.js + mcp/dist/server.js built` |
+| Debug desktop build | `npx tauri build --debug` | pass; MSI 42.13 MiB, NSIS 8.27 MiB |
+
+### Bundled CLI end-to-end
+
+Script: `C:\Users\jackert\AppData\Local\Temp\opencode\e2e_bundled_cli.mjs`
+(scratch; executed against `F:\MB2_Development\EmBeeMap\mcp\dist\cli.js`).
+
+Flow:
+1. Start from a copy of `mcp/testdata/minimal-valid.embeemap.json`.
+2. Extract `ext_data/mb2/character/log_clone.mbch` from
+   `F:\MB2_Development\Example_PK3\zzzzz_MOO_Clone_Wars_v1-1.pk3` (read-only)
+   and `game-data-import` it into the project.
+3. `game-data-import` authored `Alpha_Team.mbtc` and `Beta_Team.mbtc`
+   team-config overrides, each with `class1 log_clone`.
+4. `game-data-read` → entry name `log_clone`.
+5. `game-data-set --field maxhealth --value 120`.
+6. `game-data-validate` → 3 files, 0 errors, 0 warnings.
+7. `game-data-roster-list` → `class1 = log_clone`.
+8. `pack-project --out fixture.pk3` → 703,733-byte PK3.
+
+Observed results:
+- `examplePk3Unchanged: true` (source PK3 hash unchanged).
+- Edited class in packed PK3 contains `maxhealth 120`.
+- Project record `text` contains `120`; stored `originalText` still contains
+  `maxhealth 80`.
+- Packed entries include `maps/fixture_minimal.siege`,
+  `ext_data/mb2/teamconfig/Alpha_Team.mbtc`,
+  `ext_data/mb2/teamconfig/Beta_Team.mbtc` and
+  `ext_data/mb2/character/log_clone.mbch`.
+- Both authored team overrides are used verbatim instead of generated configs.
+
+### Native MBII acceptance candidate
+
+Built at
+`F:\MB2_Development\Showcases\Imperial-Reactor-v1.1\native-acceptance\`:
+
+- `imperial_reactor_v11_fa_test.pk3` (1,123,421 bytes, 54 entries):
+  - `maps/imperial_reactor_v11.bsp` is byte-identical to the showcase BSP
+    (SHA-256 prefix `f8e37c9270f9257e`, source length 2,466,308);
+  - `ext_data/mb2/character/log_clone.mbch` is byte-identical to the
+    Example_PK3 class (515 bytes);
+  - `imperial_reactor_v11_1.mbtc` and `imperial_reactor_v11_2.mbtc` each list
+    `class1 log_clone`;
+  - generated `maps/imperial_reactor_v11.siege`, arena, shaders and bundled
+    textures are included.
+- `imperial_reactor_v11_fa_test.embeemap.json` is the editable project with
+  the three authored game-file records.
+- `README.md` in that folder lists the manual in-game steps.
+
+The candidate was produced with the bundled CLI:
+- `game-data-import` × 3 (`ok`)
+- `game-data-validate` → 3 files, 0 errors, 0 warnings
+- `pack-project --bsp ...\imperial_reactor_v11.bsp` → `ok`
+- The candidate PK3 has 54 entries; the BSP and `.mbch` entries match their
+  sources byte-for-byte.
+
+### Manual native acceptance — PENDING
+
+Not executed by the agent (requires launching and playing MBII with a visible
+game window). Steps are recorded in the native-acceptance README:
+
+1. Copy `imperial_reactor_v11_fa_test.pk3` to `GameData\MBII\`.
+2. Launch MBII, select Full Authentic, select Imperial Reactor.
+3. Confirm both team configs load without team/class load errors.
+4. Confirm `log_clone` appears in the class picker for both sides.
+5. Spawn as each side and confirm the model/skin, weapons, Force powers and
+   stats load with no missing-asset or missing-class console errors.
+6. Remove the test PK3 from `GameData\MBII\`.
