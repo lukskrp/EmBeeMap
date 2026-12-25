@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import GameDataForm, { sectionForField } from "./GameDataForm";
 import GameDataDiagnostics from "./GameDataDiagnostics";
+import GameFilePreview from "./GameFilePreview";
 import { useProject } from "../store";
 import { encodeFaText } from "../lib/fa/encoding";
 import { faLimitStatus } from "../lib/fa/limits";
@@ -102,6 +103,7 @@ export default function GameDataDialog({ onClose }: { onClose: () => void }) {
   const [status, setStatus] = useState("Ready. Scan a game profile or open files to begin.");
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [scanAssetIndex, setScanAssetIndex] = useState<GameAssetIndex | null>(null);
+  const [scanRoot, setScanRoot] = useState("");
   const baselineRef = useRef<Map<string, string>>(new Map());
   const [baselineVersion, setBaselineVersion] = useState(0);
   const metricsCacheRef = useRef<Map<string, {
@@ -303,6 +305,7 @@ export default function GameDataDialog({ onClose }: { onClose: () => void }) {
       setStatus(`Scanning ${clean}…`);
       const scan = await scanGameProfile(clean);
       addScanSources(sourcesFromProfileScan(scan));
+      setScanRoot(scan.root);
       setScanAssetIndex(GameAssetIndex.fromProfileScan(scan));
       setStatus(`Scanned ${clean}: ${scan.archives.length} PK3(s), ${scan.archives.reduce((n, a) => n + a.entries.length, 0) + scan.loose.length} text entries`
         + (scan.errors.length ? ` · ${scan.errors.length} scan error(s)` : ""));
@@ -346,7 +349,11 @@ export default function GameDataDialog({ onClose }: { onClose: () => void }) {
         }));
       }
       addScanSources(incoming);
-      if (lastAssetIndex) setScanAssetIndex(lastAssetIndex);
+      if (lastAssetIndex) {
+        setScanAssetIndex(lastAssetIndex);
+        const first = paths[0];
+        if (first) setScanRoot(dirName(first));
+      }
       setStatus(`Opened ${paths.length} PK3(s): ${incoming.length} text entries`);
     } catch (e) { setStatus(`open PK3 failed: ${e instanceof Error ? e.message : String(e)}`); }
   }
@@ -364,6 +371,10 @@ export default function GameDataDialog({ onClose }: { onClose: () => void }) {
         bytes: entry.bytes, order: i, sourceLabel: "loose",
       }));
       addScanSources(incoming);
+      setScanRoot(picked);
+      const folderIndex = new GameAssetIndex();
+      for (const entry of entries) folderIndex.addPath(entry.path, "loose");
+      setScanAssetIndex(folderIndex);
       setStatus(`Opened folder: ${entries.length} text file(s)`);
     } catch (e) { setStatus(`open folder failed: ${e instanceof Error ? e.message : String(e)}`); }
   }
@@ -388,6 +399,11 @@ export default function GameDataDialog({ onClose }: { onClose: () => void }) {
         };
       });
       addScanSources(incoming);
+      const looseRoot = paths[0] ? dirName(paths[0]) : "";
+      setScanRoot(looseRoot);
+      const looseIndex = new GameAssetIndex();
+      for (const full of paths) looseIndex.addPath(baseName(full), "loose");
+      setScanAssetIndex(looseIndex);
       setStatus(`Opened ${paths.length} loose file(s)`);
     } catch (e) { setStatus(`open files failed: ${e instanceof Error ? e.message : String(e)}`); }
   }
@@ -748,6 +764,7 @@ export default function GameDataDialog({ onClose }: { onClose: () => void }) {
                   )}
                   {activeFile && activeEntry && viewMode === "form" && (
                     <GameDataForm
+                      key={`${activeFile.virtualPath}:${activeSource?.id ?? "source"}`}
                       file={activeFile}
                       entry={activeEntry}
                       registry={BUILTIN_TEMPLATE_REGISTRY}
@@ -782,15 +799,28 @@ export default function GameDataDialog({ onClose }: { onClose: () => void }) {
 
           <div style={{ width: 370, borderLeft: "1px solid #2a2f37", padding: 10, overflowY: "auto", minHeight: 0 }}>
             {activeFile ? (
-              <GameDataDiagnostics
-                file={activeFile}
-                registry={BUILTIN_TEMPLATE_REGISTRY}
-                allFiles={graphFiles}
-                assetIndex={scanAssetIndex}
-                onJumpField={jumpToField}
-              />
+              <>
+                {activeEntry && (
+                  <div style={{ borderBottom: "1px solid #2a2f37", paddingBottom: 8, marginBottom: 10 }}>
+                    <GameFilePreview
+                      key={`${activeFile.virtualPath}:${activeSource?.id ?? "source"}`}
+                      file={activeFile}
+                      entry={activeEntry}
+                      assetIndex={scanAssetIndex}
+                      assetRoot={scanRoot || profileRoot}
+                    />
+                  </div>
+                )}
+                <GameDataDiagnostics
+                  file={activeFile}
+                  registry={BUILTIN_TEMPLATE_REGISTRY}
+                  allFiles={graphFiles}
+                  assetIndex={scanAssetIndex}
+                  onJumpField={jumpToField}
+                />
+              </>
             ) : (
-              <div style={{ fontSize: 12, color: "#9aa" }}>Select and load a file to view diagnostics and links.</div>
+              <div style={{ fontSize: 12, color: "#9aa" }}>Select and load a file to view previews, diagnostics and links.</div>
             )}
           </div>
         </div>

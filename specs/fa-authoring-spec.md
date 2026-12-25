@@ -1076,3 +1076,44 @@ equivalents of the CLI commands.
 - `mcp/__tests__/mcp.test.ts` updated for 84 tools.
 - Full suite, production build, smoke and debug Tauri build pass; locked q3map2
   hash unchanged.
+
+## 26. Phase 10 delivery record
+
+### Pure preview modules
+
+- `src/lib/gameData/md3.ts`
+  - MD3 (IDP3 v15) header/frame/surface/shader/triangle/vertex reader for the first frame.
+  - Vertex XYZ values are int16 / 64; each XYZNormal record is four int16 values (8 bytes).
+  - Reports per-surface limits: >999 vertices and >1999 triangles produce warnings.
+  - Rejects short files, bad magic/version, invalid counts, out-of-bounds vertices/triangles and triangles referencing missing vertices.
+  - `projectMd3Model()` provides deterministic orthographic projection with yaw/pitch rotation, viewport fitting and per-triangle depth/shade.
+- `src/lib/gameData/shaderPreview.ts`
+  - Parses shader files over the byte-exact FA document model.
+  - Extracts shader name, `qer_editorimage`, `surfaceparm`s, `cull`, `sort` and anonymous stage blocks with `map`/`clampmap`, `blendFunc`, `rgbGen`, `alphaGen`, `tcMod`, `depthWrite`, `depthFunc` plus raw directives.
+- `src/lib/gameData/iconPreview.ts`
+  - `findClassIcon()` resolves `uishader` names with or without extension against indexed icon entries, falling back to shader entries.
+  - `findMd3Model()` resolves a class model folder or explicit `.md3` path to an indexed MD3; `.glm` files are intentionally not matched.
+  - `loadPreviewAssetBytes()` reads bounded preview bytes from the scanned profile root (loose asset or PK3 entry); project-only shader/icon refs report a clear error.
+  - `mimeTypeForPath()` maps TGA/JPG/PNG previews.
+
+### UI components
+
+- `src/components/ClassIconPreview.tsx`
+  - Reads `uishader` from the active entry, resolves it through the scanned `GameAssetIndex`, loads its bytes, decodes TGA with `decodeTga()`/`decodedToDataUrl()` or creates a Blob URL for JPG/PNG, and renders the icon with source/path/error status.
+- `src/components/Md3Preview.tsx`
+  - Resolves the class `model` field to an indexed `.md3`, offers a manual reference input, loads/parses on demand, shows an SVG first-frame mesh with yaw/pitch sliders, and lists surface counts, shaders and surface-limit warnings.
+- `src/components/ShaderPreview.tsx`
+  - Shows shader tabs when a file defines multiple shaders, metadata, a schematic layered stage diagram, per-stage directive rows, and Solo / Show all controls.
+- `src/components/GameFilePreview.tsx`
+  - Format-aware preview router: `.mbch`/`.scl` → class icon (+ MD3 for `.mbch`); `.shader` → shader preview.
+- Integrated into `GameDataDialog` above the diagnostics sidebar; `scanRoot` is tracked for profile/PK3/folder/loose opens and passed to preview byte loading.
+
+### Acceptance evidence
+
+- `faPreviews.test.ts`: 9 tests passed covering MD3 parsing, malformed MD3 rejection, surface-limit warnings, deterministic projection and rotation, shader fixture/metadata parsing, stage descriptions, icon/model resolution and MIME mapping.
+- Real MD3 smoke: `models/chunks/crate/crate1_1.md3` from `assets1.pk3` parsed as 1 frame, 1 surface, 32 vertices, 20 triangles, shader `models/chunks/crate/crate1_1.tga`, and projected 20 triangles.
+- Browser UI checks (zero console/page errors):
+  - `.mbch` project workspace opened, preview section rendered with the no-asset hint, diagnostics/links still work;
+  - `.shader` project workspace rendered `Shader preview`, shader metadata, both stages (`map=$lightmap` and `textures/test/minimal.tga`), `blendFunc=GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA`, Solo and Show all controls.
+- Full suite, type checks, production build and smoke test pass.
+- Locked q3map2 SHA-256 unchanged.

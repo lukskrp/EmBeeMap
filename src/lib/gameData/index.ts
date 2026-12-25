@@ -20,5 +20,8 @@ export * from "./resources";
 export * from "./description";
 export * from "./validation";
 export * from "./persistence";
+export * from "./md3";
+export * from "./shaderPreview";
+export * from "./iconPreview";
 export * from "./entrySummary";
 export * from "./classRoster";
