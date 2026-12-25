@@ -928,3 +928,67 @@ Implemented in `src/lib/gameData/links.ts`:
 - App and MCP TypeScript checks, production build, smoke test and
   `npx tauri build --debug`: passed.
 - Locked q3map2 SHA-256 unchanged.
+
+## 24. Phase 8 delivery record
+
+### Editor workspace
+
+- `src/components/GameDataDialog.tsx` — full-screen Game Data workspace opened by the
+  header **Game data** button (`App.tsx`):
+  - profile root input, `Scan root`, `Browse profile…`, `Open PK3…`,
+    `Open folder…`, `Open files…`, `Refresh loaded`;
+  - lazy loading of selected entries through the Rust commands;
+  - entry grid with search, type filter, changed-only and issues-only filters,
+    summary columns (class, HP, armor, force pool, weapon count, power estimate),
+    byte size, source count, diagnostic/error badges and changed marker;
+  - source selector when a path exists in multiple loaded sources;
+  - project-backed files, scan-backed files, add/save to project, per-session
+    undo/redo buttons and explicit whole-file **Revert file**;
+  - Form / Raw tabs kept in sync;
+  - byte counter against format limits (`16384`, `4096`, `4096`, `2048`, etc.);
+  - **Export copy…** (atomic loose write), **Save new PK3…** (merges project
+    game files into a new archive; refuses to target the source archive);
+  - right sidebar with diagnostics, jumpable field keys, used-by-maps, team/class
+    links, outgoing/incoming dependencies, and source/duplicate information.
+- `src/components/GameDataForm.tsx`:
+  - section tabs with concrete numbered fields; dynamic fields such as
+    `WP_BlasterFlags` discovered from the document and placed first in **Other**;
+  - all template field types rendered: strings, int/float, bool, enum,
+    enum flags, enum levels with add/remove, bitmask, vector3, multiline,
+    asset refs, repeated values, blocks, block lists, class lists, raw block
+    lists and anonymous blocks;
+  - per-field dirty highlighting and per-field revert (`↺`) against the
+    loaded baseline;
+  - editable `WeaponInfo` / `ForceInfo` block lists with add/remove;
+  - `ClassRoster` for `.mbtc` / `.team` class slots and subclasses.
+- `src/components/ClassRoster.tsx` + pure `src/lib/gameData/classRoster.ts`:
+  - reads existing `class1`.. slots and `SubclassesForClassN` blocks;
+  - add/remove/rename class slots (max 6 for `.mbtc`, 16 for `.team`);
+  - add/remove/rename subclasses (slots 1–41);
+  - drag-and-drop subclass chips between classes;
+  - `open` selects the referenced `.mbch` when present in the loaded file list.
+- `src/components/GameDataDiagnostics.tsx`:
+  - `validateGameFile()` results with severity, code, message and jump-to-field;
+  - dependency graph and reverse references from Phase 6;
+  - map/team/class usage and duplicate/shadow information.
+- Pure helpers:
+  - `src/lib/gameData/entrySummary.ts` — shared row metrics (`summarizeGameEntry`).
+  - `src/lib/gameData/format.ts` — `setScalarValuesInTokens`,
+    `findDynamicFieldInstances`, `addFieldBlock`, `removeFieldBlock`.
+- Project autosave and snapshots serialize `gameFiles`; the dialog’s edits are
+  stored in the project on every form/raw change so undo/redo and project Save
+  include them.
+
+### Acceptance evidence
+
+- `faRoster.test.ts`: 6 tests passed for roster read/add/remove/max slots,
+  subclass add/rename/move/remove, and entry summaries.
+- UI browser check against a project autosave containing a `.mbch` and `.mbtc`:
+  workspace opened, both file rows appeared, `FD008` diagnostic appeared,
+  dependency/reverse-reference sections appeared, the `.mbtc` class roster showed
+  `class1 _Test_Minimal` and `Subclass1 _Test_Sub`, Raw → Form synchronization
+  showed the edited class name in the form and grid, and the dialog closed
+  cleanly with zero console/page errors.
+- Full suite, production build, smoke test and `npx tauri build --debug`
+  passed after the UI changes.
+- Locked q3map2 SHA-256 unchanged.

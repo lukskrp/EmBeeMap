@@ -10,6 +10,7 @@ import CompileLog from "./components/CompileLog";
 import WorkflowChecklist from "./components/WorkflowChecklist";
 import ToolRail from "./components/ToolRail";
 import MapSetupDialog from "./components/MapSetupDialog";
+import GameDataDialog from "./components/GameDataDialog";
 import ShortcutsDialog from "./components/ShortcutsDialog";
 import CommandPalette from "./components/CommandPalette";
 import MoveByDialog from "./components/MoveByDialog";
@@ -85,6 +86,7 @@ export default function App() {
   const drawerOpen = useProject((s) => s.drawerOpen);
   const setDrawerOpen = useProject((s) => s.setDrawerOpen);
   const [showSetup, setShowSetup] = useState(false);
+  const [showGameData, setShowGameData] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const paletteOpen = useProject((s) => s.paletteOpen);
   const moveDialogOpen = useProject((s) => s.moveDialogOpen);
@@ -502,6 +504,7 @@ export default function App() {
           <button className="secondary" onClick={doSaveAsProject} title="Choose another file/folder">Save as…</button>
           <button className="secondary" onClick={doPickFolder} title="Change the project folder (currently used by Save project and Load project)">Folder…</button>
           <button className="secondary" onClick={() => setShowSetup(true)}>Map setup</button>
+          <button className="secondary" onClick={() => setShowGameData(true)} title="Edit MB2/JA game text assets (FA classes, team rosters, NPCs, sabers, shaders)">Game data</button>
           <button className="secondary" title="Keyboard shortcuts (rebindable in the list)" onClick={() => setShowShortcuts(true)}>Hotkey Shortcuts</button>
         </span>
         <span className="hdiv" />
@@ -678,6 +681,7 @@ export default function App() {
         </aside>
       </div>
       {showSetup && <MapSetupDialog onClose={() => setShowSetup(false)} />}
+      {showGameData && <GameDataDialog onClose={() => setShowGameData(false)} />}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       {paletteOpen && <CommandPalette />}
       {moveDialogOpen && <MoveByDialog />}

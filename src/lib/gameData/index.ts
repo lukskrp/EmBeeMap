@@ -19,3 +19,5 @@ export * from "./resources";
 export * from "./description";
 export * from "./validation";
 export * from "./persistence";
+export * from "./entrySummary";
+export * from "./classRoster";

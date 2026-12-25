@@ -4,8 +4,8 @@ import { decodeFaBytes } from "../fa/encoding";
 import { isBlockToken } from "../fa/token";
 import { GameFile } from "../gameData/gameFile";
 import {
-  findFieldDescriptor, formatCoverage, getBlockScalarValues, getFieldBlocks,
-  getScalarValue, getScalarValues, listEntries, setBlockScalarValue,
+  findDynamicFieldInstances, findFieldDescriptor, formatCoverage, getBlockScalarValues,
+  getFieldBlocks, getScalarValue, getScalarValues, listEntries, setBlockScalarValue,
   setScalarValue, setScalarValues, templateForFile,
 } from "../gameData/format";
 import { BUILTIN_TEMPLATE_REGISTRY } from "../gameData/registry";
@@ -276,6 +276,7 @@ describe("MB2 .mbch typed access", () => {
     const [entry] = listEntries(file);
     const dynamic = findFieldDescriptor(entry.template, "WP_BlasterFlags");
     expect(dynamic).toMatchObject({ dynamic: true, template: { type: "enumFlags", enumRef: "weapon_flags" } });
+    expect(findDynamicFieldInstances(file, entry).map(f => f.field)).toEqual(["WP_BlasterFlags"]);
     expect(getScalarValue(file, entry, "WP_BlasterFlags")).toBe("HELD_HEAL|HELD_POWER");
     expect(setScalarValue(file, entry, "WP_BlasterFlags", "HELD_HEAL")).toBe(true);
     expect(file.text).toBe(text.replace("HELD_HEAL|HELD_POWER", "HELD_HEAL"));

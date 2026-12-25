@@ -2,8 +2,8 @@
 // The document remains the source of truth; form reads/writes go through these
 // helpers so raw text and form values always stay in sync.
 import {
-  createKeyValueToken, detectLineEnding, isBlockToken, isKeyValueToken,
-  type FaBlockToken, type FaKeyValueToken, type FaToken,
+  createBlockToken, createKeyValueToken, detectLineEnding, isBlockToken,
+  isKeyValueToken, type FaBlockToken, type FaKeyValueToken, type FaToken,
 } from "../fa/token";
 import type { GameFile } from "./gameFile";
 import { baseNameWithoutExtension, extensionOf } from "./profile";
@@ -109,6 +109,35 @@ export function getScalarValuesInTokens(tokens: readonly FaToken[], key: string)
   return findKeyValueTokens(tokens, key).map(t => t.value);
 }
 
+/**
+ * Concrete dynamic fields present in this entry (e.g. WP_BlasterFlags matched
+ * by a template's `^(WP|AB)_...Flags$` pattern), ready for form rendering.
+ */
+export function findDynamicFieldInstances(file: GameFile, entry: FaEntry): FieldTemplate[] {
+  const out = new Map<string, FieldTemplate>();
+  const scopes: FaToken[][] = [entry.scope];
+  if (entry.template.entryType === "file" && entry.header) scopes.push(file.document.tokens);
+  for (const scope of scopes) {
+    for (const token of scope) {
+      if (!isKeyValueToken(token)) continue;
+      const lower = token.key.toLowerCase();
+      if (entry.template.fieldMap.has(lower)) continue;
+      for (const dynamic of entry.template.dynamicFields) {
+        if (!new RegExp(dynamic.pattern, "i").test(token.key)) continue;
+        if (!out.has(lower)) {
+          out.set(lower, {
+            ...dynamic.field,
+            field: token.key,
+            label: token.key,
+          });
+        }
+        break;
+      }
+    }
+  }
+  return [...out.values()];
+}
+
 function scopesForEntry(file: GameFile, entry: FaEntry, fieldName: string): FaToken[][] {
   const primary = entry.scope;
   if (findKeyValueTokens(primary, fieldName).length > 0) return [primary];
@@ -202,24 +231,15 @@ export function setScalarValue(
   });
 }
 
-/**
- * Synchronize all occurrences of a field to the supplied values.
- * Used for repeated/multi fields such as NPC `weapon`.
- */
-export function setScalarValues(
-  file: GameFile,
-  entry: FaEntry,
+/** Synchronize all occurrences of a field inside a raw token list. */
+export function setScalarValuesInTokens(
+  scope: FaToken[],
   fieldName: string,
   values: string[],
+  options: { lineEnding?: string } = {},
 ): boolean {
-  if (!findFieldDescriptor(entry.template, fieldName)) return false;
-  const scopes = scopesForEntry(file, entry, fieldName);
-  let scope = entry.scope;
-  for (const candidate of scopes) {
-    if (findKeyValueTokens(candidate, fieldName).length > 0) { scope = candidate; break; }
-  }
   const matches = findKeyValueTokens(scope, fieldName);
-  const eol = detectLineEnding(file.originalText || "\n");
+  const eol = options.lineEnding ?? "\n";
   for (let i = 0; i < values.length; i++) {
     if (matches[i]) {
       matches[i].hasValue = true;
@@ -244,6 +264,27 @@ export function setScalarValues(
     if (index >= 0) scope.splice(index, 1);
   }
   return true;
+}
+
+/**
+ * Synchronize all occurrences of a field to the supplied values.
+ * Used for repeated/multi fields such as NPC `weapon`.
+ */
+export function setScalarValues(
+  file: GameFile,
+  entry: FaEntry,
+  fieldName: string,
+  values: string[],
+): boolean {
+  if (!findFieldDescriptor(entry.template, fieldName)) return false;
+  const scopes = scopesForEntry(file, entry, fieldName);
+  let scope = entry.scope;
+  for (const candidate of scopes) {
+    if (findKeyValueTokens(candidate, fieldName).length > 0) { scope = candidate; break; }
+  }
+  return setScalarValuesInTokens(scope, fieldName, values, {
+    lineEnding: detectLineEnding(file.originalText || "\n"),
+  });
 }
 
 /** Read a scalar from a raw child block. */
@@ -307,6 +348,57 @@ export function getFieldBlocks(file: GameFile, entry: FaEntry, fieldName: string
     if (found.length > 0) return found;
   }
   return [];
+}
+
+/**
+ * Add an empty block for a block/blockList field. For file formats with a
+ * header block, blocks are added to the document root (e.g. WeaponInfo0).
+ */
+export function addFieldBlock(file: GameFile, entry: FaEntry, fieldName: string): FaBlockToken | null {
+  const descriptor = findFieldDescriptor(entry.template, fieldName);
+  if (!descriptor) return null;
+  const template = descriptor.template;
+  if (!["block", "blockList", "rawBlockList"].includes(template.type)) return null;
+  const base = template.blockName ?? template.field;
+  if (!base) return null;
+  const container = entry.template.entryType === "file" && entry.header
+    ? file.document.tokens : entry.scope;
+  const existing = getFieldBlocks(file, entry, fieldName);
+  let key = base;
+  if (template.type === "block") {
+    if (existing.length > 0) return null;
+  } else {
+    const used = new Set(existing.map(b => b.key.toLowerCase()));
+    let n = 0;
+    while (used.has(`${base}${n}`.toLowerCase())) n++;
+    key = `${base}${n}`;
+  }
+  const eol = detectLineEnding(file.originalText || "\n");
+  const block = createBlockToken({
+    line: 0, leadingWhitespace: "", key,
+    headerSuffix: eol, braceOnSameLine: false, braceLeadingWhitespace: "",
+    braceSuffix: eol, children: [], closed: true,
+    closeLeadingWhitespace: "", closeSuffix: eol,
+  });
+  container.push(block);
+  return block;
+}
+
+/** Remove one block matched by a block/blockList field. */
+export function removeFieldBlock(file: GameFile, entry: FaEntry, fieldName: string, occurrence = 0): boolean {
+  const blocks = getFieldBlocks(file, entry, fieldName);
+  const target = blocks[occurrence];
+  if (!target) return false;
+  const containers = [
+    entry.template.entryType === "file" && entry.header ? file.document.tokens : entry.scope,
+    entry.scope,
+    file.document.tokens,
+  ];
+  for (const container of containers) {
+    const index = container.indexOf(target);
+    if (index >= 0) { container.splice(index, 1); return true; }
+  }
+  return false;
 }
 
 /** Summarize all templates for the format coverage matrix. */

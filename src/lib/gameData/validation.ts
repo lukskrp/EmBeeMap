@@ -48,6 +48,11 @@ export function isScalarField(field: FieldTemplate): boolean {
   return !COMPOUND_TYPES.has(field.type);
 }
 
+/** Whole-file byte limit for a format, or undefined for unbounded formats. */
+export function fileByteLimit(format: string): number | undefined {
+  return FILE_LIMITS[format.toLowerCase()];
+}
+
 function pushDiag(
   out: GameDataDiagnostic[],
   input: Omit<GameDataDiagnostic, "file" | "severity"> & { severity?: GameDataDiagnostic["severity"] },
